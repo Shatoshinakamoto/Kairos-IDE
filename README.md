@@ -1,7 +1,7 @@
 # Kairos
 
 > [!IMPORTANT]
-> **This is an unofficial, modified fork of [haelyra/Kairos-IDE](https://github.com/haelyra/Kairos-IDE).** It is not affiliated with haelyra and not endorsed by haelyra. It was changed on 2026-12-22. What was changed, and when, is listed in [docs/fork/README.md](docs/fork/README.md). The licence is unchanged: [AGPL-3.0-only](LICENSE). Please do not report problems with this fork to the original project.
+> **This is an unofficial, modified fork of [haelyra/Kairos-IDE](https://github.com/haelyra/Kairos-IDE).** It is not affiliated with haelyra and not endorsed by haelyra. It was changed on 2026-12-22. What was changed, and when, is listed in [docs/fork/README.md](docs/fork/README.md). The licence is unchanged: [AGPL-3.0-only](LICENSE). Please do not report problems with this fork to the original project. The text below is the original's, unchanged, and its install and feedback links lead to the original project.
 
 **Kairos is a workbench for running many coding agents that share one memory.** Its context engine saves the decisions, rules and preferences you give one agent, then briefs future agents with the context that matters for its task. You don't have to explain your project again each time.
 

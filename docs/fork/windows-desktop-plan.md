@@ -1,6 +1,6 @@
 # Plan: a Windows desktop build of Kairos
 
-Status: **plan only, no code written.** Dated 2026-12-22, read at commit `70c2dd9b`. The owner of this fork decides whether and how far to go (section 11).
+Status: **plan only, no code written.** Dated 2026-12-22, read at commit `70c2dd9b`. The owner of this fork decides whether and how far to go (section 11). "You" on this page means that owner.
 
 This page belongs to an unofficial fork that is not affiliated with haelyra. It is under the same licence as the rest of the repository, AGPL-3.0-only.
 
@@ -11,8 +11,8 @@ A Windows desktop app is realistic. The hard part, running agents and terminals 
 - **The code compiles for Windows today, without changes.** The desktop app and the terminal host both compiled into Windows programs in a Linux container. They have not been run on Windows.
 - **A packaged app would not start properly today.** Section 5, phase 2, lists why. The reasons come from reading the code, and each has a clear fix. The first real run on Windows may show more.
 - **It would not be usable straight after that either.** You could not add a project, because every `C:\...` folder is refused, and Ctrl+C in a terminal would interrupt the agent instead of copying.
-- **Effort.** About 8 to 11 hours of Claude's working time to a first test installer (phases 0 to 2), about the same again to make it usable every day (phase 3), and 2 to 3 hours for the commands NEXUS calls (phase 4). Section 6 says what this rests on.
-- **Main risks.** Agents run with your full Windows rights and no sandbox. The app would be unsigned. The original moves fast, so the fork needs regular merges. Section 7 has the list.
+- **Effort.** About 8 to 12 hours of Claude's working time to a first test installer (phases 0 to 2). That proves it installs and opens, but it cannot add a Windows project yet. Daily use needs phase 3 as well, about 16 to 23 hours in total. The commands for NEXUS, the owner's own app, take another 2 to 3 hours (phase 4). Section 6 says what this rests on.
+- **Main risks.** Agents run with your full Windows rights, and Kairos adds no sandbox. The app would be unsigned. The original moves fast and plans its own Windows installer, which could make this work unneeded. Section 7 has the list.
 
 ## 2. What was checked, and what was not
 
@@ -47,7 +47,7 @@ The plan reuses these parts and does not rewrite them. Upstream says contributor
 | Desktop app | Talks to the services over a pipe and checks who owns that pipe before sending its token. Knows the Windows page addresses. Uses the normal Windows title bar |
 | Shortcuts and wording | Ctrl instead of Command for app shortcuts. Many screens already switch between Mac and PC wording |
 
-Upstream lists Windows as its unscheduled "Phase P" (`docs/development-plan-outline.md`). This plan does part of that work early, in the fork. It does not count as upstream's Phase P evidence.
+Upstream plans Windows as its "Phase P" (`docs/development-plan-outline.md`), including a signed installer (P.4). It has no date, and some of the install work started on 2026-12-16. This plan does part of that work early, in the fork. It does not count as upstream's Phase P evidence.
 
 ## 4. What is Mac-only, or missing on Windows
 
@@ -75,13 +75,14 @@ Size: **S** is one or two files, **M** is several files plus new tests, **L** is
 | Finished worktrees go to the Trash | The folder is removed directly. Uncommitted work is first saved inside Git and can be restored, but files that Git ignores, such as a local `.env`, are lost. With clean-up off, finished worktrees stay on disk until you delete them | Recycle Bin, M |
 | OpenRouter (Ori) agents | They talk through a Unix socket file, which Node cannot use on Windows | A named pipe, if Ori supports one, L |
 | Scheduled shell commands | Refused on Windows by upstream | A safe design first, L |
-| Email password, iMessage, "keep awake during remote access", restart hold | Settings that would do nothing | Email password and keep-awake M, restart hold L, iMessage never |
+| Email password, iMessage, "keep awake during remote access" | Settings that would do nothing | Email password and keep-awake M, iMessage never |
+| Holding a restart until agents are safe | Nothing to hide, but a Windows sign-out or restart ends running agents at once | L |
 
 ### 4.3 Later, one at a time, only if you want them
 
 | Today | On Windows it needs | Size |
 |---|---|---|
-| Prototype canvas and live HTML preview (`preview://localhost`) | The Windows form of that address, in the code and the content policy. Blank until then | L |
+| Prototype canvas and live HTML preview (`preview://localhost`) | The Windows form of that address, in the code and the content policy. Hidden until then, because it would be blank | L |
 | Dragging tasks and tabs inside the window | Pointer-based dragging, because the Windows web view blocks page drags while file drops are on. Tasks can be moved with menus instead. **Tabs cannot be rearranged until this is done** | L |
 | Phone access through Tailscale (`packages/remote/src/locate.ts`, `external.rs`) | Look for `tailscale.exe`, Windows help pages, keep the PC awake. iPhone and Android then work in the browser. The native iPhone app can only be built on a Mac | M |
 | Sync between computers | The same key store work as the Vault. It refuses to start without it | L |
@@ -94,7 +95,11 @@ Apple code signing, macOS privacy prompts and the DMG have no counterpart here.
 
 ## 5. The work, in phases
 
-**What touches your PC, and when.** Phases 1 to 5 need a Windows machine, and by default that is yours (section 11). Compiling and running tests there installs nothing. The first step that installs something is KWB-18, and it waits for your own yes, even though it uses throwaway names and removes itself again. Installing the app for real use is phase 5 and needs a yes of its own.
+**What touches your PC, and when.** Phases 1 to 5 need a Windows machine, and by default that is yours (section 11).
+
+1. **Phase 1, compile and test runs.** They do not install Kairos. The PC needs build tools: Visual Studio Build Tools with C++ (asks for administrator rights), Git, Node, pnpm and Rust, and several GB of space. What is missing is listed first and installed only after your yes.
+2. **Phases 2 to 4, throwaway installs** under other names, removed again after each run. The first one is KWB-19. Each needs your yes.
+3. **Phase 5, a normal install.** It needs a yes of its own.
 
 ### Phase 0: make the fork its own program
 
@@ -102,16 +107,16 @@ Apple code signing, macOS privacy prompts and the DMG have no counterpart here.
 |---|---|---|
 | KWB-01 | Change notice and "unofficial fork" note. Done with this page, see [the fork's index](README.md) | S |
 | KWB-02 | Own name, icon, app identifier, data folder, pipe names and task names, set in one place. Today they are repeated in `tauri.conf.json`, `scripts/service-units.mjs`, `services/kairosd/src/paths.ts`, `lifecycle/support.rs`, the installers and tests. Without this, the fork and a real Kairos would share one data folder and overwrite each other's tasks | M |
-| KWB-03 | Failure reports. With your consent, `scripts/report-failure.mjs` files a public issue from your own GitHub account on the author's repository. Switch it off in the fork, so our bugs never land on the author | S |
+| KWB-03 | Failure reports. With your consent, `scripts/report-failure.mjs` files a public issue from your own GitHub account on the author's repository. Switch it off in the fork, and change the feedback links, so our bugs never land on the author | S |
 | KWB-04 | Raise three versions: Node to 24.24.0 or later, `serde_json` to 1.0.157 or later, Vite to 8.3.7 or later (section 8). Small changes in about 15 files, because tests check the exact Node version | M |
-| KWB-05 | An About page with the licence, "unofficial fork", a link to the exact source, and a plain warning that agents have no sandbox. The same source link in the phone and web pages. The full AGPL text and the notices of all bundled packages go into the installer. Today the services bundle has the texts of Node and two packages only | M |
+| KWB-05 | An About page with the licence, "unofficial fork", a link to the exact source, and a plain warning that Kairos adds no sandbox for agents and that the services' pipe is not closed to others until KWB-29. The same source link in the phone and web pages. The full AGPL text and the notices of all bundled packages go into the installer. Today the services bundle has the texts of Node and two packages only | M |
 | KWB-06 | Fork version numbers. The version comes from Git tags, and this copy has none | S |
 
 ### Phase 1: Windows checks before Windows features
 
 | ID | Work | Size |
 |---|---|---|
-| KWB-07 | Compile, lint and test the desktop app for Windows on every change. Upstream's Windows check covers only the terminal host | M |
+| KWB-07 | Check that Smart App Control is off, because it could block these unsigned programs. Compile and lint the desktop app for Windows on every change in the cloud, and run its tests in each Windows run. Upstream's Windows check covers only the terminal host | M |
 | KWB-08 | Run the existing tests on Windows, list what fails, and fix or explain each one. No test is skipped to get a green result | L |
 
 ### Phase 2: installs, starts and uninstalls cleanly
@@ -123,11 +128,12 @@ Apple code signing, macOS privacy prompts and the DMG have no counterpart here.
 | KWB-11 | The installer. Its default folder is the same as the data folder (`%LOCALAPPDATA%\Kairos`), so program files and your data would be mixed. Use `%LOCALAPPDATA%\Programs\<fork name>`. Tauri has no setting for this, so the fork needs its own copy of the installer template. Check the installer builder with our own SHA-256 | M |
 | KWB-12 | Copying the services into place (`staging.rs`): free-space check, permission check, saving to disk with a writable file handle, a short retry when the virus scanner holds a file, and refusing `\`, drive letters and `..` in the file list (CWE-22) | M |
 | KWB-13 | First start (`lifecycle/mod.rs:66`, `daemon.rs`): read the pipe name again after the services have created it, allow more than 10 seconds for the set-up helper, start the clock after copying, and always offer Retry instead of waiting for ever | M |
-| KWB-14 | Uninstall. Stop the services, end chat turns that still run, remove both scheduled tasks, both token files, the program copies in the data folder and the web view's own folder. Refuse while agents run unless you confirm. Offer a forced uninstall when the services do not answer. Keep projects and history unless you tick a box. The path that `kairos-services remove` uses inside an app is wrong on Windows (`kairos-services.mjs:239-244`) | M |
+| KWB-14 | Uninstall. Stop the services, end chat turns that still run, remove both scheduled tasks, both token files, the program copies in the data folder and the web view's own folder. Refuse while agents run unless you confirm. Offer a forced uninstall when the services do not answer. Keep projects and history unless you tick a box, name the terminal recordings there, and report what was kept. The path that `kairos-services remove` uses inside an app is wrong on Windows (`kairos-services.mjs:239-244`) | M |
 | KWB-15 | Upgrade or uninstall. The standard installer runs the old uninstaller before an upgrade, so KWB-14 must recognise an upgrade and then keep tasks, tokens and data | S |
-| KWB-16 | Logs. The services' log shows how far a start got, but not the final error, and problems while copying are shown in the window only. Save both | S |
+| KWB-16 | Logs. The services' log shows how far a start got, but not the final error, and problems while copying are shown in the window only. Save both. A test checks that no log holds a token | S |
 | KWB-17 | Build the Visual C++ runtime into the terminal host. The desktop app already has it by Tauri's default. Confirm by listing the DLL files that every shipped program asks for | S |
-| KWB-18 | A package test that installs, starts, upgrades, stops and removes the app under throwaway names | M |
+| KWB-18 | Switch off or hide everything in section 4.2, the prototype view, and the Orchestrator chat until KWB-28 | M |
+| KWB-19 | A package test that installs, starts, upgrades, stops and removes the app under throwaway names | M |
 
 KWB-09 to KWB-13 are in the order in which a packaged app would fail today.
 
@@ -135,26 +141,25 @@ KWB-09 to KWB-13 are in the order in which a packaged app would fail today.
 
 | ID | Work | Size |
 |---|---|---|
-| KWB-19 | Windows folders everywhere: the protocol rules that demand a leading `/` (`project-setup.schema.json:10`, `setup.schema.json:136`, `canvas.schema.json:20`, `library.schema.json:53,100`), the New Project wizard, Add Repository, file links, files dropped from Explorer on a terminal, a prompt or the workbench, and opening and signing agent contracts | L |
-| KWB-20 | The terminal keys and shell rows of section 4.1 | M |
-| KWB-21 | Terminal behaviour: tell the terminal that its output comes from Windows, so resizing does not lose or double lines, and check that agents keep working while the window is minimised or covered | M |
-| KWB-22 | The `kairos` command for agents: found after an app install, and a real program instead of a batch file, so that text with `&`, `%` or quotes arrives unchanged (CWE-78) | M |
-| KWB-23 | Crash lock-out. Stop the one-minute restart from renewing the lock, clear it on a manual start and once the services are ready, and do not count a sign-out or shutdown as a crash | M |
-| KWB-24 | Updating the app. Installing a newer version must move both services to it. The terminal host moves when no terminal is open, and the app says so until then. Old copies are removed. Today the services stay on the old version without a word | M |
-| KWB-25 | Locked files and long paths: retry deletes and saves, turn on Git's long path support, keep finished worktrees and show how much space they use | M |
-| KWB-26 | Long prompts. Windows allows [32,767 characters on a command line](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw), Kairos allows prompts of 65,536 bytes. Put long text in a private file that the first prompt points to | M |
-| KWB-27 | Agent fixes: OpenCode gets a damaged search path, model lists are not read from `.cmd` CLIs, and a program in a folder that was not on the search path when Kairos started is not found. The Orchestrator chat asks before it acts (section 7) | M |
-| KWB-28 | Protect the services' pipe: limited to your account, closed to other computers, and an owner check in the command line tool and the hooks. The services run on Node, which cannot do either, so this needs a small native part (upstream describes the same need in `docs/modules/m1-coordinator.md`, section 4.3) | L |
-| KWB-29 | Protect the window: guard frames, switch off the reload and print keys, refuse web view settings that remove the sandbox (section 7) | M |
-| KWB-30 | Switch off or hide everything in section 4.2 | S |
+| KWB-20 | Windows folders everywhere: the protocol rules that demand a leading `/` (`project-setup.schema.json:10`, `setup.schema.json:136`, `canvas.schema.json:20`, `library.schema.json:53,100`), the New Project wizard, Add Repository, file links, files dropped from Explorer on a terminal, a prompt or the workbench, and opening and signing agent contracts | L |
+| KWB-21 | The terminal keys and shell rows of section 4.1 | M |
+| KWB-22 | Terminal behaviour: tell the terminal that its output comes from Windows, so resizing does not lose or double lines, and check that agents keep working while the window is minimised or covered | M |
+| KWB-23 | The `kairos` command for agents: found after an app install, and a real program instead of a batch file, so that text with `&`, `%` or quotes arrives unchanged (CWE-78) | M |
+| KWB-24 | Crash lock-out. Stop the one-minute restart from renewing the lock. A manual start clears the lock, the count and the marker file `kairosd.fault`. Reaching "ready" removes only the marker, and the count ends after ten minutes without a crash. A sign-out or shutdown does not count as a crash | M |
+| KWB-25 | Updating the app. Installing a newer version must move both services to it. The terminal host moves when no terminal is open, and the app says so until then. Old copies are removed. Today the services stay on the old version without a word | M |
+| KWB-26 | Locked files and long paths: retry deletes and saves, turn on Git's long path support, keep finished worktrees and show how much space they use | M |
+| KWB-27 | Long prompts. Windows allows [32,767 characters on a command line](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw), Kairos allows prompts of 65,536 bytes. Put long text in a private file that the first prompt points to | M |
+| KWB-28 | Agent fixes: OpenCode gets a damaged search path, model lists are not read from `.cmd` CLIs, and a program in a folder that was not on the search path when Kairos started is not found. The Orchestrator chat runs only a fixed list of commands and refuses the rest. It cannot ask, because its runs have no screen (section 7) | M |
+| KWB-29 | Protect the services' pipe: limited to your account, closed to other computers, and an owner check in the command line tool and the hooks. The services run on Node, which cannot do either, so this needs a small native part (upstream describes the same need in `docs/modules/m1-coordinator.md`, section 4.3) | L |
+| KWB-30 | Protect the window: guard frames, switch off the reload and print keys, refuse web view settings that remove the sandbox (section 7) | M |
 
 ### Phase 4: the commands NEXUS calls
 
 | ID | Work | Size |
 |---|---|---|
-| KWB-31 | The small program `kairosctl.exe` with `version` and `health` (section 9). Needs two small changes in the services: they tell their own version when asked, and a health question must not start the file scan that every new connection starts today | M |
-| KWB-32 | `open`: a new read-only question in the services that finds the project for a folder, the hand-over to the app and its answer, and the New Project window with the folder filled in | L |
-| KWB-33 | The installer writes the entry that lets NEXUS find the program, and the uninstaller removes it | S |
+| KWB-31 | The small program `kairosctl.exe` with `version` and `health` (section 9). Needs two small changes in the services: they tell their own version when asked, and a health question must not start the file scan that every new connection starts today, or fill the log | M |
+| KWB-32 | `open`: a new read-only question in the services that finds the project for a folder, including projects without Git and agents' worktrees, the hand-over to the app and its answer, and the New Project window with the folder filled in | L |
+| KWB-33 | The installer writes the entry that lets NEXUS find the program, and the uninstaller removes it. Both wait briefly for a running `kairosctl.exe` | S |
 
 ### Phase 5: prove it in normal use
 
@@ -166,10 +171,10 @@ KWB-09 to KWB-13 are in the order in which a packaged app would fail today.
 
 | Part | Claude's working time | What you wait for |
 |---|---|---|
-| Phases 0 and 1, own name and Windows checks | about 4 to 5.5 hours | two Windows test runs |
-| Phase 2, first test installer | about 4 to 6 hours | your yes for KWB-18, two Windows runs |
-| Phase 3, usable every day | about 8 to 11 hours | three or four Windows runs |
-| Phase 4, NEXUS commands | about 2 to 3 hours | one Windows run |
+| Phases 0 and 1, own name and Windows checks | about 4 to 5.5 hours | your yes for missing build tools, two Windows test runs |
+| Phase 2, first test installer | about 4.5 to 7 hours | your yes for KWB-19, two Windows runs |
+| Phase 3, usable every day | about 8 to 11 hours | your yes for each throwaway install, three or four Windows runs |
+| Phase 4, NEXUS commands | about 2 to 3 hours | your yes for the throwaway install, one Windows run |
 | Phase 5, checks in normal use | about 1 hour | your yes, one sign-out and one restart |
 
 Rates used: S 10 to 15 minutes, M 30 to 45 minutes, L 1.5 to 2 hours, each with tests and documentation. These are estimates, not promises. Compiling the two programs took about 3 to 4 minutes in the Linux container. The time for a complete installer on a Windows machine has not been measured. The largest unknown is KWB-08, because nobody has counted how many existing tests fail on Windows. That number is known after phase 1, and this table gets corrected then.
@@ -182,8 +187,8 @@ Rates used: S 10 to 15 minutes, M 30 to 45 minutes, L 1.5 to 2 hours, each with 
 |---|---|
 | **Unsigned app.** Windows SmartScreen warns on a downloaded installer. If Smart App Control is switched on, Windows can block the app, and [Microsoft offers no exception for a single app](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003) | Local test builds only. Check the Smart App Control setting before the first install. Never ask anyone to switch protection off |
 | **The original moves fast.** The fork can fall behind or conflict | Keep our changes in few files, merge regularly, run all checks after each merge |
-| **The original may ship its own Windows app** and make this work unneeded | Phases that are useful on their own, and a look at the original before each phase |
-| **The protocol is not frozen yet.** Allowing Windows paths changes it | Do KWB-19 first in phase 3. The fork's app and services always ship together |
+| **The original plans its own signed Windows installer** (its Phase P.4, no date), which could make much of this unneeded | Phases that are useful on their own, and a look at the original before each phase |
+| **The protocol is not frozen yet.** Allowing Windows paths changes it | Do KWB-20 first in phase 3. The fork's app and services always ship together |
 | **Agent CLIs.** Upstream reviewed their behaviour on macOS only (all 16 descriptions) | Test Claude Code and Codex first, mark the others as untested |
 | **The licence.** Everything here is AGPL | Section 8.2 |
 
@@ -195,20 +200,20 @@ Who could attack: a repository or web page with hidden instructions for an agent
 
 | Threat | Today | Control planned | Reference |
 |---|---|---|---|
-| An agent does something harmful | Agents run with all your rights. Upstream's sandbox is only a plan (`docs/kairos-sandboxing.md`). Most agent CLIs ask first by default. The Orchestrator chat skips permission checks by default, and Ori has no ask mode | Not solved by this build, and said plainly (KWB-05). The Orchestrator asks or stays off (KWB-27), Ori is hidden (KWB-30) | CWE-250, NIST AC-6 |
-| Another account or computer reaches the services' pipe | The pipe uses the Windows default, which lets others [open it for reading](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights). Only the token protects it | KWB-28. Until it is done, the installer and the About page say so | CWE-276, NIST AC-3 |
-| A fake service collects the token | The desktop app checks who owns the pipe, the command line tool does not | The same check in every client (KWB-28) | CWE-290, NIST IA-9 |
-| Special characters in a folder name or message run a command | `kairos.cmd` passes its arguments through batch files | A real program that takes an argument list (KWB-22, KWB-31) | CWE-78, NIST SI-10 |
+| An agent does something harmful | Agents run with all your rights. A sandbox from Kairos is only a plan (`docs/kairos-sandboxing.md`). Codex has its own, not tested here on Windows. Most agent CLIs ask first by default. The Orchestrator chat skips permission checks by default, and Ori has no ask mode | Not solved by this build, and said plainly (KWB-05). The Orchestrator stays off (KWB-18) until it is limited to a fixed list (KWB-28). Ori is hidden (KWB-18) | CWE-250, NIST AC-6 |
+| Another account or computer reaches the services' pipe | The pipe uses the Windows default, which lets others [open it for reading](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights). Only the token protects it | KWB-29. Until it is done, the installer and the About page say so | CWE-276, NIST AC-3 |
+| A fake service collects the token | The desktop app checks who owns the pipe, the command line tool does not | The same check in every client (KWB-29) | CWE-290, NIST IA-9 |
+| Special characters in a folder name or message run a command | `kairos.cmd` passes its arguments through batch files | A real program that takes an argument list (KWB-23, KWB-31) | CWE-78, NIST SI-10 |
 | A prepared path leaves its folder | The service file list knows only `/` | Allow list for every path, checked again after resolving links (KWB-12, KWB-32) | CWE-22, CWE-59 |
-| Someone copies the data folder, for example from a backup | The Vault key would be a plain file in the same folder. Terminal recordings can hold anything an agent printed | The Vault stays off until its key is protected by Windows (KWB-30). The uninstaller names the recordings when it asks what to keep | CWE-312, NIST SC-28 |
-| A LaTeX file from a foreign repository misbehaves | No sandbox on Windows | LaTeX stays off until it has limits (KWB-30) | CWE-693, NIST SC-39 |
-| Hostile content in a preview frame | On Windows the page guard sees the main page only. Frames rely on the content policy alone | KWB-29. Developer tools are already off in release builds | CWE-1021 |
-| Settings from outside weaken the web view | The app checks its own options, but not the `WEBVIEW2_*` variables or the matching registry values | Refuse to start when they switch off the sandbox, open a debugging port or replace the browser engine. This stops accidents and simple tricks (KWB-29) | CWE-15, NIST CM-7 |
+| Someone copies the data folder, for example from a backup | The Vault key would be a plain file in the same folder. Terminal recordings can hold anything an agent printed | The Vault stays off until its key is protected by Windows (KWB-18). The uninstaller names the recordings when it asks what to keep (KWB-14) | CWE-312, NIST SC-28 |
+| A LaTeX file from a foreign repository misbehaves | No sandbox on Windows | LaTeX stays off until it has limits (KWB-18) | CWE-693, NIST SC-39 |
+| Hostile content in a preview frame | On Windows the page guard sees the main page only. Frames rely on the content policy alone | KWB-30. Developer tools are already off in release builds | CWE-1021 |
+| Settings from outside weaken the web view | The app checks its own options, but not the `WEBVIEW2_*` variables or the matching registry values | Refuse to start when they switch off the sandbox, open a debugging port or replace the browser engine. This stops accidents and simple tricks (KWB-30) | CWE-15, NIST CM-7 |
 | A tampered build tool | Node is checked with SHA-256. The installer builder (NSIS) is checked by Tauri with SHA-1 only | Our own SHA-256 check (KWB-11) | CWE-328, NIST SI-7 |
 | Left-overs after uninstall | Tasks, two token files and program copies would stay | KWB-14 removes them and reports what it kept | CWE-459 |
 | Secrets in reports or logs | Reports are redacted, but become public issues | Reports are off (KWB-03). A test checks that no log holds a token (KWB-16) | CWE-532 |
 
-The app installs for one user and needs no administrator rights. Phone access, the only feature that reaches the network by design, stays off. Following these references does not make the program certified or compliant with any standard. That needs a formal assessment.
+The app installs for one user and needs no administrator rights. Phone access, sync and cluster nodes stay off, so nothing listens for other computers. Kairos itself still goes online: its usage meters use the sign-ins of your agent CLIs to ask each provider for your usage, at most once a minute. Following these references does not make the program certified or compliant with any standard. That needs a formal assessment.
 
 ## 8. Dependencies and licence
 
@@ -263,7 +268,7 @@ flowchart LR
 2. It prints exactly one JSON object on one line of standard output, in UTF-8, at most 4 KB, also when it fails. Explanations for people go to standard error.
 3. Every answer has `contract` (now 1), `command` and `ok`. `ok` is true exactly when the exit code is 0. New fields can be added, and callers ignore fields they do not know. A change that breaks callers raises `contract`.
 4. Answers and explanations never contain a token, a pipe name, a folder path or a project name.
-5. It uses only the fork's own data folder and ignores the variables `KAIROS_SUPPORT` and `KAIROS_KSP_SOCKET`, so a caller's environment cannot send it to another pipe.
+5. It uses only the fork's own data folder, which it asks Windows for. It ignores every `KAIROS_*` variable, and `open` starts the app without them, so a caller's environment cannot send either to another pipe.
 
 | Exit code | Meaning | `error` values |
 |---|---|---|
@@ -309,17 +314,18 @@ Another program that runs as you could change this entry. The checks catch mista
 |---|---|---|
 | `ready` | Works | 0 |
 | `recovering` | Starting up, ask again | 5 |
-| `stopped` | Installed, not running | 5 |
+| `stopped` | Installed, but not running or only just starting | 5 |
 | `faulted` | Stopped after repeated crashes | 5 |
 | `not_installed` | The services are not set up yet. Normal before the first start of the app | 5 |
 | `incompatible` | App and services do not fit together | 5 |
 | `auth_failed` | The services refused the token, or the pipe belongs to someone else | 5 |
 | `unknown` | Anything else, or no answer in time | 4 |
 
-How it decides: no saved task file means `not_installed`. No pipe means `faulted` when the crash marker exists, otherwise `stopped`. In all other cases the services' own answer decides.
+How it decides: no saved task file (`run\kairosd.task.xml`) means `not_installed`. No pipe means `faulted` when the marker `run\kairosd.fault` exists, otherwise `stopped`. In all other cases the services' own answer decides.
 
-- `running_version` is the version of the services that answered. It can differ from the program's own version after an update. It is left out when no service answered.
+- `running_version` is the version of the services that answered. It can differ from the program's own version after an update.
 - `terminals` is `idle`, `starting`, `running` or `problem`. `idle` means that no terminal host is running. That is normal before the first agent, and it is also what you see after the host ended.
+- Both are given only for `ready` and `recovering`.
 - Ask at most once per second. Every 5 seconds is enough for a status light.
 
 ### 9.6 `open`
@@ -340,24 +346,31 @@ How it decides: no saved task file means `not_installed`. No pipe means `faulted
 |---|---|
 | `shown` | The project. If several projects share the folder, the one used last |
 | `confirm_new_project` | The New Project window with the folder filled in. **The person has to click.** Nothing is created before that |
-| `waiting` | Something else is on screen first: the first-start guide or a form that is already open. Kairos shows the folder afterwards and never overwrites the form. `match` is left out when it is not known yet |
+| `waiting` | Kairos is still starting, or something else is on screen first: the first-start guide or an open form. Kairos shows the folder afterwards and never overwrites the form. `match` is left out when it is not known yet |
 
 `open` never creates a project, starts an agent, opens a terminal or runs anything from the folder.
 
-**What it refuses.** Relative paths, network folders (`\\server\...`), device paths (`\\?\...`, `\\.\...`), and anything that is not an existing folder. Links and drive letters are resolved first, and a result on the network is refused too. It also refuses to run as administrator, because Kairos and every agent would get those rights. `version` and `health` work either way.
+**What it refuses.** Relative paths, network folders (`\\server\...`) and device paths (`\\?\...`, `\\.\...`) are refused from the text alone, before anything is opened. Then links and drive letters are resolved, the `\\?\` that Windows puts before an ordinary local folder is removed, and the result is checked again: it must be an existing folder on this PC. `open` also refuses to run as administrator, because Kairos and every agent would get those rights. `version` and `health` work either way.
 
-**How the folder travels.** `kairosctl` writes a request file in the private data folder and gives the app only a random number. The app accepts exactly 32 characters from 0-9 and a-f, looks in one fixed folder, takes only an ordinary small file that is less than a minute old, and checks the folder again itself (CWE-22, CWE-59). It writes its answer to a second file with the same number. When the time runs out, `kairosctl` removes a request that the app has not taken yet, so the window does not jump up later. The folder is still visible in `kairosctl`'s own argument list, to programs that run as you.
+**How the folder travels.** `kairosctl` writes a request file in the private data folder and gives the app only a random number.
+
+- The app accepts exactly 32 characters from 0-9 and a-f, looks in one fixed folder, takes only an ordinary small file, and checks the folder again itself (CWE-22, CWE-59). It looks as soon as it starts, before the services are ready.
+- It takes a request by renaming it, and acts only if that worked (CWE-367). The request says how long `kairosctl` waits. After that time the app drops it and does nothing, so the window does not jump up later.
+- It answers in a second file with the same number, written under a temporary name and then renamed. `kairosctl` accepts only the words from the tables here and builds its own line from them.
+- `kairosctl` deletes both files. The app deletes old ones when it starts.
+
+The folder is still visible in `kairosctl`'s own argument list, to programs that run as you.
 
 **Bringing the window forward.** Windows decides which program may come to the front and may only flash the taskbar button. `shown` means the project is selected, not that the window is in front. Not verified yet, checked in phase 5.
 
-`kairosctl` starts the app on its own: without the caller's output handles, outside the caller's process group, and with the install folder as its current folder.
+`kairosctl` starts the app on its own: without the caller's output handles, outside the caller's process group and job object, and with the install folder as its current folder.
 
 ### 9.7 What NEXUS should do
 
 1. Look up the path, call `version`, and show the Kairos choice only when `contract` is 1.
 2. Call `health` for the status light. Offer "open" in every state except `incompatible` and `auth_failed`, because `open` also starts Kairos when it is stopped or new.
 3. When a person clicks, call `open` with the folder.
-4. Start `kairosctl` without a console window. Stop waiting two seconds after the time limit you passed. End only `kairosctl` then, not the programs it started.
+4. Start `kairosctl` without a console window. Stop waiting two seconds after the time limit you passed. End only `kairosctl` then, not the programs it started. If you use a job object, let started programs leave it.
 5. Treat every answer as untrusted text: limit its size, parse it strictly, and show your own wording instead of its text.
 
 ## 10. Tests
@@ -369,7 +382,7 @@ How it decides: no saved task file means `not_installed`. No pipe means `faulted
 | Windows, throwaway install, after your yes | Install, start, upgrade with and without a running agent, uninstall. End the services five times within ten minutes: the app must show the crash state, and a manual start must bring it back |
 | Normal use, after your yes | The list below |
 
-1. Note the Smart App Control setting and whether a Kairos script install exists.
+1. Check the Smart App Control setting again, and whether a Kairos script install exists.
 2. Install, start, and reach "ready" without Retry. The first start has graphics drawing for terminals switched off, the second one on.
 3. Add a project from a folder with a space and a non-English letter in its name. Add a second repository. Click a file link.
 4. Start Claude Code and Codex. Copy, paste, drop a picture whose path has a space, send one very long prompt, and ask the agent to run `kairos task list`. Open a plain PowerShell terminal.
@@ -390,17 +403,17 @@ Only the first one is needed now. The rest are the defaults this plan follows un
 
 | # | Question | Default |
 |---|---|---|
-| 1 | Go ahead, and how far? | Phases 0 to 2, up to a first test installer. Then a new look before phase 3 |
+| 1 | Go ahead, and how far? | Phases 0 to 2, up to a first test installer that installs and opens. Then a new look before phase 3. A yes also allows compile and test runs on the machine in row 3 |
 | 2 | Name of the fork's app | Its own name, identifier and folders, so it can sit beside a real Kairos. "Kairos Fork" is only a working name and changes before anyone else gets a download |
-| 3 | Which Windows machine | Your PC. GitHub's own Windows machines are [free for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and are the alternative, if you switch Actions on in the fork |
-| 4 | Installing on your PC | Asked separately: once before the throwaway install (KWB-18), once before normal use (phase 5) |
-| 5 | Offering downloads to others | Not part of this plan. Comes up only after the notices, the security rows and the author's answer are settled |
+| 3 | Which Windows machine | Your PC, if Smart App Control is off (checked first). GitHub's own Windows machines are [free for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and are the alternative, if you switch Actions on in the fork |
+| 4 | Installing on your PC | Asked separately each time: missing build tools, throwaway installs in phases 2 to 4, and the normal install in phase 5 |
+| 5 | Offering downloads to others | Not part of this plan. Comes up only after the notices, the security rows and the fork's own name are settled |
 
 ## 12. Limits of this plan
 
 - Windows 11 on x64 only. Windows on Arm and Windows 10 are left out.
 - No automatic updates. Upstream has none in normal builds either. A new version means running the new installer.
-- No sandbox for agents.
+- Kairos adds no sandbox for agents.
 - What is said about Windows itself comes from reading code and Microsoft's pages, and can change in phase 1.
 
 If something goes wrong once there is a build: look at `health` first, then at the `logs` folder in the fork's data folder. For the script install that exists today, `docs/install.md` has the troubleshooting list.
