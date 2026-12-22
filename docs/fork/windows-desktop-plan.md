@@ -132,7 +132,7 @@ Apple code signing, macOS privacy prompts and the DMG have no counterpart here.
 | KWB-15 | Upgrade or uninstall. The standard installer runs the old uninstaller before an upgrade, so KWB-14 must recognise an upgrade and then keep tasks, tokens and data | S |
 | KWB-16 | Logs. The services' log shows how far a start got, but not the final error, and problems while copying are shown in the window only. Save both. A test checks that no log holds a token | S |
 | KWB-17 | Build the Visual C++ runtime into the terminal host. The desktop app already has it by Tauri's default. Confirm by listing the DLL files that every shipped program asks for | S |
-| KWB-18 | Switch off or hide everything in section 4.2, the prototype view, and the Orchestrator chat until KWB-28 | M |
+| KWB-18 | Switch off or hide everything in section 4.2, the prototype view, and the Orchestrator chat until KWB-28. Agents do not continue by themselves after a restart until you switch that on (section 11, row 6) | M |
 | KWB-19 | A package test that installs, starts, upgrades, stops and removes the app under throwaway names | M |
 
 KWB-09 to KWB-13 are in the order in which a packaged app would fail today.
@@ -157,11 +157,11 @@ KWB-09 to KWB-13 are in the order in which a packaged app would fail today.
 
 | ID | Work | Size |
 |---|---|---|
-| KWB-31 | The small program `kairosctl.exe` with `version`, `health` and `open` without a folder (section 9, contract 1). It works when the caller gives it almost no environment, and starts the app with your normal one. The app takes the request, shows its window and answers. Needs two small changes in the services: they tell their own version when asked, and a health question must not start the file scan that every new connection starts today, or fill the log | L |
-| KWB-32 | `open` with a folder (contract 2): the folder checks, a new read-only question in the services that finds the project for a folder, including projects without Git and agents' worktrees, and the New Project window with the folder filled in | M |
-| KWB-33 | The installer puts `kairosctl.exe` in place as an ordinary file and writes the entry that points to it. The uninstaller removes both. Both wait briefly for a running `kairosctl.exe` | S |
+| KWB-31 | The small program `kairosctl.exe` with `version`, `health` and `open` (section 9). It works when the caller gives it almost no environment, and starts the app with your normal one. The app takes the request, shows its window and answers. Needs two small changes in the services: they tell their own version when asked, and a health question must not start the file scan that every new connection starts today, or fill the log | L |
+| KWB-32 | Only later: `open` with a folder (section 9.6). The folder checks, a new read-only question in the services that finds the project for a folder, including projects without Git and agents' worktrees, and the New Project window with the folder filled in | M |
+| KWB-33 | The installer puts `kairosctl.exe` in place as an ordinary file and writes the entry that points to it. The uninstaller removes both, but the entry only if it still points to this copy. Both wait briefly for a running `kairosctl.exe` | S |
 
-KWB-31 and KWB-33 are enough for the first NEXUS version that opens this fork, because it passes no folder. KWB-32 comes last. NEXUS may use it only after the owner allows it to pass a folder, a question that belongs to the NEXUS plan. You can use it from a terminal either way.
+KWB-31 and KWB-33 are all that the first version of the contract needs. KWB-32 waits until the owner allows NEXUS to pass a folder and the contract has a second version. Without it, phase 4 is about 2 hours.
 
 ### Phase 5: prove it in normal use
 
@@ -240,7 +240,7 @@ This is our reading of the licence text, not legal advice.
 - `LICENSE`, `CLA.md`, `DCO` and all copyright notices stay as they are.
 - A changed version carries a dated notice (section 5a). It is at the top of the main `README.md` and in [the fork's index](README.md).
 - The installer carries the full AGPL text and the notices of every bundled component (KWB-05).
-- Whoever gets the installer must be able to get the exact source (section 6). The About page and `kairosctl version` link to the commit it was built from.
+- Whoever gets the installer must be able to get the exact source (section 6). The About page and `kairosctl.exe version` link to the commit it was built from.
 - As soon as program code changes, the phone and web pages of the fork must offer our source to the people who use them (section 13), because the fork still contains phone access. That is part of KWB-05.
 - The licence gives no clear right to the Kairos name and logo, so we treat them as the author's. The fork gets its own name and icon.
 - Nothing from this fork goes into the owner's MIT or Apache repositories. NEXUS starts `kairosctl.exe` as a separate program and reads an exit code and one line of text back.
@@ -248,15 +248,13 @@ This is our reading of the licence text, not legal advice.
 
 ## 9. The command interface for other programs
 
-### 9.1 What it is
+### 9.1 What it is, and which page counts
 
 A small Windows program, working name `kairosctl.exe`, that another program can start to ask three things: which version is this, is it healthy, and please show Kairos. The first caller is NEXUS.
 
 The existing `kairos` command does not fit. It is a batch file on Windows, which makes folder names dangerous. It has no health command. It prints its version as plain text, and it cannot open the app.
 
-**Two contracts.** Contract 1 has `version`, `health` and `open` without a folder. Every call in it is constant. Contract 2 adds `open` with a folder (section 9.7). A program built with KWB-31 speaks only contract 1, and one with KWB-32 speaks both.
-
-**Who decides.** The binding contract page will be written in the NEXUS Engine repository, under that project's own licence and from its own launch rules. This fork implements that page. This section is the fork's side of it, fitted to the wishes NEXUS sent on 2026-12-22. Where the two differ, the NEXUS page counts and this section gets corrected. The names, words and numbers below are placeholders until that page is published. No format, text or code moves from this repository to NEXUS.
+**The binding text is the [external IDE contract](https://github.com/Shatoshinakamoto/nexus-engine/blob/main/docs/files/external-ide-contract.md) in the NEXUS Engine repository.** It is version 1, a draft, read here at commit `c6c20ec5` of that repository on 2026-12-22. It defines the commands, the options, the exit codes, the line of text, the registry entry and the checks NEXUS makes. This section does not repeat them. It says only how this fork fulfils them. If the two disagree, the contract counts and this section gets corrected. If a rule does not work for Kairos, the contract is changed first, over there. No format, text or code moves from this repository to NEXUS.
 
 ```mermaid
 flowchart LR
@@ -268,124 +266,49 @@ flowchart LR
   A --> S
 ```
 
-### 9.2 Rules for every command
+The three calls, as NEXUS sends them:
 
-1. Start it with a list of arguments, never through a shell or a `.cmd` file. It never reads standard input.
-2. **The exit code alone is enough to decide.** The JSON is only for showing text. The exit code stays the same when nobody reads the output or it cannot be written.
-3. It prints exactly one JSON object on one line of standard output, at most 4 KB, also when it fails. The object is flat and holds ASCII characters only. Explanations for people go to standard error.
-4. Every answer has `contract`, `command` and `ok`. `ok` is true exactly when the exit code is 0. `command` is empty when the command word is missing or unknown. New fields can be added, and callers ignore fields they do not know.
-5. `--contract` is required everywhere, and `--timeout-ms` is required for `health` and `open`. A missing argument, a number outside the range or a contract the program does not speak ends with 2, and nothing else happens. A change that breaks callers, or a new way to call, gets a new contract number.
-6. Answers and explanations never contain a token, a pipe name, a file path, a Windows user name, a project name or an internal id. Version texts have at most 64 characters: letters, digits, dot, plus and hyphen. Anything else that the services send is left out.
-7. **It needs almost no environment.** `SystemRoot` and a `PATH` with only Windows' own folders are enough. It ignores the caller's `LOCALAPPDATA`, `USERPROFILE`, `HOME`, `TEMP`, `KAIROS_*` and current folder. It takes your data folder from a fresh copy of your normal environment, which it asks Windows for (section 9.6). The app gets the same copy, so both use the same folder. Not tested yet. KWB-31 tests it with missing and with wrong variables.
-8. `version` and `health` start no other program and change no file, so a caller may end them at any time.
-9. It is one single program file that brings no DLL files. It loads DLL files only from Windows' own system folder (CWE-427).
-
-| Exit code | Commands | Meaning | `error` |
-|---|---|---|---|
-| 0 | all | Done. For `health`: ready. For `open`: the Kairos window exists and is not minimised | none |
-| 1 | all | Failed | `failed` |
-| 2 | all | Wrong arguments, or a contract it does not speak | `usage`, `contract` |
-| 3 | `open` | Refused, because it was started as administrator | `elevated` |
-| 4 | `health`, `open` | No answer within the time limit | `timeout` |
-| 5 | `health` | Not running | `not_ready` |
-| 5 | `open` | Kairos could not be started | `not_started` |
-| 6 to 10 | `health` | One number for each other state, see 9.5 | `not_ready` |
-| 11 | `open` | Contract 2 only: the folder is refused | `folder_missing`, `folder_not_allowed` |
-
-A caller treats every other number as "unknown". Windows itself uses other numbers when a program crashes.
-
-An error looks like this:
-
-```json
-{"contract":1,"command":"open","ok":false,"error":"elevated"}
+```
+kairosctl.exe version --contract 1
+kairosctl.exe health --wait-ms 3000
+kairosctl.exe open --wait-ms 30000
 ```
 
-### 9.3 Finding it
+### 9.2 `version`
 
-The installer puts `kairosctl.exe` into the program folder as an ordinary file. It writes the full path to `HKEY_CURRENT_USER\Software\<fork name>\Interface`, text value `Path`. The name becomes final with KWB-02. If the entry or the file is missing, Kairos counts as not installed. The caller does not search `PATH` or the disk (CWE-426).
+All values are built into the program, so it answers even when other parts are damaged. `product` waits for the fork's own name. `licence` is `AGPL-3.0-only` and `official` is `false`. `commit` and `source_url` point to the exact source of the build. That link is also part of our licence duties (section 8.2).
 
-The entry is only a hint, because any program that runs as you can change it. NEXUS plans its own checks for the file. This is what the installer does to pass them:
+### 9.3 `health`
 
-| NEXUS plans to accept the file only if | What the installer does |
-|---|---|
-| It is on a local drive, inside your profile folder | The default folder is `%LOCALAPPDATA%\Programs\<fork name>`. If you pick a folder outside your profile, the installer says that NEXUS will not offer Kairos then |
-| The path ends in `kairosctl.exe` and has at most 200 characters | It warns when the folder you pick makes the path too long |
-| No junction or symbolic link is in the path | It creates none. There is no "current" link that moves between versions. The entry holds the true, long form of the path |
-| You, Administrators or SYSTEM own it, and no other ordinary account can write to it | It runs as you, so you own the files. Files and folder keep the rights they inherit from your profile folder. KWB-19 checks both |
-| You approved exactly this file | The path stays the same after an update, but the file changes. So NEXUS asks you again after each update |
+It asks the services one question over their private pipe. It starts, repairs and changes nothing.
 
-What this does not do:
+| What it finds, checked in this order | Exit code | `reason` |
+|---|---|---|
+| The app holds the set-up lock, because it copies, updates or starts the services right now | 21 | `updating` during an update, otherwise none |
+| No saved task file (`run\kairosd.task.xml`), so the services were never set up | 20 | none |
+| No pipe. The services are stopped, or they stopped themselves after repeated crashes | 20 | none |
+| The pipe belongs to another account | 40 | `other_account` |
+| The services answer, but refuse the token | 40 | `sign_in_failed` |
+| There is a pipe, but the token file is missing or unreadable | 1 | `damaged` |
+| The services speak another protocol version, or are not from the installed version | 23 | `version_mismatch` |
+| The services are still repairing their records after a start | 21 | none |
+| The services work, but the terminal host speaks another protocol version | 23 | `version_mismatch` |
+| There is a pipe, but no answer comes in time | 30 | none |
+| The services work | 0 | none |
 
-- The approval covers `kairosctl.exe` only, not the app or other files beside it.
-- The app is unsigned, so the approval does not prove who made the file. A program that already runs as you can replace it, and the question then looks like the one after an update. Say yes only right after you installed a version yourself.
-- If your whole profile folder was moved with a link, NEXUS will not offer Kairos.
+- If the pipe closes without an answer, or the services say that too many connections are open, `kairosctl` tries again until the time is over. Then it ends with 30. Any other refusal is 1 with `internal_error`.
+- An idle terminal host is normal and gives 0. So does an old one that still fits and waits for its last terminal to close after an update (KWB-25). When a terminal host crashes, the services notice it and carry on by themselves. When it hangs, the services do not notice, so `health` cannot say it.
+- Codes 20, 21 and 23 leave "Open" switched on in NEXUS. That fits, because opening Kairos sets up, starts or updates the services. It also clears the lock after repeated crashes (KWB-24). After 1 and 40 NEXUS switches "Open" off. You can still start Kairos from the Start menu.
+- The set-up lock is new. The app holds it until the services answer or the start has failed. It is an open file, so Windows releases it even if the app crashes. Without it, the one question that NEXUS asks after `open` would often give "Not running".
+- Code 22 is not used by `health`, because the services do not know what is on the screen.
 
-### 9.4 `version`
-
-`kairosctl version --contract 1` contacts nothing and answers at once. Exit code 0 means that it speaks contract 1. It has no time limit argument. A caller waits at most 5 seconds and then treats the answer as unknown. KWB-19 measures the real time, because a virus scanner may look at an unsigned program first.
-
-```json
-{"contract":1,"command":"version","ok":true,"product":"kairos-fork","unofficial_fork":true,"version":"0.1.0","commit":"<40 characters>","licence":"AGPL-3.0-only","source":"https://github.com/Shatoshinakamoto/Kairos-IDE/tree/<40 characters>"}
-```
-
-`source` is the public web address of the exact source, for people. A caller does not need it.
-
-### 9.5 `health`
-
-`kairosctl health --contract 1 --timeout-ms 3000` answers within the limit, which can be 500 to 10000 milliseconds.
-
-```json
-{"contract":1,"command":"health","ok":true,"state":"ready","terminals":"idle","running_version":"0.1.0"}
-{"contract":1,"command":"health","ok":false,"error":"not_ready","state":"stopped"}
-```
-
-| Exit code | `state` | Meaning | Offer "open"? |
-|---|---|---|---|
-| 0 | `ready` | The services work | Yes |
-| 1 | `unknown` | The question failed, see below | Yes |
-| 2 | none | Wrong arguments, or a contract it does not speak | No |
-| 4 | `unknown` | No answer in time | Yes |
-| 5 | `stopped` | Installed, but not running or only just starting | Yes |
-| 6 | `starting` | The services are starting or repairing themselves. Ask again | Yes |
-| 7 | `crashed` | Stopped after repeated crashes. Opening Kairos is the way out (KWB-24) | Yes |
-| 8 | `not_set_up` | The services do not exist yet, or are being copied into place right now. Normal before and during the first start of the app. After `open`, ask again | Yes |
-| 9 | `mismatch` | The services have another version than the program. Opening Kairos moves them (KWB-25). If it stays, run the newest installer again | Yes |
-| 10 | `refused` | The services refused the token, or the pipe belongs to someone else. Restart the PC. If it stays, do not use Kairos and look at the logs | No |
-
-How it decides, in this order:
-
-1. No saved task file (`run\kairosd.task.xml`): 8.
-2. No pipe: 7 when the marker `run\kairosd.fault` exists, otherwise 5.
-3. The pipe belongs to another account, or the services refuse the token: 10.
-4. The services speak another protocol version: 9.
-5. The token file is missing, the pipe closes without an answer, or the answer is any other refusal or unreadable: 1.
-6. The services answer: 0 or 6. No answer in time: 4.
-
-More about the answer:
-
-- `running_version` is the version of the services that answered. It can differ from the program's own version after an update.
-- `terminals` is `idle`, `starting`, `running` or `problem`. `idle` means that no terminal host is running. That is normal before the first agent, and it is also what you see after the host ended. With `problem` the exit code stays 0 or 6, because opening Kairos is still right. The caller may show a note.
-- Both are given only for `ready` and `starting`.
-- No timer is needed. A caller asks when a person wants to know, and a few times after `open`. How often is for the caller to decide, once per second at most. The very first start takes longest, because the services are copied into place. That time has not been measured yet.
-
-### 9.6 `open`
-
-`kairosctl open --contract 1 --timeout-ms 30000` starts Kairos if needed and shows its window. If Kairos already runs, it shows the window that is there and opens no second one. The limit can be 1000 to 120000 milliseconds.
-
-```json
-{"contract":1,"command":"open","ok":true}
-```
-
-It never creates a project, starts an agent or opens a terminal. It refuses to run as administrator, because Kairos and every agent would get those rights. `version` and `health` work either way. After exit code 4 the window can still appear, because the app may only have been slow to start.
+### 9.4 `open`
 
 **Which program it starts.** Only the app, by its fixed name, in `kairosctl`'s own folder. It never takes that path from the registry, `PATH` or the environment (CWE-426).
 
-**With which environment.** The app looks for its data folder through `LOCALAPPDATA`. It looks for the agent programs through the search path when it checks your sign-ins. So it must not get the bare environment that `kairosctl` got.
+**Whether Kairos already runs.** The app holds a named lock in Windows today, so that it runs only once. `kairosctl` looks for that lock. If the app runs, a second start only passes the request on and ends, and no second window opens.
 
-- `kairosctl` asks Windows for a fresh copy of your normal environment ([`CreateEnvironmentBlock`](https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-createenvironmentblock), with your own account and nothing taken over from the caller). It removes every `KAIROS_*` entry from it.
-- Agents get their search path from the services, not from the app. Windows' own Task Scheduler starts the services, so the caller has no influence on that.
-
-**Free from the caller.** The app starts without the caller's output handles, outside the caller's process group and job objects, and with your profile folder as its current folder. A job object is a Windows group of programs that can be ended together. A program can leave one [only if the job allows it](https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags), and [jobs can lie inside each other](https://learn.microsoft.com/en-us/windows/win32/procthread/nested-jobs). So `kairosctl` starts the app paused and checks that it is in no job. If it still is in one, `kairosctl` ends it before it runs anything and returns 5. Otherwise Kairos could be closed together with the caller. When Kairos already runs, this check is skipped, because the second start only passes the request on and ends.
+**With which environment.** The app looks for its data folder through `LOCALAPPDATA`. It looks for the agent programs through the search path when it checks your sign-ins. So the contract asks for your normal environment, which `kairosctl` gets from Windows ([`CreateEnvironmentBlock`](https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-createenvironmentblock)). `kairosctl` finds the data folder in the same copy, so both use the same one. Agents get their search path from the services, and Windows' own Task Scheduler starts those, so the caller has no influence on it.
 
 **How the request travels.** `kairosctl` writes a request file in the private data folder and gives the app only a random number. Before the very first start the folder does not exist, so `kairosctl` creates it.
 
@@ -394,43 +317,47 @@ It never creates a project, starts an agent or opens a terminal. It refuses to r
 - It answers in a second file with the same number, written under a temporary name and then renamed. `kairosctl` accepts only the words it knows and builds its own line from them.
 - `kairosctl` deletes both files. The app deletes old ones when it starts.
 
-**Bringing the window forward.** Windows decides which program may come to the front and may only flash the taskbar button. So exit code 0 means that the window exists and is not minimised, not that it is in front. Not verified yet, checked in phase 5.
-
-### 9.7 `open` with a folder (contract 2)
-
-`kairosctl open --contract 2 --timeout-ms 30000 -- C:\code\my-app` does the same and shows the project for that folder. `--` without a folder, an empty folder or a second folder is a wrong argument, so a lost value never turns into the call without a folder. With `--contract 1` a folder is a wrong argument too.
-
-```json
-{"contract":2,"command":"open","ok":true,"next":"shown","match":"exact"}
-```
-
-| `match` | Meaning |
+| What happens | Exit code |
 |---|---|
-| `exact` | The folder belongs to a project |
-| `inside` | A folder above it belongs to a project. The closest one wins |
-| `none` | No project uses this folder |
+| The window exists, is visible and is not minimised | 0 |
+| The window is there, but shows the first-start guide or an error that needs a click | 22 |
+| The app did not answer in time, or too little time is left to start it | 30 |
+| `kairosctl` was started with administrator rights | 12 |
+| Kairos is not running, and the caller's job object does not let it start on its own | 41 |
+| Windows refuses to start the app, or something else fails | 1 |
 
-| `next` | What the person sees |
+Services that are only stopped or still starting do not change these codes. If the window already shows an error with a Retry button, the code is 22. NEXUS asks `health` right after `open`.
+
+**No agent starts by `open` alone.** Kairos can continue agents by itself when its services start, and tells an interrupted agent to go on. In the original this is switched on. After a crash or a restart of the PC, `open` could then start the services and so set agents to work, which the contract does not allow. So this fork starts with that setting off (KWB-18). Once you switch it on, it is your choice, and we have asked NEXUS to allow that case in the contract.
+
+**To the front.** The app's present way of running only once already passes on the right to come to the front. `kairosctl` has to pass it to the app it starts. Not verified on Windows yet.
+
+### 9.5 What the build and the installer must do
+
+| The contract asks for | How the fork does it |
 |---|---|
-| `shown` | The project. If several projects share the folder, the one used last |
-| `confirm_new_project` | The New Project window with the folder filled in. **The person has to click.** Nothing is created before that |
-| `waiting` | Kairos is still starting, or something else is on screen first: the first-start guide or an open form. Kairos shows the folder afterwards and never overwrites the form. `match` is left out when it is not known yet |
+| One single file that loads DLLs only from the Windows system folder | Built with Microsoft's toolchain, with the C runtime built in and [`/DEPENDENTLOADFLAG:0x800`](https://learn.microsoft.com/en-us/cpp/build/reference/dependentloadflag). At its start the program also calls `SetDefaultDllDirectories`, for DLLs that are loaded later. The GNU toolchain of the cloud check has no such setting, so a release never comes from there. KWB-19 reads the setting back from the finished file (CWE-427) |
+| A crash never looks like another code | Every internal error ends with 1 |
+| No administrator rights | The program says so in its manifest. `open` checks it again |
+| An entry in the registry that names the file | The installer writes the true, long form of the path. The uninstaller removes the entry only if it still points to its own copy |
+| A file inside your profile folder, without links, at most 200 characters | The default folder is `%LOCALAPPDATA%\Programs\<fork name>`. If you pick another folder that breaks a rule, the installer says that NEXUS will not offer Kairos then. An update replaces the file and uses no "current" link |
+| Nobody else can change the file or its folders | The installer runs as you and keeps the rights that the folder inherits from your profile. KWB-19 checks owner and rights |
 
-It runs nothing from the folder.
+Three values are still open: the id of the entry, the file name and the product name. They wait until the owner has asked the author about the name and has chosen one (section 11, row 2). The owner approves them, and they are written into the contract before the first build of `kairosctl.exe`.
 
-**What it refuses, with exit code 11.** Relative paths, network folders (`\\server\...`) and device paths (`\\?\...`, `\\.\...`) are refused from the text alone, before anything is opened. Then links and drive letters are resolved, the `\\?\` that Windows puts before an ordinary local folder is removed, and the result is checked again: it must be an existing folder on this PC. The app repeats these checks on the folder it finds in the request file. After 11 a caller can still offer `open` without a folder.
+What this does not do:
 
-The folder is visible in `kairosctl`'s own argument list, to programs that run as you.
+- Your approval in NEXUS covers `kairosctl.exe` only, not the app or other files beside it.
+- The app is unsigned, so the approval does not prove who made the file. A program that already runs as you can replace it, and the question then looks like the one after an update. Say yes only right after you installed a version yourself.
+- If your whole profile folder was moved with a link, or if you use an administrator account with User Account Control switched off, NEXUS will not offer Kairos.
 
-### 9.8 What NEXUS plans to do
+### 9.6 Later: `open` with a folder
 
-None of this is built. Today the NEXUS plan starts no Kairos program on Windows, and its own launch rules must be reviewed first. The contract page will say what counts. This fork relies on these points:
+The contract names this for its second version and asks that nobody builds it yet. The path would tell another program where a project is, so the owner decides first. What this fork would need (KWB-32):
 
-1. When its page opens, NEXUS only looks for the entry and the file and starts nothing.
-2. When the person asks for a check and approves exactly this file, NEXUS calls `version` and then `health`. It offers "Open" only if `version` ended with 0 and the table in 9.5 says yes.
-3. NEXUS starts `kairosctl` without a console window, and stops waiting two seconds after the time limit it passed.
-4. After `version` or `health` it may end everything they started, which is nothing. After `open` it ends only `kairosctl`, not Kairos. Every job object around `open` lets started programs leave it.
-5. NEXUS decides by exit code. It treats the text as untrusted, limits its size, parses it strictly and shows its own wording.
+- **Refuse early.** Relative paths, network folders (`\\server\...`) and device paths (`\\?\...`, `\\.\...`) are refused from the text alone, before anything is opened. Then links and drive letters are resolved and the result is checked again: it must be an existing folder on this PC. The app repeats these checks itself.
+- **Show, never act.** If the folder belongs to a project, Kairos shows that project. If a folder above it does, Kairos shows the closest one. Otherwise the New Project window opens with the folder filled in, and **you have to click**. Nothing is created before that, and nothing from the folder is run.
+- **Wait its turn.** If a form is open, Kairos shows the folder afterwards and never overwrites the form.
 
 ## 10. Tests
 
@@ -438,7 +365,7 @@ None of this is built. Today the NEXUS plan starts no Kairos program on Windows,
 |---|---|
 | Cloud, every change | Existing tests, Windows compile and lint, new tests for each row. Hostile input for paths, file lists, request numbers and folder names (`&`, `^`, `%`, quotes, line breaks, `..`, very long, non-English) |
 | Windows, no install | The test suite, terminal copy and paste, resizing a terminal with long output, long paths, locked files |
-| Windows, throwaway install, after your yes | Install, start, upgrade with and without a running agent, uninstall. Check the owner and rights of the installed files and their folder, and that no link is in the path. End the services five times within ten minutes: the app must show the crash state, and a manual start must bring it back. Each row of the table in section 9.5 gives its exit code, with the first `health` before the first start of the app. All commands also run with only `SystemRoot` and a `PATH` with Windows' own folders, with wrong `LOCALAPPDATA` and `USERPROFILE` values, without input, with closed output, and inside job objects that do and do not let programs leave |
+| Windows, throwaway install, after your yes | Install, start, upgrade with and without a running agent, uninstall. Check the owner and rights of the installed files and their folder, and that no link is in the path. End the services five times within ten minutes: the app must show the crash state, and a manual start must bring it back. Each row of the two tables in sections 9.3 and 9.4 gives its exit code, with the first `health` before the first start of the app. The small test program that the contract describes for the IDE side passes. In addition, `version --contract 2` gives 11, and all commands run with wrong `LOCALAPPDATA` and `USERPROFILE` values. By hand: `version` uses no network, and `open` changes no setting and sets no agent to work |
 | Normal use, after your yes | The list below |
 
 1. Check the Smart App Control setting again, and whether a Kairos script install exists.
@@ -463,10 +390,11 @@ Only the first one is needed now. The rest are the defaults this plan follows un
 | # | Question | Default |
 |---|---|---|
 | 1 | Go ahead, and how far? | Phases 0 to 2, up to a first test installer that installs and opens. Then a new look before phase 3. A yes also allows compile and test runs on the machine in row 3 |
-| 2 | Name of the fork's app | Its own name, identifier and folders, so it can sit beside a real Kairos. "Kairos Fork" is only a working name and changes before anyone else gets a download |
+| 2 | Name of the fork's app | Its own name, identifier and folders, so it can sit beside a real Kairos. "Kairos Fork" is only a working name and changes before anyone else gets a download. The id, the file name and the product name in the NEXUS contract wait for it, so it must be settled before phase 4 |
 | 3 | Which Windows machine | Your PC, if Smart App Control is off (checked first). GitHub's own Windows machines are [free for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions) and are the alternative, if you switch Actions on in the fork |
 | 4 | Installing on your PC | Asked separately each time: missing build tools, throwaway installs in phases 2 to 4, and the normal install in phase 5 |
 | 5 | Offering downloads to others | Not part of this plan. Comes up only after the notices, the security rows and the fork's own name are settled |
+| 6 | Should interrupted agents continue by themselves when the services start? | Off at first, with a switch in the settings. The original has it on. Off is safer, because agents run with all your rights |
 
 ## 12. Limits of this plan
 
