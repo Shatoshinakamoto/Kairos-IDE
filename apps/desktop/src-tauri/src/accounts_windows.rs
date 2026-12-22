@@ -40,8 +40,10 @@ fn run(line: &str, timeout: Duration) -> std::io::Result<StatusResult> {
         });
         rx
     };
-    let out = drain(Box::new(child.stdout.take().expect("piped stdout")));
-    let err = drain(Box::new(child.stderr.take().expect("piped stderr")));
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        return Err(std::io::Error::other("cmd.exe started without output pipes"));
+    };
+    let (out, err) = (drain(Box::new(stdout)), drain(Box::new(stderr)));
     let start = Instant::now();
     let (exit_code, timed_out) = loop {
         if let Some(status) = child.try_wait()? {
@@ -87,7 +89,9 @@ pub fn status(provider: Provider, timeout: Duration) -> std::io::Result<StatusRe
         Provider::Antigravity if result.exit_code == Some(0) => marker("antigravity", if antigravity_ready() { "login" } else { "setup" }),
         Provider::Antigravity if format!("{}{}", result.stdout, result.stderr).contains("not signed in") => marker("antigravity", "none"),
         // A version says nothing about the account; its text is not needed.
-        Provider::Copilot | Provider::Gemini | Provider::OpenRouter | Provider::Grok | Provider::OpenCode | Provider::Cursor => StatusResult { stdout: String::new(), stderr: String::new(), ..result },
+        Provider::Copilot | Provider::Gemini | Provider::OpenRouter | Provider::Grok | Provider::OpenCode | Provider::Cursor => {
+            StatusResult { stdout: String::new(), stderr: String::new(), ..result }
+        }
         _ => result,
     })
 }
@@ -135,7 +139,7 @@ pub fn sign_in_script(provider: Provider, reporter: Option<&Reporter>) -> String
 
 /// Opens a console window running the CLI's own login.
 pub fn open_sign_in(provider: Provider, reporter: Option<&Reporter>) -> Result<(), String> {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     // The user's own %TEMP%, which Windows keeps private to the account.
     let file = std::env::temp_dir().join(format!("kairos-sign-in-{}-{nanos}.cmd", std::process::id()));
     let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&file).map_err(|e| format!("could not write the sign-in script: {e}"))?;

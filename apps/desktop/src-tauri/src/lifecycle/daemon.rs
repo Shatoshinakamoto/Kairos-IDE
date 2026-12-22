@@ -4,7 +4,9 @@
 // (U8). Ported from `apps/desktop/src/main/daemon.ts`, with one fix: that file
 // probed with the stub daemons' `{"op":"hello"}` line protocol, which the real
 // kairosd never answers. This probe speaks KSP `hello` (M4 section 5).
-use std::io::{self, Read, Write};
+#[cfg(unix)]
+use std::io::Write;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -32,7 +34,7 @@ pub const POLL_INTERVAL: Duration = Duration::from_millis(100);
 #[cfg(not(windows))]
 pub const START_DEADLINE: Duration = Duration::from_millis(5000);
 #[cfg(windows)]
-pub const START_DEADLINE: Duration = Duration::from_millis(30_000);
+pub const START_DEADLINE: Duration = Duration::from_secs(30);
 /// `kairos-services ensure` and each `launchctl` call get 10 s, as in `daemon.ts`.
 const START_COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 

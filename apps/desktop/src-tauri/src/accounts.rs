@@ -18,6 +18,7 @@
 // `command X` bypasses aliases and shell functions (a `kimi --yolo` alias never runs).
 // Windows has no login shell to ask: accounts_windows.rs runs the same CLIs through cmd.exe.
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::LazyLock;
 use std::time::Duration;
 #[cfg(unix)]
@@ -134,9 +135,8 @@ impl Provider {
     }
     pub fn login_args(self) -> &'static str {
         match self {
-            Self::Claude => "auth login",
+            Self::Claude | Self::OpenCode => "auth login",
             Self::Codex | Self::Kimi | Self::Copilot | Self::Antigravity | Self::OpenRouter | Self::Grok | Self::Cursor => "login",
-            Self::OpenCode => "auth login",
             // Gemini CLI 0.73.0 has no login command: its first interactive run asks how to sign in.
             Self::Gemini => "",
             Self::Github => "auth login --hostname github.com --git-protocol https --web",
@@ -144,11 +144,14 @@ impl Provider {
     }
 }
 
-/// The scripts this Mac and the cluster nodes share, one list of lines per provider.
+/// The scripts this Mac and the cluster nodes share, one list of lines per provider. They are for a
+/// POSIX shell; Windows has its own in accounts_windows.rs.
+#[cfg(unix)]
 #[expect(clippy::expect_used, reason = "a file compiled into the app; a test parses it")]
 static SHARED_SCRIPTS: LazyLock<serde_json::Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../../../packages/domain/src/provider-scripts.json")).expect("provider-scripts.json is valid JSON"));
 
+#[cfg(unix)]
 #[expect(clippy::expect_used, reason = "a file compiled into the app; a test reads every script")]
 fn shared_script(kind: &str, provider: Provider) -> String {
     let lines = SHARED_SCRIPTS[kind][provider.id()].as_array().expect("provider-scripts.json has this script");
@@ -160,6 +163,7 @@ fn shared_script(kind: &str, provider: Provider) -> String {
 /// two variables when the app has the reporter; without them nothing runs. A code of 128 or more is the
 /// user's own Ctrl-C or a closed window, not a failure. The CLI's screen is never captured, because it
 /// can show sign-in codes, so the report has the CLI's version and exit code only.
+#[cfg(unix)]
 fn report_step(provider: Provider) -> String {
     if provider == Provider::Github {
         return String::new();
@@ -172,6 +176,7 @@ fn report_step(provider: Provider) -> String {
 }
 
 /// Exit 127 when the CLI is not on the login PATH, so the renderer shows "not installed".
+#[cfg(unix)]
 pub fn status_script(provider: Provider) -> String {
     shared_script("status", provider)
 }
@@ -179,6 +184,7 @@ pub fn status_script(provider: Provider) -> String {
 /// The login a Terminal window runs. It reports the outcome in the window and waits for
 /// Return on failure, so the user can read the error. The exit code lives in `rc`, never
 /// `status`: zsh, the macOS default shell, makes `$status` read-only.
+#[cfg(unix)]
 pub fn login_script(provider: Provider) -> String {
     let (exe, label) = (provider.executable(), provider.label());
     let missing = format!(

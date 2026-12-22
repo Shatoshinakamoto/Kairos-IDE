@@ -45,6 +45,7 @@ pnpm run test            # every workspace and preflight; zero tests fails
 pnpm run rust            # build, test, and run the Rust candidate (-p kairos-pty)
 pnpm run rust:fmt        # format every Rust crate (under a second; compiles nothing)
 pnpm run rust:lint       # clippy on both shipped crates, warnings denied (it compiles: run it through `pnpm run heavy`)
+pnpm run rust:lint:windows   # the same for the Windows code, from any system (needs `rustup target add x86_64-pc-windows-msvc`)
 ```
 
 Run one workspace's tests from its folder: `node --test "test/**/*.test.mjs"`. Tests import built output, so run `pnpm run build` first.
