@@ -254,7 +254,7 @@ A small Windows program, working name `kairosctl.exe`, that another program can 
 
 The existing `kairos` command does not fit. It is a batch file on Windows, which makes folder names dangerous. It has no health command. It prints its version as plain text, and it cannot open the app.
 
-**The binding text is the [external IDE contract](https://github.com/Shatoshinakamoto/nexus-engine/blob/main/docs/files/external-ide-contract.md) in the NEXUS Engine repository.** It is version 1, a draft, read here at commit `c6c20ec5` of that repository on 2026-12-22. It defines the commands, the options, the exit codes, the line of text, the registry entry and the checks NEXUS makes. This section does not repeat them. It says only how this fork fulfils them. If the two disagree, the contract counts and this section gets corrected. If a rule does not work for Kairos, the contract is changed first, over there. No format, text or code moves from this repository to NEXUS.
+**The binding text is the [external IDE contract](https://github.com/Shatoshinakamoto/nexus-engine/blob/main/docs/files/external-ide-contract.md) in the NEXUS Engine repository.** It is version 1, a draft, read here at commit `32373e0` of that repository on 2026-12-22. It defines the commands, the options, the exit codes, the line of text, the registry entry and the checks NEXUS makes. This section does not repeat them. It says only how this fork fulfils them. If the two disagree, the contract counts and this section gets corrected. If a rule does not work for Kairos, the contract is changed first, over there. No format, text or code moves from this repository to NEXUS.
 
 ```mermaid
 flowchart LR
@@ -328,7 +328,7 @@ It asks the services one question over their private pipe. It starts, repairs an
 
 Services that are only stopped or still starting do not change these codes. If the window already shows an error with a Retry button, the code is 22. NEXUS asks `health` right after `open`.
 
-**No agent starts by `open` alone.** Kairos can continue agents by itself when its services start, and tells an interrupted agent to go on. In the original this is switched on. After a crash or a restart of the PC, `open` could then start the services and so set agents to work, which the contract does not allow. So this fork starts with that setting off (KWB-18). Once you switch it on, it is your choice, and we have asked NEXUS to allow that case in the contract.
+**No agent starts by `open` alone.** Kairos can continue agents by itself when its services start, and tells an interrupted agent to go on. In the original this is switched on. After a crash or a restart of the PC, `open` could then start the services and so set agents to work. The contract allows that only if you have switched it on yourself in Kairos. So this fork is installed with that setting off (KWB-18), and `open` never changes it.
 
 **To the front.** The app's present way of running only once already passes on the right to come to the front. `kairosctl` has to pass it to the app it starts. Not verified on Windows yet.
 
@@ -365,7 +365,7 @@ The contract names this for its second version and asks that nobody builds it ye
 |---|---|
 | Cloud, every change | Existing tests, Windows compile and lint, new tests for each row. Hostile input for paths, file lists, request numbers and folder names (`&`, `^`, `%`, quotes, line breaks, `..`, very long, non-English) |
 | Windows, no install | The test suite, terminal copy and paste, resizing a terminal with long output, long paths, locked files |
-| Windows, throwaway install, after your yes | Install, start, upgrade with and without a running agent, uninstall. Check the owner and rights of the installed files and their folder, and that no link is in the path. End the services five times within ten minutes: the app must show the crash state, and a manual start must bring it back. Each row of the two tables in sections 9.3 and 9.4 gives its exit code, with the first `health` before the first start of the app. The small test program that the contract describes for the IDE side passes. In addition, `version --contract 2` gives 11, and all commands run with wrong `LOCALAPPDATA` and `USERPROFILE` values. By hand: `version` uses no network, and `open` changes no setting and sets no agent to work |
+| Windows, throwaway install, after your yes | Install, start, upgrade with and without a running agent, uninstall. Check the owner and rights of the installed files and their folder, and that no link is in the path. End the services five times within ten minutes: the app must show the crash state, and a manual start must bring it back. Each row of the two tables in sections 9.3 and 9.4 gives its exit code, with the first `health` before the first start of the app. The small test program that the contract describes for the IDE side passes. In addition, `version --contract 2` gives 11, and all commands run with wrong `LOCALAPPDATA` and `USERPROFILE` values. By hand: `version` uses no network, and `open` changes no setting. After a crash, `open` continues no agent while the setting for that is off |
 | Normal use, after your yes | The list below |
 
 1. Check the Smart App Control setting again, and whether a Kairos script install exists.
