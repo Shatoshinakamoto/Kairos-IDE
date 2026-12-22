@@ -23,7 +23,7 @@ That one command takes a fresh clone to green. It installs from the frozen lockf
 | Tool | Pin | Set in |
 |---|---|---|
 | pnpm | 11.28.9 | `package.json` `packageManager` |
-| Node | 24.22.2, the staged `kairosd` runtime (D2) and the build and test runtime. The Tauri app embeds no Node | `package.json` `devEngines.runtime`; pnpm downloads it |
+| Node | 24.24.0, the staged `kairosd` runtime (D2) and the build and test runtime. The Tauri app embeds no Node | `package.json` `devEngines.runtime`; pnpm downloads it |
 | Rust | 1.99.1 | `rust-toolchain.toml` |
 | Runner images (parked) | `macos-15`, `windows-2025`, `ubuntu-24.04`, `ubuntu-26.04` | `.github/parked-workflows/ci.yml` |
 

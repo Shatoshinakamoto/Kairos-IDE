@@ -12,7 +12,7 @@
 //   daemon/
 //     manifest.json            version, source_commit, pins, every file's sha256, size, mode
 //     package.json             {"type":"module"}
-//     node/bin/node            standalone Node 24.22.2 (D2: A + T1), official archive pinned by hash
+//     node/bin/node            standalone Node 24.24.0 (D2: A + T1), official archive pinned by hash
 //     node_modules/@kairos/*   kairosd, kairos-term, the CLI, and their workspace packages
 //     node_modules/<package>   better-sqlite3 13.0.3 and the other runtime dependencies, one copy each
 //     node_modules/migrations  the SQL migrations, where @kairos/storage's default finds them
@@ -69,7 +69,7 @@ const repoRoot = join(desktopDir, "..", "..");
 const stubsDir = join(repoRoot, "conformance", "packaging", "stubs");
 const entitlementsDir = join(desktopDir, "build-resources");
 
-export const NODE_VERSION = "24.22.2";
+export const NODE_VERSION = "24.24.0";
 export const PAYLOAD_PINS = { node: NODE_VERSION, "node-pty": "1.2.0-beta.18", "better-sqlite3": "13.0.3" };
 
 // The lockfile already pins the official Node archive per platform with a

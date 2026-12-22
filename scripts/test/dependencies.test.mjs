@@ -95,7 +95,7 @@ test("--skip-app leaves out what only the desktop app needs; optional gaps never
   const report = diagnose({ ...bare, system: "debian", platform: "linux", arch: "arm64", skipApp: true });
   assert.ok(!report.checks.some((check) => check.part === "app"));
   assert.ok(!report.commands.join(" ").includes("webkit"));
-  const versions = { node: "v24.22.2", pnpm: "11.28.9", rustc: "rustc 1.99.1 (x)" };
+  const versions = { node: "v24.24.0", pnpm: "11.28.9", rustc: "rustc 1.99.1 (x)" };
   const all = diagnose({
     ...bare, system: "macos", platform: "darwin", arch: "arm64",
     locate: (name) => (versions[name] ? `/bin/${name}` : null),
@@ -109,8 +109,8 @@ test("--skip-app leaves out what only the desktop app needs; optional gaps never
 test("a wrong version is told apart from a missing tool", () => {
   const report = diagnose({ ...bare, system: "windows", platform: "win32", arch: "x64", locate: (name) => (name === "node" ? "C:\\node.exe" : null), run: () => ({ ok: true, text: "v20.1.0" }) });
   const node = report.checks.find((check) => check.id === "node");
-  assert.deepEqual([node.status, node.found, node.wanted], ["wrong-version", "20.1.0", "24.22.2"]);
-  assert.match(node.command, /Get-FileHash.*ca1bff5d8ead13c9/);
+  assert.deepEqual([node.status, node.found, node.wanted], ["wrong-version", "20.1.0", "24.24.0"]);
+  assert.match(node.command, /Get-FileHash.*97cde0e6f2bfc444/);
   assert.equal(report.ok, false);
 });
 

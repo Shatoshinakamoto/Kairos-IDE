@@ -20,7 +20,7 @@
 | For the app only | nothing more | pkg-config, WebKitGTK 4.1 headers (`libwebkit2gtk-4.1-dev`) | no app package yet | WebView2 runtime (part of Windows 11) |
 | To start at login | nothing more | a systemd user session | a systemd user session | nothing more |
 
-Every system also needs Node.js 24.22.2, pnpm 11.28.9 and Rust 1.99.1. The install script can fetch those into your own folders. It does not touch a Node you already have.
+Every system also needs Node.js 24.24.0, pnpm 11.28.9 and Rust 1.99.1. The install script can fetch those into your own folders. It does not touch a Node you already have.
 
 **Optional:**
 

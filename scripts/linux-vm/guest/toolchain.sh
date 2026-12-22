@@ -2,7 +2,7 @@
 # Build dependencies from apt, and Node, pnpm and Rust at the repository's pins.
 # Idempotent: a matching tool is kept, so later nights only top up.
 source ~/kvm-harness/guest/common.sh
-NODE_SHA256=eb187837a2230d4047161ac0be008584e16b46f726e9c9490ee35dc6b17d9ba8  # node-v24.22.2-linux-arm64.tar.xz, nodejs.org SHASUMS256.txt
+NODE_SHA256=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31  # node-v24.24.0-linux-arm64.tar.xz, nodejs.org SHASUMS256.txt
 PNPM_VERSION=$(sed -n 's/.*"packageManager": "pnpm@\([^"]*\)".*/\1/p' "$REPO/package.json")
 RUST_CHANNEL=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$REPO/rust-toolchain.toml")
 # zsh and vim: the suites assume them (M2 SP-10, the latency benchmark shell, M8-C13); Kairos itself needs neither.

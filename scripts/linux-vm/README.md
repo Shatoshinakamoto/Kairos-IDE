@@ -51,7 +51,7 @@ the step does four things:
 |---|---|---|
 | provision | 30 | The VM exists or starts; Ubuntu 24.04 aarch64 with a lingering systemd user manager |
 | sync | 10 | Fresh clone of `main` at the run commit |
-| toolchain | 45 | apt build deps; Node 24.22.2 (checksum-pinned), pnpm and Rust at the repository pins |
+| toolchain | 45 | apt build deps; Node 24.24.0 (checksum-pinned), pnpm and Rust at the repository pins |
 | build | 50 | `pnpm install --frozen-lockfile`, `check:pins`, `check:toolchain`, `pnpm run build`, release `kairos-pty`; writes `system.json` |
 | install | 15 | The product installer (`scripts/install-cli.mjs`), as a user runs it. It is macOS-only until P.5, so it is expected to fail and file a finding |
 | units | 15 | Harness stand-in for P.5: the product's `stageRuntime`, then `kairosd` and `kairos-pty` as systemd user units with the LaunchAgents' exact program arguments, and `kairos` on PATH |

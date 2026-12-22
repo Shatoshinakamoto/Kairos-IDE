@@ -11,7 +11,7 @@ import { fullVersion, repoVersion } from "./version.mjs";
 
 export { LABELS, servicePlist, STABLE_EXEC, stableExecDir, stableProgram };
 
-export const NODE_VERSION = "24.22.2";
+export const NODE_VERSION = "24.24.0";
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const inside = (root, path) => { const part = relative(root, path); return part === "" || (!isAbsolute(part) && part !== ".." && !part.startsWith(`..${sep}`)); };

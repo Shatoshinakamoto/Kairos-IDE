@@ -14,7 +14,7 @@ const lock = readFileSync(new URL("../../../pnpm-lock.yaml", import.meta.url), "
 const out = mkdtempSync(join(tmpdir(), "kai008-payload-"));
 after(() => rmSync(out, { recursive: true, force: true }));
 
-test("the lockfile pins one official Node 24.22.2 archive per release target", () => {
+test("the lockfile pins one official Node 24.24.0 archive per release target", () => {
   for (const [platform, arch, ext] of [
     ["darwin", "arm64", "tar.gz"],
     ["darwin", "x64", "tar.gz"],
@@ -22,8 +22,8 @@ test("the lockfile pins one official Node 24.22.2 archive per release target", (
     ["win32", "x64", "zip"],
   ]) {
     const archive = nodeArchiveFromLockfile(lock, platform, arch);
-    assert.equal(NODE_VERSION, "24.22.2");
-    assert.equal(archive.url, `https://nodejs.org/download/release/v24.22.2/node-v24.22.2-${platform === "win32" ? "win" : platform}-${arch}.${ext}`);
+    assert.equal(NODE_VERSION, "24.24.0");
+    assert.equal(archive.url, `https://nodejs.org/download/release/v24.24.0/node-v24.24.0-${platform === "win32" ? "win" : platform}-${arch}.${ext}`);
     assert.match(archive.sha256, /^[0-9a-f]{64}$/);
   }
   assert.throws(() => nodeArchiveFromLockfile(lock, "sunos", "sparc"), /pins no Node 24\.22\.2 archive/);

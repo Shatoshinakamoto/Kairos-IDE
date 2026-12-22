@@ -10,8 +10,8 @@ import { buildReport, errorLine, findGh, parseArgs, readMode, redact, reportFail
 
 const SCRIPT = fileURLToPath(new URL("../report-failure.mjs", import.meta.url));
 const WHO = { home: "/Users/synthia", user: "synthia", host: "synthias-mac.local" };
-const DETAILS = { platform: "linux", arch: "x64", system: "Ubuntu 24.04.3 LTS", versions: { Kairos: "0123456789ab", Node: "v24.22.2" } };
-const ISSUE = "https://github.com/haelyra/Kairos-IDE/issues/7";
+const DETAILS = { platform: "linux", arch: "x64", system: "Ubuntu 24.04.3 LTS", versions: { Kairos: "0123456789ab", Node: "v24.24.0" } };
+const ISSUE = `https://github.com/${REPOSITORY}/issues/7`;
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "kairos-report-"));
