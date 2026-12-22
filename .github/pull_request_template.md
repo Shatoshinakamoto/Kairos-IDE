@@ -1,6 +1,6 @@
 ## What changes, and why
 
-<!-- Link the issue or discussion if there is one. -->
+<!-- Link the row of docs/fork/windows-desktop-plan.md if there is one. -->
 
 ## How you tested it
 
@@ -8,5 +8,7 @@
 
 ## Before you submit
 
-- [ ] I have read and agree to the [Contributor License Agreement](https://github.com/haelyra/Kairos-IDE/blob/main/CLA.md).
-- [ ] Every commit is signed off (`git commit -s`), which certifies the [Developer Certificate of Origin](https://github.com/haelyra/Kairos-IDE/blob/main/DCO).
+This is an unofficial fork of [haelyra/Kairos-IDE](https://github.com/haelyra/Kairos-IDE), licensed AGPL-3.0-only like the original.
+
+- [ ] The change is listed with its date in [docs/fork/README.md](https://github.com/Shatoshinakamoto/Kairos-IDE/blob/main/docs/fork/README.md) (AGPL-3.0, section 5a).
+- [ ] The pull request is against this fork, not against the original. The original's Contributor License Agreement and DCO sign-off belong to pull requests there and are not asked for here.

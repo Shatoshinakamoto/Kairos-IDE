@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { compareVersions, labelsForLayout, layoutOf, Refusal, rtNamedBy, runtimeCli, services } from "../kairos-services.mjs";
 import { defaultSupportFor, LABELS, labelsFor, servicePlist } from "../service-units.mjs";
 
-const PREFIX = "io.github.haelyra.kairos.drill-test";
+const PREFIX = "io.github.shatoshinakamoto.kairos-fork.drill-test";
 
 function rig(t, { version = "0.3.0+abc", sessions = [], kairosdUp = true, stuck = false, lingers = 0 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "kairos-services-"));
@@ -90,8 +90,8 @@ test("a non-default support folder never gets the user's real labels", () => {
   const layout = layoutOf("/scratch/support/runtime/1/bin/kairos-services.js");
   assert.throws(() => labelsForLayout(layout, {}, "/Users/u"), /set KAIROS_SERVICE_LABEL_PREFIX/);
   assert.deepEqual(labelsForLayout(layout, { KAIROS_SERVICE_LABEL_PREFIX: PREFIX }, "/Users/u"), labelsFor(PREFIX));
-  assert.throws(() => labelsForLayout(layout, { KAIROS_SERVICE_LABEL_PREFIX: "io.github.haelyra.kairos" }, "/Users/u"), Refusal);
-  const standard = process.platform === "darwin" ? "/Users/u/Library/Application Support/Kairos" : defaultSupportFor(process.platform, process.env, "/Users/u");
+  assert.throws(() => labelsForLayout(layout, { KAIROS_SERVICE_LABEL_PREFIX: "io.github.shatoshinakamoto.kairos-fork" }, "/Users/u"), Refusal);
+  const standard = defaultSupportFor(process.platform, process.env, "/Users/u");
   const real = layoutOf(join(standard, "runtime/1/bin/kairos-services.js"));
   assert.deepEqual(labelsForLayout(real, {}, "/Users/u"), LABELS);
 });

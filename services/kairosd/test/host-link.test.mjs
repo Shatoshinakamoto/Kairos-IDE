@@ -157,7 +157,7 @@ test("without a host binary, a valid session.create answers E_HOST_LOST and star
 
 test("M1 section 6.2: with a launchd label that is not loaded, session.create answers E_HOST_LOST naming the kickstart, and kairosd stays up", { skip: process.platform === "darwin" ? false : "launchd is macOS only", timeout: 60_000 }, async (t) => {
   const support = tempSupport(t);
-  const label = `io.github.haelyra.kairos.test-absent.${process.pid}`;
+  const label = `io.github.shatoshinakamoto.kairos-fork.test-absent.${process.pid}`;
   const proc = await startReady(t, support, [], { hostLaunchdLabel: label });
   t.after(() => proc.child.kill("SIGTERM"));
   const c = await open(support, proc.token);

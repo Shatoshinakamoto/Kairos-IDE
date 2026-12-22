@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SUPPORT_FOLDER } from "@kairos/domain/fork-identity";
 import { KAIROSD_LOG_PATH, KAIROS_RELEASE_VERSION, KAIROS_SOURCE_VERSION, SETTINGS_FILE_PATH, aboutRows, appVersionLabel, releaseVersion, shortcutGroups } from "../dist/renderer/settings/general-model.js";
 import { RESERVED_SHORTCUTS } from "../dist/renderer/commands/keyboard.js";
 import { GeneralTab } from "../dist/renderer/settings/sections/GeneralTab.js";
@@ -66,8 +67,8 @@ test("every reserved shortcut is listed once, grouped, with a detail line", () =
 });
 
 test("Diagnostics points at kairosd's settings.json and log", () => {
-  assert.equal(SETTINGS_FILE_PATH, "~/Library/Application Support/Kairos/settings.json");
-  assert.equal(KAIROSD_LOG_PATH, "~/Library/Application Support/Kairos/logs/kairosd.log");
+  assert.equal(SETTINGS_FILE_PATH, `~/Library/Application Support/${SUPPORT_FOLDER}/settings.json`);
+  assert.equal(KAIROSD_LOG_PATH, `~/Library/Application Support/${SUPPORT_FOLDER}/logs/kairosd.log`);
 });
 
 function fakeCtx(overrides = {}) {

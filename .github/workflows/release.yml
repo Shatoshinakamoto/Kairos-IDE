@@ -36,8 +36,12 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# KWB-03: only the original project publishes releases. Without these conditions a tag, or a pull request
+# that touches the paths above, would build packages in this fork too, and anyone signed in to GitHub
+# could download them. SECURITY: nothing is built or uploaded here (NIST SA-10, CM-14).
 jobs:
   linux:
+    if: github.repository == 'haelyra/Kairos-IDE'
     name: Linux packages
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -83,18 +87,18 @@ jobs:
           record="$RUNNER_TEMP/packages/build-record.json"
           runtime="$(jq -r .runtimeVersion "$record")"
           sudo apt-get install -y "$(jq -r .deb "$record")"
-          dpkg-query -W kairos
+          dpkg-query -W kairos-fork
           test "$(kairos --version)" = "kairos $runtime"
           failed=0
           start() {
             XDG_DATA_HOME="$RUNNER_TEMP/data-$1" xvfb-run -a pnpm exec node apps/desktop/scripts/linux-launch-check.mjs --name "$1" --app "$2" --runtime "$runtime" "${@:3}" | tee "$RUNNER_TEMP/launch-$1.json"
           }
           appimage="$(jq -r .appimage.file "$record")"
-          start deb /usr/bin/Kairos || failed=1
+          start deb /usr/bin/KairosFork || failed=1
           start appimage "$appimage" || failed=1
           # Measured, not required: would the web view's sandbox work here if the app turned it on?
           sysctl kernel.apparmor_restrict_unprivileged_userns
-          start deb-sandbox /usr/bin/Kairos --force-sandbox || true
+          start deb-sandbox /usr/bin/KairosFork --force-sandbox || true
           start appimage-sandbox "$appimage" --force-sandbox || true
           exit "$failed"
 
@@ -126,7 +130,7 @@ jobs:
 
   draft:
     name: Draft pre-release
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.repository == 'haelyra/Kairos-IDE' && github.event_name == 'push' && github.ref_type == 'tag'
     needs: linux
     runs-on: ubuntu-24.04
     timeout-minutes: 10

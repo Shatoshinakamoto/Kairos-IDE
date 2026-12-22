@@ -18,11 +18,12 @@ import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { IDENTITY, SYSTEMD_UNITS } from "../fork-identity.mjs";
 import { defaultCacheDir } from "../ci-guard.mjs";
 import { DISTROS, duration, HOME, selectSteps, STEPS, table, UID, unmet, USER } from "./plan.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const ORIGIN = "https://github.com/haelyra/Kairos-IDE.git";
+const ORIGIN = `${IDENTITY.repository}.git`;
 
 export function parseArgs(argv) {
   const options = { command: "run", distro: "ubuntu-24.04", ref: "HEAD", resume: false, from: null, only: [], floorMib: 300, memory: "1600m", jobs: 1, heavy: process.platform === "darwin", keep: false };
@@ -120,7 +121,9 @@ const SHELL = ["bash", "-c", 'umask 0002; script=$(cat); exec bash -c "$script" 
 async function runStep(step, options, log) {
   const at = names(options.distro);
   quiet(["rm", "-f", "-t", "1", at.container]);
-  const env = ["--env", `CARGO_BUILD_JOBS=${options.jobs}`, "--env", "CI=true", ...(step.roomyTemp ? ["--env", "TMPDIR=/roomy"] : [])];
+  // The guest scripts name the services and the data folder through these, so a new fork name reaches them too.
+  const names = ["--env", `KAIROSD_UNIT=${SYSTEMD_UNITS.coordinator}.service`, "--env", `KAIROS_PTY_UNIT=${SYSTEMD_UNITS.host}.service`, "--env", `KAIROS_DATA=${HOME}/.local/share/${IDENTITY.unixFolder}`];
+  const env = [...names, "--env", `CARGO_BUILD_JOBS=${options.jobs}`, "--env", "CI=true", ...(step.roomyTemp ? ["--env", "TMPDIR=/roomy"] : [])];
   const common = ["--name", at.container, "--memory", options.memory, "--volume", `${at.volume}:${HOME}`, ...(step.roomyTemp ? ["--tmpfs", "/roomy:rw,exec,mode=1777,size=3g"] : []), ...env];
   let args;
   if (step.init) {

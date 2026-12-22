@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, win32 } from "node:path";
+import { IDENTITY } from "../fork-identity.mjs";
 import { rtNamedByArguments, serviceArguments } from "../service-units.mjs";
 
 const NAMES = { host: "kairos-pty", coordinator: "kairosd" };
@@ -88,13 +89,13 @@ const envFile = (ctx) => join(ctx.support, "run", "kairosd.env");
 const installIdFile = (ctx) => join(ctx.support, "run", "install.id");
 
 /** The host's pipe name, as kairosd picks it (ptyEndpoint in services/kairosd/src/paths.ts). */
-export const hostPipe = (installId) => `\\\\.\\pipe\\kairos-pty-${installId}`;
+export const hostPipe = (installId) => `\\\\.\\pipe\\${IDENTITY.pipePrefix}-pty-${installId}`;
 
 /** Both services' pipes (kspEndpoint and ptyEndpoint there), or null before the first install. */
 export function endpoints(ctx) {
   let id;
   try { id = readFileSync(installIdFile(ctx), "utf8"); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
-  return { host: hostPipe(id), ksp: `\\\\.\\pipe\\kairos-ksp-${id}` };
+  return { host: hostPipe(id), ksp: `\\\\.\\pipe\\${IDENTITY.pipePrefix}-ksp-${id}` };
 }
 
 /** kairosd's install id. kairosd makes it on its first start, in this same form; the host's definition needs it before that. */
@@ -132,7 +133,7 @@ export function render(unit, ctx) {
   `;
   return `<?xml version="1.0"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>${unit === "host" ? "Kairos terminal host (kairos-pty)" : "Kairos coordinator (kairosd)"}</Description></RegistrationInfo>
+  <RegistrationInfo><Description>${unit === "host" ? `${IDENTITY.product} terminal host (kairos-pty)` : `${IDENTITY.product} coordinator (kairosd)`}</Description></RegistrationInfo>
   <Triggers>${triggers}</Triggers>
   <Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
   <Settings>

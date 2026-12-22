@@ -17,6 +17,10 @@
       "types": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./fork-identity": {
+      "types": "./src/fork-identity.ts",
+      "default": "./dist/fork-identity.js"
+    },
     "./format-status": {
       "types": "./src/format-status.ts",
       "default": "./dist/format-status.js"

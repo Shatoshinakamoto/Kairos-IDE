@@ -1,4 +1,6 @@
 // KAI-240: the failure reporter never sends without consent, never leaks, and never files twice.
+// KWB-03: in this fork it sends nothing at all, and no setting can point it at the original author. The
+// tests of the consent rules pass `filing: true`, which no command line option or variable can do.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -6,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildReport, errorLine, findGh, parseArgs, readMode, redact, reportFailure, reportsDir, saveMode, tail } from "../report-failure.mjs";
+import { buildReport, errorLine, FILING, findGh, parseArgs, readMode, redact, reportFailure, reportsDir, REPOSITORY, saveMode, tail, targetRepository } from "../report-failure.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../report-failure.mjs", import.meta.url));
 const WHO = { home: "/Users/synthia", user: "synthia", host: "synthias-mac.local" };
@@ -26,7 +28,7 @@ function fakeGitHub({ signedIn = true, existing = null, made = { url: ISSUE } } 
 }
 
 const quiet = () => { const lines = []; return { write: (text) => lines.push(text), text: () => lines.join("") }; };
-const base = (support, extra = {}) => ({ stage: "install-build", exitCode: 1, logText: "step one\nerror: synthetic failure", env: { KAIROS_SUPPORT: support }, details: DETAILS, who: WHO, interactive: false, out: quiet(), ...extra });
+const base = (support, extra = {}) => ({ stage: "install-build", exitCode: 1, logText: "step one\nerror: synthetic failure", env: { KAIROS_SUPPORT: support }, details: DETAILS, who: WHO, interactive: false, out: quiet(), filing: true, ...extra });
 
 test("secrets and personal details are removed from a report", () => {
   const secrets = {
@@ -108,7 +110,7 @@ test("the prompt shows the whole text first, and only yes or always files it", a
     const result = await reportFailure(base(support, { github, out, interactive: true, ask: async () => { shown = out.text(); return answer; } }));
     assert.equal(result.outcome, outcome, answer);
     assert.equal(github.calls.includes("create"), outcome === "created", answer);
-    assert.match(shown, /public issue on github\.com\/haelyra\/Kairos-IDE, from your GitHub account/);
+    assert.ok(shown.includes(`public issue on github.com/${REPOSITORY}, from your GitHub account`));
     assert.ok(shown.includes("synthetic failure"), "the text is on screen before the question");
     assert.equal(readMode(reportsDir({ KAIROS_SUPPORT: support }), {}), mode, answer);
   }
@@ -146,6 +148,34 @@ test("off, a missing sign-in, and a refusal all keep the report and send nothing
   assert.ok(existsSync(refused.file));
 });
 
+test("KWB-03: this fork files nothing, whatever is saved, asked for or set", { skip: process.platform === "win32" }, async (t) => {
+  assert.equal(FILING, false);
+  const support = scratch(t);
+  const gh = join(support, "gh");
+  writeFileSync(gh, `#!/bin/sh\necho "$@" >> "${support}/calls"\n`);
+  chmodSync(gh, 0o755);
+  saveMode(reportsDir({ KAIROS_SUPPORT: support }), "auto");
+  const env = { ...process.env, KAIROS_SUPPORT: support, KAIROS_GH: gh, PATH: `${support}:${process.env.PATH}`, KAIROS_FAILURE_REPORTS: "auto", KAIROS_REPORT_REPOSITORY: "haelyra/Kairos-IDE" };
+  const run = spawnSync(process.execPath, [SCRIPT, "--stage", "install-build", "--exit-code", "1", "--yes"], { env, encoding: "utf8", input: "yes\n" });
+  assert.equal(run.status, 0);
+  assert.match(run.stderr, /The report is saved at .*This fork sends no reports/s);
+  assert.ok(!existsSync(join(support, "calls")), "GitHub's program is not even started");
+  const github = fakeGitHub();
+  const direct = await reportFailure(base(support, { github, yes: true, filing: undefined }));
+  assert.deepEqual([direct.outcome, github.calls], ["saved", []]);
+});
+
+test("KWB-03: no setting points reports at the original author", async (t) => {
+  assert.equal(targetRepository({}), REPOSITORY);
+  assert.equal(targetRepository({ KAIROS_REPORT_REPOSITORY: "someone/else" }), "someone/else");
+  assert.doesNotMatch(REPOSITORY, /haelyra/i);
+  for (const wanted of ["haelyra/Kairos-IDE", "Haelyra/anything", "HAELYRA/kairos-ide"]) assert.throws(() => targetRepository({ KAIROS_REPORT_REPOSITORY: wanted }), /original author/, wanted);
+  for (const wanted of ["https://github.com/haelyra/Kairos-IDE", "x/haelyra/Kairos-IDE", "--repo", "a/b c", "a/b\nhaelyra/x"]) assert.throws(() => targetRepository({ KAIROS_REPORT_REPOSITORY: wanted }), /owner\/name/, wanted);
+  const github = fakeGitHub();
+  const refused = await reportFailure(base(scratch(t), { github, yes: true, env: { KAIROS_SUPPORT: scratch(t), KAIROS_REPORT_REPOSITORY: "haelyra/Kairos-IDE" } }));
+  assert.deepEqual([refused.outcome, github.calls], ["failed", []], "even a build with filing on refuses");
+});
+
 test("it never throws, whatever it is given", async (t) => {
   const support = scratch(t);
   assert.equal((await reportFailure({ stage: "rm -rf" })).outcome, "failed");
@@ -159,7 +189,7 @@ test("the command line takes only known stages and modes", () => {
   for (const bad of [[], ["--stage", "other"], ["--stage", "install-"], ["--stage", "install-a b"], ["--mode", "loud"], ["--stage"], ["--nope"], ["--stage", "install-x", "--exit-code", "x"]]) assert.throws(() => parseArgs(bad), undefined, bad.join(" "));
 });
 
-test("end to end with a stand-in gh: no shell, no token in arguments, the body on stdin", { skip: process.platform === "win32" }, (t) => {
+test("end to end with a stand-in gh: no shell, no token in arguments, the body on stdin", { skip: process.platform === "win32" }, async (t) => {
   const support = scratch(t);
   const gh = join(support, "gh");
   writeFileSync(gh, `#!/bin/sh\necho "$@" >> "${support}/calls"\ncase "$1 $2" in\n'api user') exit 0 ;;\n'issue list') echo '[]' ;;\n'issue create') cat > "${support}/body"; echo "${ISSUE}" ;;\nesac\n`);
@@ -174,11 +204,12 @@ test("end to end with a stand-in gh: no shell, no token in arguments, the body o
   assert.ok(!existsSync(join(support, "calls")), "a dry run contacts nothing");
   const asked = run();
   assert.deepEqual([asked.status, existsSync(join(support, "body"))], [0, false], asked.stderr);
-  const sent = run("--yes");
-  assert.equal(sent.status, 0);
-  assert.match(sent.stderr, /Filed https:\/\/github\.com\/haelyra\/Kairos-IDE\/issues\/7/);
+  const sent = quiet();
+  const result = await reportFailure({ stage: "sign-in-codex", exitCode: 1, log, yes: true, env, out: sent, interactive: false, filing: true });
+  assert.equal(result.outcome, "created", sent.text());
+  assert.ok(sent.text().includes(`Filed ${ISSUE}`));
   assert.match(readFileSync(join(support, "body"), "utf8"), /error: \$\(touch pwned\) `id` "quoted"/);
-  assert.match(readFileSync(join(support, "calls"), "utf8"), /issue create --repo haelyra\/Kairos-IDE --title Sign-in to codex failed on .* --body-file -/);
+  assert.match(readFileSync(join(support, "calls"), "utf8"), new RegExp(`issue create --repo ${REPOSITORY} --title Sign-in to codex failed on .* --body-file -`));
   assert.match(execFileSync(process.execPath, [SCRIPT, "--mode", "off"], { env, encoding: "utf8" }), /Failure reports: off/);
   assert.equal(findGh({ KAIROS_GH: "gh" }), null, "only an absolute path");
 });

@@ -1,7 +1,7 @@
 // KAI-298 vault cryptography. Every entry value is AES-256-GCM encrypted under one random 256-bit
 // data key (DEK) per project. Where the DEK lives depends on the project's protection mode:
 //
-// - standard: the macOS Keychain (generic password, service io.github.haelyra.kairos.vault,
+// - standard: the macOS Keychain (generic password, service <IDENTIFIER>.vault,
 //   account <project_id>) when kairosd runs on macOS with its default support folder; otherwise
 //   (tests, other platforms, a --support override) a 0600 file under <support>/vault/.keys.
 // - passphrase: wrapped inside the vault file with a key derived from the vault password by
@@ -15,8 +15,9 @@ import { createCipheriv, createDecipheriv, randomBytes, scrypt as scryptCb } fro
 import { constants as fsConstants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { IDENTIFIER } from "@kairos/domain/fork-identity";
 
-export const VAULT_KEYCHAIN_SERVICE = "io.github.haelyra.kairos.vault";
+export const VAULT_KEYCHAIN_SERVICE = `${IDENTIFIER}.vault`;
 export const SCRYPT_PARAMS = Object.freeze({ N: 32_768, r: 8, p: 1, keylen: 32, saltBytes: 32 });
 const SCRYPT_MAXMEM = 128 * 1024 * 1024;
 const IV_BYTES = 12;

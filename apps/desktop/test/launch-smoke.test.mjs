@@ -64,8 +64,8 @@ test("arguments need exactly one of --build and --binary", () => {
 });
 
 test("the throwaway unit serves the smoke's support folder under its own label", () => {
-  const text = plist("io.github.haelyra.kairos.kairosd.smoke-1", "/n/node", "/k/main.js", "/tmp/kls-a&b");
-  assert.match(text, /<key>Label<\/key><string>io\.github\.haelyra\.kairos\.kairosd\.smoke-1<\/string>/);
+  const text = plist("io.github.shatoshinakamoto.kairos-fork.kairosd.smoke-1", "/n/node", "/k/main.js", "/tmp/kls-a&b");
+  assert.match(text, /<key>Label<\/key><string>io\.github\.shatoshinakamoto\.kairos-fork\.kairosd\.smoke-1<\/string>/);
   assert.match(text, /<string>--support<\/string><string>\/tmp\/kls-a&amp;b<\/string>/);
 });
 

@@ -162,7 +162,7 @@ export function tauriHost(core: TauriCore, web: KspWeb): BridgeHost {
       status: (provider) => call("provider_status", { provider }),
       signIn: (provider) => call<void>("provider_sign_in", { provider }),
       nodeSignIn: (node, provider) => call<void>("node_sign_in", { node, provider }),
-      failureReports: (mode) => call("failure_reports", { mode: mode ?? null }),
+      // KWB-03: `failureReports` is left out. This fork files no reports, so the walkthrough shows no choice for it.
     },
     // KAI-116 (M19): the workbench-only canvas commands (src-tauri/src/preview_canvas.rs).
     // The editor's uc: messages come back on a channel created per show.

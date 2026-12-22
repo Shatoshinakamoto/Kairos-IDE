@@ -1,6 +1,7 @@
 // KAI-127 lane 2: the pure parts of Settings › General (Focus Queue's generalTab in
 // QueueSettingsView.swift): the About Kairos rows, the keyboard shortcut rows, and the paths the
 // Diagnostics card shows. No DOM and no React, so node tests drive it.
+import { SUPPORT_FOLDER } from "@kairos/domain/fork-identity";
 import type { DaemonStatus } from "../bridge.js";
 import { appCommands, type AppActions } from "../commands/app-commands.js";
 import { formatShortcut, type Platform } from "../commands/keyboard.js";
@@ -30,7 +31,7 @@ export function appVersionLabel(release: string | null = KAIROS_RELEASE_VERSION)
 }
 
 /** kairosd's support folder on macOS (services/kairosd/src/paths.ts defaultSupport). */
-export const SUPPORT_DIR = "~/Library/Application Support/Kairos";
+export const SUPPORT_DIR = `~/Library/Application Support/${SUPPORT_FOLDER}`;
 /** kairosd's settings (core-agents/settings.ts SETTINGS_FILE). */
 export const SETTINGS_FILE_PATH = `${SUPPORT_DIR}/settings.json`;
 /** kairosd's log (paths.ts layoutFor log). */

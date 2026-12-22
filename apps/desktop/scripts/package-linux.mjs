@@ -7,16 +7,16 @@
 //   3. unpacks the .deb and checks every payload file against its manifest, the declared
 //      dependencies, and that the packaged CLI runs
 //
-// The package installs /usr/bin/Kairos (the app), /usr/bin/kairos (the CLI) and
-// /usr/lib/Kairos/daemon (the payload). On first launch the app copies the payload into
-// ~/.local/share/kairos/runtime and sets up the systemd user units through kairos-services.
-// A package runs as root and cannot stop a user's services, so before `apt remove kairos`
-// the user runs ~/.local/share/kairos/runtime/<version>/bin/kairos-services remove.
+// The package installs /usr/bin/KairosFork (the app), /usr/bin/kairos (the CLI) and
+// "/usr/lib/Kairos Fork/daemon" (the payload); the names come from scripts/fork-identity.mjs.
+// On first launch the app copies the payload into ~/.local/share/kairos-fork/runtime and sets up the systemd user units through kairos-services.
+// A package runs as root and cannot stop a user's services, so before `apt remove kairos-fork`
+// the user runs ~/.local/share/kairos-fork/runtime/<version>/bin/kairos-services remove.
 //
 // --appimage also builds an AppImage, best effort (package-appimage.mjs; x64 only).
 // The version comes from the Git tags (scripts/version.mjs).
 //
-// Output: <out>/Kairos_<version>_<arch>.deb, with --appimage <out>/Kairos_<version>_amd64.AppImage, and
+// Output: "<out>/Kairos Fork_<version>_<arch>.deb", with --appimage "<out>/Kairos Fork_<version>_amd64.AppImage", and
 // <out>/build-record.json.
 // Usage: node apps/desktop/scripts/package-linux.mjs [--out <dir>] [--host <file>] [--appimage] [--keep-target]
 import { execFileSync } from "node:child_process";
@@ -24,6 +24,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileS
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { IDENTITY } from "../../../scripts/fork-identity.mjs";
 import { repoVersion } from "../../../scripts/version.mjs";
 import { assembleRealRuntime } from "./assemble-daemon-payload.mjs";
 import { appImageToolsEnv, assertOnlyPinnedTools, restorePayload, verifyAppImage } from "./package-appimage.mjs";
@@ -42,7 +43,7 @@ const targetDir = () => process.env.CARGO_TARGET_DIR ?? join(process.env.XDG_CAC
 export const DEB_DEPENDS = ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libc6 (>= 2.39)", "libstdc++6", "libgcc-s1", "git", "procps"];
 
 /** The packaged `kairos` command: the CLI inside the installed payload. */
-export const CLI_WRAPPER = '#!/bin/sh\n# The Kairos command line, from the installed package.\nexec /usr/lib/Kairos/daemon/bin/kairos "$@"\n';
+export const CLI_WRAPPER = `#!/bin/sh\n# The Kairos command line, from the installed package.\nexec "/usr/lib/${IDENTITY.product}/daemon/bin/kairos" "$@"\n`;
 
 /** The `tauri build --config` overlay. */
 export function linuxBuildConfig({ version, cliWrapper }) {
@@ -79,10 +80,10 @@ export function verifyDeb(deb) {
     const depends = execFileSync("dpkg-deb", ["-f", deb, "Depends"], { encoding: "utf8" }).trim();
     const missing = DEB_DEPENDS.map((name) => dependencyNames(name)[0]).filter((name) => !dependencyNames(depends).includes(name));
     if (missing.length) throw new Error(`the package does not declare ${missing.join(", ")} (Depends: ${depends})`);
-    const daemon = join(root, "usr", "lib", "Kairos", "daemon");
+    const daemon = join(root, "usr", "lib", IDENTITY.product, "daemon");
     const payload = verifyPayload(daemon);
     if (payload.problems.length) throw new Error(`packaged payload differs from manifest.json: ${payload.problems.slice(0, 10).join("; ")}`);
-    for (const name of ["Kairos", "kairos"]) if (!(statSync(join(root, "usr", "bin", name)).mode & 0o111)) throw new Error(`/usr/bin/${name} is not executable`);
+    for (const name of [IDENTITY.binary, "kairos"]) if (!(statSync(join(root, "usr", "bin", name)).mode & 0o111)) throw new Error(`/usr/bin/${name} is not executable`);
     execFileSync(join(daemon, "bin", "kairos"), ["--help"], { stdio: "ignore" });
     execFileSync(join(daemon, "node", "bin", "node"), [join(daemon, "kairosd", "main.js"), "--version"], { stdio: "ignore" });
     return { depends, payloadFiles: payload.files, runtimeVersion: payload.version };
@@ -130,7 +131,7 @@ export async function packageLinux({ version, out, host, appimage = false, keepT
       const image = readdirSync(join(bundle, "appimage")).find((file) => file.endsWith(".AppImage"));
       if (!image) throw new Error(`tauri build left no .AppImage in ${join(bundle, "appimage")}`);
       const file = join(out, image);
-      restorePayload({ image: join(bundle, "appimage", image), appDir: join(bundle, "appimage", "Kairos.AppDir"), payload: join(desktopDir, "build", "daemon"), cache });
+      restorePayload({ image: join(bundle, "appimage", image), appDir: join(bundle, "appimage", `${IDENTITY.product}.AppDir`), payload: join(desktopDir, "build", "daemon"), cache });
       copyFileSync(join(bundle, "appimage", image), file);
       checked.appimage = { file, bytes: statSync(file).size, ...verifyAppImage(file) };
     }

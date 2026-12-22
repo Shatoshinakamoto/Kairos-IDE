@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { acquireWhenReady, backgroundRelaunch, DEFAULT_MAX_LOAD, defaultCacheDir, loadReady, maxLoadFrom, tryLock, waitUntil } from "../ci-guard.mjs";
+import { IDENTITY } from "../fork-identity.mjs";
 
 const script = fileURLToPath(new URL("../ci-local.mjs", import.meta.url));
 
@@ -94,8 +95,8 @@ test("macOS relaunches under taskpolicy -b once; other platforms do not", () => 
 });
 
 test("the cache directory is per user and overridable", () => {
-  assert.equal(defaultCacheDir({ platform: "darwin", env: {}, home: "/Users/u" }), "/Users/u/Library/Caches/kairos");
-  assert.equal(defaultCacheDir({ platform: "linux", env: {}, home: "/home/u" }), "/home/u/.cache/kairos");
+  assert.equal(defaultCacheDir({ platform: "darwin", env: {}, home: "/Users/u" }), `/Users/u/Library/Caches/${IDENTITY.unixFolder}`);
+  assert.equal(defaultCacheDir({ platform: "linux", env: {}, home: "/home/u" }), `/home/u/.cache/${IDENTITY.unixFolder}`);
   assert.equal(defaultCacheDir({ platform: "linux", env: { KAIROS_CI_CACHE: "/c" }, home: "/home/u" }), "/c");
 });
 

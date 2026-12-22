@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseEnv } from "node:util";
+import { IDENTITY } from "../fork-identity.mjs";
 import * as schtasks from "../service-manager/schtasks.mjs";
 import { LABELS } from "../service-units.mjs";
 
@@ -79,11 +80,11 @@ test("the host has no trigger and serves the pipe kairosd looks for", (t) => {
   const id = readFileSync(join(ctx.support, "run", "install.id"), "utf8");
   assert.match(id, /^[0-9a-f]{32}$/, "the form kairosd's readOrCreateSecret accepts");
   const args = schtasks.splitCommandLine(commandOf(text));
-  assert.equal(args[args.indexOf("--endpoint") + 1], `\\\\.\\pipe\\kairos-pty-${id}`);
+  assert.equal(args[args.indexOf("--endpoint") + 1], `\\\\.\\pipe\\${IDENTITY.pipePrefix}-pty-${id}`);
   assert.match(args[args.indexOf("--node-path") + 1], /node\.exe$/);
   assert.equal(args[args.indexOf("--model") + 1], "process");
   assert.equal(schtasks.render("host", ctx), text, "a second render keeps the id");
-  assert.deepEqual(schtasks.endpoints(ctx), { host: `\\\\.\\pipe\\kairos-pty-${id}`, ksp: `\\\\.\\pipe\\kairos-ksp-${id}` });
+  assert.deepEqual(schtasks.endpoints(ctx), { host: `\\\\.\\pipe\\${IDENTITY.pipePrefix}-pty-${id}`, ksp: `\\\\.\\pipe\\${IDENTITY.pipePrefix}-ksp-${id}` });
   assert.equal(schtasks.endpoints({ support: join(ctx.support, "none") }), null);
 });
 

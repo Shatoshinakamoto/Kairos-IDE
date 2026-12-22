@@ -34,7 +34,7 @@ test("a Windows runtime has .exe programs and a command for cmd and for Git Bash
 
 test("the installed command points at one runtime, and only our own files are replaced", (t) => {
   const bin = temp(t), files = windowsCommands("cli-1");
-  assert.match(files["kairos.cmd"], /^@rem .*\r\n@"%LOCALAPPDATA%\\Kairos\\runtime\\cli-1\\bin\\kairos\.cmd" %\*\r\n$/);
+  assert.match(files["kairos.cmd"], /^@rem .*\r\n@"%LOCALAPPDATA%\\KairosFork\\runtime\\cli-1\\bin\\kairos\.cmd" %\*\r\n$/);
   assert.doesNotThrow(() => assertManagedCommands(bin));
   for (const [name, text] of Object.entries(files)) writeFileSync(join(bin, name), text);
   assert.doesNotThrow(() => assertManagedCommands(bin));

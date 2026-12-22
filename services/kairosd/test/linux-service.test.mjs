@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { SUPPORT_FOLDER, UNIX_FOLDER } from "@kairos/domain/fork-identity";
 import { startHostCommand } from "../dist/host-link.js";
 import { loginPathLookup } from "../dist/launch/resolve-binary.js";
 import { defaultSupport, kspEndpoint, layoutFor, ptyEndpoint } from "../dist/paths.js";
@@ -12,12 +13,12 @@ test("naming the default support folder keeps the Linux endpoint a CLI without f
   const env = { XDG_RUNTIME_DIR: "/run/user/7" };
   const own = layoutFor(defaultSupport("linux", env));
   const at = (layout, supportOverridden) => kspEndpoint(layout, "id", { platform: "linux", env, supportOverridden }).path;
-  assert.equal(at(own, true), "/run/user/7/kairos/ksp.sock");
+  assert.equal(at(own, true), `/run/user/7/${UNIX_FOLDER}/ksp.sock`);
   assert.equal(at(own, true), at(own, false));
-  assert.equal(ptyEndpoint(own, "id", { platform: "linux", env, supportOverridden: true }), "/run/user/7/kairos/pty.sock");
+  assert.equal(ptyEndpoint(own, "id", { platform: "linux", env, supportOverridden: true }), `/run/user/7/${UNIX_FOLDER}/pty.sock`);
   assert.equal(at(layoutFor("/srv/drill"), true), "/srv/drill/run/ksp.sock", "a drill stays under its own folder");
   const mac = layoutFor(defaultSupport("darwin", {}));
-  assert.equal(kspEndpoint(mac, "id", { platform: "darwin", env, supportOverridden: true }).path, join(homedir(), "Library/Application Support/Kairos/run/ksp.sock"));
+  assert.equal(kspEndpoint(mac, "id", { platform: "darwin", env, supportOverridden: true }).path, join(homedir(), `Library/Application Support/${SUPPORT_FOLDER}/run/ksp.sock`));
 });
 
 test("the host start command runs as an argument list and reports why it failed", async () => {

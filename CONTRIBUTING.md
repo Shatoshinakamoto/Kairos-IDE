@@ -1,10 +1,13 @@
 # Contributing to Kairos
 
+> [!IMPORTANT]
+> **You are reading the copy in an unofficial fork** (changed on 2026-12-22, see [docs/fork/README.md](docs/fork/README.md)). A problem with this fork does not belong at the original project, not even as a question. This fork has no public issue tracker; tell the owner of [the fork](https://github.com/Shatoshinakamoto/Kairos-IDE) instead. If you want to improve the original Kairos, read [its own guide](https://github.com/haelyra/Kairos-IDE/blob/main/CONTRIBUTING.md): the rules below, the DCO and the CLA are the original's and apply to pull requests there.
+
 Bug reports, ideas and pull requests are welcome. Anyone with a GitHub account can take part; only the maintainer merges.
 
-- **Found a bug?** [Open an issue](https://github.com/haelyra/Kairos-IDE/issues) with your system version, the step that failed and its output. Remove any tokens or private paths first.
-- **Have a question or an idea?** [Start a discussion](https://github.com/haelyra/Kairos-IDE/discussions).
-- **Planning a large change?** Open an issue or a discussion before you write it, so you don't spend time on something that won't fit.
+- **Found a bug?** Tell the owner of this fork, with your system version, the step that failed and its output. Remove any tokens or private paths first.
+- **Have a question or an idea?** Ask the owner of this fork.
+- **Planning a large change?** Ask before you write it, so you don't spend time on something that won't fit.
 
 ## Send a pull request
 

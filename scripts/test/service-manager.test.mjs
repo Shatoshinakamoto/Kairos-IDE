@@ -10,9 +10,11 @@ import { layoutOf, services } from "../kairos-services.mjs";
 import { managerFor, selectManager } from "../service-manager/index.mjs";
 import * as processes from "../service-manager/process.mjs";
 import * as systemd from "../service-manager/systemd.mjs";
+import { IDENTITY, SYSTEMD_UNITS } from "../fork-identity.mjs";
 import { defaultSupportFor, LABELS, labelsFor, socketDirectory } from "../service-units.mjs";
 
-const HOME = "/home/u", SUPPORT = `${HOME}/.local/share/kairos`;
+const HOME = "/home/u", SUPPORT = `${HOME}/.local/share/${IDENTITY.unixFolder}`;
+const KAIROSD = `${SYSTEMD_UNITS.coordinator}.service`, HOST = `${SYSTEMD_UNITS.host}.service`;
 const context = (over = {}) => ({ support: SUPPORT, runtime: `${SUPPORT}/runtime/cli-1`, labels: LABELS, home: HOME, env: {}, ...over });
 
 function temp(t) {
@@ -61,7 +63,7 @@ test("Linux without a systemd user session falls back to plain processes and say
 
 test("systemd units listen where a CLI without flags looks, and only kairosd is enabled", () => {
   const host = systemd.render("host", context()), coordinator = systemd.render("coordinator", context());
-  assert.match(host, /"--endpoint" "%t\/kairos\/pty\.sock"/);
+  assert.ok(host.includes(`"--endpoint" "%t/${IDENTITY.unixFolder}/pty.sock"`), host);
   assert.match(host, /^Restart=no$/m);
   for (const unit of [host, coordinator]) assert.match(unit, /^\[Service\]\n(?:(?!\[).*\n)*OOMPolicy=continue$/m, "one agent killed for memory must not end the others");
   assert.doesNotMatch(host, /\[Install\]/);
@@ -74,11 +76,11 @@ test("systemd units listen where a CLI without flags looks, and only kairosd is 
   assert.doesNotMatch(host, /StartLimit|RestartPrevent/);
   assert.match(coordinator, /^KillMode=process$/m, "QChat turns outlive a kairosd restart");
   assert.match(coordinator, /^WantedBy=default\.target$/m);
-  assert.ok(coordinator.includes(String.raw`Environment="KAIROS_PTY_START_COMMAND=[\"systemctl\",\"--user\",\"start\",\"kairos-pty.service\"]"`));
+  assert.ok(coordinator.includes(String.raw`Environment="KAIROS_PTY_START_COMMAND=[\"systemctl\",\"--user\",\"start\",\"${HOST}\"]"`));
   assert.doesNotMatch(coordinator, /XDG_DATA_HOME/);
-  const moved = { support: "/d/kairos", env: { XDG_DATA_HOME: "/d" } };
+  const moved = { support: `/d/${IDENTITY.unixFolder}`, env: { XDG_DATA_HOME: "/d" } };
   assert.match(systemd.render("coordinator", context(moved)), /^Environment="XDG_DATA_HOME=\/d"\nRestart=/m);
-  assert.match(systemd.render("host", context(moved)), /%t\/kairos\/pty\.sock/);
+  assert.ok(systemd.render("host", context(moved)).includes(`%t/${IDENTITY.unixFolder}/pty.sock`));
   const other = systemd.render("host", context({ support: "/srv/drill", labels: labelsFor("x.drill") }));
   assert.match(other, /"--endpoint" "\/srv\/drill\/run\/pty\.sock"/);
   assert.ok(systemd.render("coordinator", context({ labels: labelsFor("x.drill") })).includes("x.drill.kairos-pty.service"));
@@ -103,26 +105,26 @@ test("kairos-services runs its commands over systemd", async (t) => {
   const system = { systemctl: fake.systemctl, kairos: () => ({ code: 0, out: '{"sessions":[]}' }), commandLines: () => "" };
   const svc = services({ layout, labels: LABELS, system, manager });
   assert.deepEqual(svc.ensure().actions, { host: "wrote unit", coordinator: "wrote unit, bootstrapped" });
-  assert.deepEqual([...fake.enabled], ["kairosd.service"]);
-  assert.deepEqual([...fake.running.keys()], ["kairosd.service"], "kairosd starts the host itself, on demand");
+  assert.deepEqual([...fake.enabled], [KAIROSD]);
+  assert.deepEqual([...fake.running.keys()], [KAIROSD], "kairosd starts the host itself, on demand");
   assert.deepEqual(svc.ensure().actions, { host: "unchanged", coordinator: "unchanged" });
-  fake.running.delete("kairosd.service");
-  fake.limited.add("kairosd.service");
+  fake.running.delete(KAIROSD);
+  fake.limited.add(KAIROSD);
   assert.equal(svc.ensure().actions.coordinator, "kickstarted", "after systemd gave up on it");
   assert.equal(svc.status().units.coordinator.rt, layout.rt);
-  fake.running.set("kairos-pty.service", 7777);
-  fake.limited.add("kairosd.service"); // A new install must also start it.
+  fake.running.set(HOST, 7777);
+  fake.limited.add(KAIROSD); // A new install must also start it.
   assert.match((await svc.activate()).host, /^deferred: host pid 7777/);
-  assert.ok(!fake.calls.includes("stop kairos-pty.service"));
+  assert.ok(!fake.calls.includes(`stop ${HOST}`));
   assert.equal((await svc.remove()).refused, false);
   assert.equal(fake.running.size + fake.enabled.size, 0);
-  assert.ok(!existsSync(join(unitsDir, "kairosd.service")) && !existsSync(join(unitsDir, "kairos-pty.service")));
+  assert.ok(!existsSync(join(unitsDir, KAIROSD)) && !existsSync(join(unitsDir, HOST)));
 });
 
 test("sockets follow the runtime directory only for the user's own support folder", () => {
   assert.equal(defaultSupportFor("linux", {}, HOME), SUPPORT);
-  assert.equal(defaultSupportFor("linux", { XDG_DATA_HOME: "/d" }, HOME), "/d/kairos");
-  assert.equal(socketDirectory(SUPPORT, { XDG_RUNTIME_DIR: "/run/user/7" }, HOME), "/run/user/7/kairos");
+  assert.equal(defaultSupportFor("linux", { XDG_DATA_HOME: "/d" }, HOME), `/d/${IDENTITY.unixFolder}`);
+  assert.equal(socketDirectory(SUPPORT, { XDG_RUNTIME_DIR: "/run/user/7" }, HOME), `/run/user/7/${IDENTITY.unixFolder}`);
   assert.equal(socketDirectory("/srv/drill", { XDG_RUNTIME_DIR: "/run/user/7" }, HOME), "/srv/drill/run");
 });
 

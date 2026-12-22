@@ -19,8 +19,9 @@ concurrency:
 jobs:
   dco-and-cla:
     name: DCO and CLA
-    # The maintainer owns the project and needs neither.
-    if: github.event.pull_request.user.login != github.repository_owner
+    # The maintainer owns the project and needs neither. An unofficial fork must not collect them either: the CLA
+    # grants rights to the original's maintainer (KWB-03).
+    if: github.repository == 'haelyra/Kairos-IDE' && github.event.pull_request.user.login != github.repository_owner
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -72,7 +72,7 @@ test("a drain installs origin/main after the pause and lists the drain commits i
   w.sys.live = ["shell-1"];
   const code = await drainInstall({ ...w.options, expected: migration }, w.io);
   assert.equal(code, EXIT.ok);
-  const order = ["quit app", "session.suspend_for_restart", "bootout io.github.haelyra.kairos.kairosd", "bootout io.github.haelyra.kairos.kairos-pty"].map((c) => w.sys.calls.indexOf(c));
+  const order = ["quit app", "session.suspend_for_restart", "bootout io.github.shatoshinakamoto.kairos-fork.kairosd", "bootout io.github.shatoshinakamoto.kairos-fork.kairos-pty"].map((c) => w.sys.calls.indexOf(c));
   assert.deepEqual(order, [...order].sort((a, b) => a - b), "the app quits and sessions close before kairosd, which stops before the host");
   assert.ok(order[0] >= 0);
   assert.ok(w.sys.calls.includes(`node scripts/install-cli.mjs --commit ${late}`));
@@ -103,8 +103,8 @@ test("an install-cli failure before the runtime switch brings the old services b
   w.commit("services/kairos-pty/rust/src/a.rs", "host", "Install-Tier: drain");
   w.sys.installCli = 1;
   assert.equal(await drainInstall(w.options, w.io), EXIT.restored);
-  assert.ok(w.sys.calls.includes("bootstrap io.github.haelyra.kairos.kairos-pty"));
-  assert.ok(w.sys.calls.includes("bootstrap io.github.haelyra.kairos.kairosd"));
+  assert.ok(w.sys.calls.includes("bootstrap io.github.shatoshinakamoto.kairos-fork.kairos-pty"));
+  assert.ok(w.sys.calls.includes("bootstrap io.github.shatoshinakamoto.kairos-fork.kairosd"));
   assert.equal(w.receipt().exit, EXIT.restored);
   assert.deepEqual(readdirSync(w.options.state).filter((name) => name.endsWith(".db")).sort(), ["kairos-before.db", "kairos-stopped.db"], "a failed one keeps both");
 });

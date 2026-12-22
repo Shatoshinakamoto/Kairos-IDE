@@ -64,7 +64,7 @@ The assembler and Tauri both read the identity: `KAIROS_MAC_IDENTITY` for the pa
 
 4. **Store notarization credentials in the Keychain**: `xcrun notarytool store-credentials kairos-notary --key <AuthKey.p8> --key-id <KEY_ID> --issuer <ISSUER_UUID>`, then delete the `.p8`.
 5. **Update-signing key (release).** Custody and backup are an open M13 §13 question; the production key is chosen at 5.4. A lost private key strands installed builds on their current version.
-6. **Drill key (development Mac only).** `node conformance/packaging/drill-key.mjs ensure` creates it once in the login Keychain (items `io.github.haelyra.kairos.update-drill.private` and `.public`). `status` and `pubkey` read it; nothing prints the private key. Release builds never trust it.
+6. **Drill key (development Mac only).** `node conformance/packaging/drill-key.mjs ensure` creates it once in the login Keychain (items `io.github.shatoshinakamoto.kairos-fork.update-drill.private` and `.public`). `status` and `pubkey` read it; nothing prints the private key. Release builds never trust it.
 
 ## Per-release steps
 

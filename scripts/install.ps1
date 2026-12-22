@@ -26,9 +26,12 @@ $ErrorActionPreference = 'Stop'
 $Steps = @('dependencies', 'packages', 'build', 'terminal-host', 'services', 'app')
 $SkippedCode = 75
 $Repo = Split-Path -Parent $PSScriptRoot
+# This fork's own folder for the build tools and install logs, apart from an original Kairos and from the
+# installed program's data. scripts/sync-identity.mjs writes the name; do not edit it here.
+$ForkFolder = 'kairos-fork'
 $LocalData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME '.local' }
-$Toolchain = if ($env:KAIROS_TOOLCHAIN) { $env:KAIROS_TOOLCHAIN } else { Join-Path (Join-Path $LocalData 'Kairos') 'toolchain' }
-$LogDir = Join-Path (Join-Path $LocalData 'Kairos') 'install-logs'
+$Toolchain = if ($env:KAIROS_TOOLCHAIN) { $env:KAIROS_TOOLCHAIN } else { Join-Path (Join-Path $LocalData $ForkFolder) 'toolchain' }
+$LogDir = Join-Path (Join-Path $LocalData $ForkFolder) 'install-logs'
 $RunId = '{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $PID
 
 function Get-DependencyList { Get-Content -Raw -Encoding UTF8 (Join-Path $Repo 'scripts/dependencies.json') | ConvertFrom-Json }

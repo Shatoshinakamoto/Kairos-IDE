@@ -20,6 +20,8 @@ mod external; // KAI-094: open_external for the Remote access panel's fix button
 #[cfg(desktop)]
 mod front; // KAI-174, KAI-330: the open workbench windows, and bringing the last used one forward.
 #[cfg(desktop)]
+mod identity; // KWB-02: the fork's own name, written by scripts/sync-identity.mjs.
+#[cfg(desktop)]
 pub mod ksp;
 #[cfg(desktop)]
 pub mod lifecycle;
@@ -158,7 +160,7 @@ fn open_new_workbench(app: &tauri::AppHandle) -> tauri::Result<()> {
         Some(tauri::LogicalPosition::new(at.x + STEP, at.y + STEP))
     });
     // The Window menu lists windows by title, so a second one carries its number.
-    let title = label.strip_prefix("workbench-").map_or_else(|| "Kairos".to_string(), |n| format!("Kairos {n}"));
+    let title = label.strip_prefix("workbench-").map_or_else(|| identity::PRODUCT.to_string(), |n| format!("{} {n}", identity::PRODUCT));
     open_workbench(app, &label, &title, at).map(|_| ())
 }
 
@@ -381,7 +383,7 @@ pub fn run() {
             if update_drill::start(app.handle()) {
                 return Ok(());
             }
-            let workbench = open_workbench(app.handle(), WORKBENCH, "Kairos", None)?;
+            let workbench = open_workbench(app.handle(), WORKBENCH, identity::PRODUCT, None)?;
             #[cfg(feature = "probe")]
             drops::probe::start(workbench.as_ref().window()); // KAI-174: scripted drops for the live sanity run.
             let _ = workbench;

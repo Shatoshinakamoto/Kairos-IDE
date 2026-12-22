@@ -26,7 +26,7 @@ test("the lockfile pins one official Node 24.24.0 archive per release target", (
     assert.equal(archive.url, `https://nodejs.org/download/release/v24.24.0/node-v24.24.0-${platform === "win32" ? "win" : platform}-${arch}.${ext}`);
     assert.match(archive.sha256, /^[0-9a-f]{64}$/);
   }
-  assert.throws(() => nodeArchiveFromLockfile(lock, "sunos", "sparc"), /pins no Node 24\.22\.2 archive/);
+  assert.throws(() => nodeArchiveFromLockfile(lock, "sunos", "sparc"), /pins no Node 24\.24\.0 archive/);
 });
 
 test("ad hoc signing skips hardened runtime; any real identity turns it on", () => {
@@ -44,7 +44,7 @@ test("the LaunchAgent plists carry the M13 section 6.1 keys and parse", async ()
   const rt = "/Users/someone/Library/Application Support/Kairos/runtime/0.1.0";
   const kairosd = plistFor("kairosd", rt);
   const host = plistFor("kairos-pty", rt);
-  assert.equal(label("kairosd"), "io.github.haelyra.kairos.kairosd");
+  assert.equal(label("kairosd"), "io.github.shatoshinakamoto.kairos-fork.kairosd");
   assert.match(kairosd, /<key>RunAtLoad<\/key>\s*<true\/>/);
   assert.match(kairosd, /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>/);
   assert.match(kairosd, /<key>ThrottleInterval<\/key>\s*<integer>5<\/integer>/);

@@ -8,7 +8,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// launchd label of the kairosd unit (M13 section 6.1, `scripts/cli-runtime.mjs`).
-pub const COORDINATOR_LABEL: &str = "io.github.haelyra.kairos.kairosd";
+pub use crate::identity::COORDINATOR_LABEL;
+use crate::identity::{COORDINATOR_UNIT, PIPE_PREFIX, SUPPORT_FOLDER, UNIX_FOLDER};
 
 /// Overrides the support folder, as kairosd's own `--support` does. Tests and
 /// drills use it; the endpoint then stays under it.
@@ -67,9 +68,9 @@ fn home_dir() -> PathBuf {
 /// `defaultSupport` from `services/kairosd/src/paths.ts`, written out per OS.
 pub fn default_support_for(os: &str, env: impl Fn(&str) -> Option<OsString>, home: PathBuf) -> PathBuf {
     match os {
-        "macos" => home.join("Library").join("Application Support").join("Kairos"),
-        "windows" => env("LOCALAPPDATA").map_or_else(|| home.join("AppData").join("Local"), PathBuf::from).join("Kairos"),
-        _ => env("XDG_DATA_HOME").filter(|value| !value.is_empty()).map_or_else(|| home.join(".local").join("share"), PathBuf::from).join("kairos"),
+        "macos" => home.join("Library").join("Application Support").join(SUPPORT_FOLDER),
+        "windows" => env("LOCALAPPDATA").map_or_else(|| home.join("AppData").join("Local"), PathBuf::from).join(SUPPORT_FOLDER),
+        _ => env("XDG_DATA_HOME").filter(|value| !value.is_empty()).map_or_else(|| home.join(".local").join("share"), PathBuf::from).join(UNIX_FOLDER),
     }
 }
 
@@ -90,16 +91,16 @@ pub fn resolve_endpoint(os: &str, env: impl Fn(&str) -> Option<OsString>, home: 
     Endpoint { token_path: layout.ksp_token.clone(), layout, socket, support_overridden }
 }
 
-/// M1 section 4.1. Linux prefers `$XDG_RUNTIME_DIR/kairos` unless the support
+/// M1 section 4.1. Linux prefers `$XDG_RUNTIME_DIR/<UNIX_FOLDER>` unless the support
 /// folder was overridden; Windows uses a named pipe keyed by `install.id`.
 fn ksp_socket(os: &str, layout: &Layout, env: &impl Fn(&str) -> Option<OsString>, support_overridden: bool) -> PathBuf {
     match os {
         "windows" => {
             let install_id = std::fs::read_to_string(&layout.install_id).unwrap_or_default();
-            PathBuf::from(format!(r"\\.\pipe\kairos-ksp-{}", install_id.trim()))
+            PathBuf::from(format!(r"\\.\pipe\{PIPE_PREFIX}-ksp-{}", install_id.trim()))
         }
         "linux" if !support_overridden => match env("XDG_RUNTIME_DIR").filter(|value| !value.is_empty()) {
-            Some(dir) => PathBuf::from(dir).join("kairos").join("ksp.sock"),
+            Some(dir) => PathBuf::from(dir).join(UNIX_FOLDER).join("ksp.sock"),
             None => layout.run.join("ksp.sock"),
         },
         _ => layout.run.join("ksp.sock"),
@@ -121,7 +122,7 @@ pub fn coordinator_plist() -> PathBuf {
 /// the systemd user unit, then the plain-process definition used without a user session.
 pub fn coordinator_definitions(support: &Path) -> Vec<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()).map_or_else(|| home_dir().join(".config"), PathBuf::from);
-    vec![config.join("systemd").join("user").join("kairosd.service"), support.join("run").join("kairosd.service.json")]
+    vec![config.join("systemd").join("user").join(COORDINATOR_UNIT), support.join("run").join("kairosd.service.json")]
 }
 
 #[cfg(test)]
@@ -135,7 +136,7 @@ mod tests {
     #[test]
     fn macos_defaults_match_kairosd_paths() {
         let endpoint = resolve_endpoint("macos", env_of(&[]), PathBuf::from("/Users/u"));
-        let support = PathBuf::from("/Users/u/Library/Application Support/Kairos");
+        let support = PathBuf::from("/Users/u/Library/Application Support/KairosFork");
         assert_eq!(endpoint.layout.support, support);
         assert_eq!(endpoint.socket, support.join("run/ksp.sock"));
         assert_eq!(endpoint.token_path, support.join("run/ksp.token"));
@@ -153,8 +154,8 @@ mod tests {
     #[test]
     fn linux_prefers_xdg_runtime_dir_and_socket_env_wins() {
         let endpoint = resolve_endpoint("linux", env_of(&[("XDG_RUNTIME_DIR", "/run/user/1")]), PathBuf::from("/home/u"));
-        assert_eq!(endpoint.socket, PathBuf::from("/run/user/1/kairos/ksp.sock"));
-        assert_eq!(endpoint.layout.support, PathBuf::from("/home/u/.local/share/kairos"));
+        assert_eq!(endpoint.socket, PathBuf::from("/run/user/1/kairos-fork/ksp.sock"));
+        assert_eq!(endpoint.layout.support, PathBuf::from("/home/u/.local/share/kairos-fork"));
         let pinned = resolve_endpoint("macos", env_of(&[("KAIROS_KSP_SOCKET", "/tmp/k.sock")]), PathBuf::from("/Users/u"));
         assert_eq!(pinned.socket, PathBuf::from("/tmp/k.sock"));
     }
@@ -162,6 +163,6 @@ mod tests {
     #[test]
     fn windows_support_uses_localappdata() {
         let support = default_support_for("windows", env_of(&[("LOCALAPPDATA", r"C:\L")]), PathBuf::from(r"C:\U"));
-        assert_eq!(support, PathBuf::from(r"C:\L").join("Kairos"));
+        assert_eq!(support, PathBuf::from(r"C:\L").join("KairosFork"));
     }
 }

@@ -18,8 +18,8 @@
 // would fail every `cargo test` and `tauri dev` run that has not assembled
 // build/daemon first.
 //
-// Output: <out>/Kairos.app, <out>/Kairos_<version>_aarch64.dmg, with --drill
-// <out>/Kairos.app.tar.gz and .sig, and <out>/build-record.json.
+// Output: "<out>/Kairos Fork.app", "<out>/Kairos Fork_<version>_aarch64.dmg", with --drill
+// "<out>/Kairos Fork.app.tar.gz" and .sig (the name comes from scripts/fork-identity.mjs), and <out>/build-record.json.
 // The version comes from the Git tags (scripts/version.mjs). Only a drill may type one: install scripts
 // saved before KAI-290 still pass their own next 0.0.x, which sorts below what is installed.
 // Usage: node apps/desktop/scripts/package-mac.mjs [--out <dir>] [--drill [--version <v>]] [--features <list>] [--host <file>]
@@ -31,10 +31,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assembleRealRuntime } from "./assemble-daemon-payload.mjs";
+import { IDENTITY } from "../../../scripts/fork-identity.mjs";
 import { repoVersion } from "../../../scripts/version.mjs";
 
 const desktopDir = fileURLToPath(new URL("..", import.meta.url));
 const repoRoot = join(desktopDir, "..", "..");
+/** The bundle's folder name; Tauri names it after productName. */
+const APP = `${IDENTITY.product}.app`;
 export const TARGET_DIR = process.env.CARGO_TARGET_DIR ?? join(process.env.HOME, "Library", "Caches", "kairos", "cargo-target-tauri");
 
 /** The `tauri build --config` overlay: payload resources, version, and the drill-only updater settings. */
@@ -118,13 +121,13 @@ async function tauri({ version, out, drill, features, host }) {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const macos = join(bundleDir, "macos");
-  run("ditto", [join(macos, "Kairos.app"), join(out, "Kairos.app")], repoRoot);
+  run("ditto", [join(macos, APP), join(out, APP)], repoRoot);
   const dmg = readdirSync(join(bundleDir, "dmg")).find((name) => name.endsWith(".dmg"));
   run("cp", [join(bundleDir, "dmg", dmg), join(out, dmg)], repoRoot);
-  for (const name of drill ? ["Kairos.app.tar.gz", "Kairos.app.tar.gz.sig"] : []) run("cp", [join(macos, name), join(out, name)], repoRoot);
-  const payload = verifyBundledPayload(join(out, "Kairos.app"));
-  const codesign = execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", "--verbose=2", join(out, "Kairos.app")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  const sizes = Object.fromEntries(readdirSync(out).filter((name) => name !== "Kairos.app").map((name) => [name, statSync(join(out, name)).size]));
+  for (const name of drill ? [`${APP}.tar.gz`, `${APP}.tar.gz.sig`] : []) run("cp", [join(macos, name), join(out, name)], repoRoot);
+  const payload = verifyBundledPayload(join(out, APP));
+  const codesign = execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", "--verbose=2", join(out, APP)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const sizes = Object.fromEntries(readdirSync(out).filter((name) => name !== APP).map((name) => [name, statSync(join(out, name)).size]));
   const record = {
     version,
     runtimeVersion: manifest.version,

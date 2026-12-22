@@ -186,7 +186,7 @@ export function placeKairosServices(root) {
   mkdirSync(join(bin, "service-manager"), { recursive: true });
   copyFileSync(join(scripts, "kairos-services.mjs"), join(bin, "kairos-services.js"));
   chmodSync(join(bin, "kairos-services.js"), 0o755);
-  for (const name of ["service-units.mjs", ...readdirSync(join(scripts, "service-manager")).filter((name) => name.endsWith(".mjs")).map((name) => `service-manager/${name}`)]) {
+  for (const name of ["fork-identity.mjs", "service-units.mjs", ...readdirSync(join(scripts, "service-manager")).filter((name) => name.endsWith(".mjs")).map((name) => `service-manager/${name}`)]) {
     copyFileSync(join(scripts, name), join(bin, name));
     chmodSync(join(bin, name), 0o644);
   }
@@ -195,13 +195,15 @@ export function placeKairosServices(root) {
   chmodSync(wrapper, 0o755);
 }
 
-/** Ships the failure reporter (scripts/report-failure.mjs) as bin/report-failure.mjs. False when this source has none. */
+/** Ships the failure reporter (scripts/report-failure.mjs) as bin/report-failure.mjs, with the fork's name that it imports. False when this source has none. */
 export function placeReportFailure(root, repo) {
   const source = join(repo, "scripts", "report-failure.mjs");
   if (!existsSync(source)) return false;
   mkdirSync(join(root, "bin"), { recursive: true });
   copyFileSync(source, join(root, "bin", "report-failure.mjs"));
   chmodSync(join(root, "bin", "report-failure.mjs"), 0o755);
+  copyFileSync(join(repo, "scripts", "fork-identity.mjs"), join(root, "bin", "fork-identity.mjs"));
+  chmodSync(join(root, "bin", "fork-identity.mjs"), 0o644);
   return true;
 }
 

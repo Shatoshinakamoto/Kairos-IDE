@@ -86,17 +86,19 @@ test("wrapper shell quoting preserves literal substitution characters", () => {
 });
 
 test("install-cli plists are byte-identical to the pre-extraction output (KAI-081)", () => {
-  // SHA-256 of servicePlist before it moved to service-units.mjs (origin/main f8cf045).
+  // SHA-256 of servicePlist before it moved to service-units.mjs (origin/main f8cf045). They were taken with
+  // the original's labels, so this fork renders those here: only the names may differ, not the shape.
+  const original = labelsFor(["io", "github", "haelyra", "kairos"].join("."));
   const support = "/Users/u/Library/Application Support/Kairos", runtime = `${support}/runtime/cli-${"a".repeat(40)}`;
   const sha = (text) => createHash("sha256").update(text).digest("hex");
-  assert.equal(sha(servicePlist("coordinator", runtime, support)), "7cfb0c5f2cc43648708b6bb8ee2b79f278987886e810d9944fe18462fce829e7");
-  assert.equal(sha(servicePlist("host", runtime, support)), "4fb8e9eb75fee9739c09ea4b7416edb1eaa5f9498050dbda233ebc546de426c2");
+  assert.equal(sha(servicePlist("coordinator", runtime, support, original)), "7cfb0c5f2cc43648708b6bb8ee2b79f278987886e810d9944fe18462fce829e7");
+  assert.equal(sha(servicePlist("host", runtime, support, original)), "4fb8e9eb75fee9739c09ea4b7416edb1eaa5f9498050dbda233ebc546de426c2");
   assert.equal(servicePlist("host", runtime, support, LABELS), servicePlist("host", runtime, support));
 });
 
 test("drill labels replace both labels, including the host label kairosd is told", () => {
-  const labels = labelsFor("io.github.haelyra.kairos.drill-abc123");
-  assert.deepEqual(labels, { coordinator: "io.github.haelyra.kairos.drill-abc123.kairosd", host: "io.github.haelyra.kairos.drill-abc123.kairos-pty" });
+  const labels = labelsFor("io.github.shatoshinakamoto.kairos-fork.drill-abc123");
+  assert.deepEqual(labels, { coordinator: "io.github.shatoshinakamoto.kairos-fork.drill-abc123.kairosd", host: "io.github.shatoshinakamoto.kairos-fork.drill-abc123.kairos-pty" });
   const coordinator = servicePlist("coordinator", "/rt", "/support", labels);
   assert.ok(coordinator.includes(`<string>${labels.coordinator}</string>`) && coordinator.includes(`<string>${labels.host}</string>`));
   assert.ok(!coordinator.includes(`<string>${LABELS.coordinator}</string>`) && !coordinator.includes(`<string>${LABELS.host}</string>`));
