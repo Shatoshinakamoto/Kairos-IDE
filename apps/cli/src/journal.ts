@@ -86,6 +86,31 @@ export function factRedacted(entry: Pick<JournalEntry, "type" | "body">): boolea
   return (entry.type === "data.place" || TEXT_JOURNALED_AS_HASH.has(entry.type)) && typeof entry.body["text_sha256"] === "string" && !("text" in entry.body);
 }
 
+/** What Windows answers to a rename over a file that somebody has open. */
+const FILE_IN_USE: ReadonlySet<unknown> = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+/**
+ * Puts `from` in the place of `to`, in one step.
+ *
+ * Windows refuses that while anybody has `to` open, even only to read it: a virus scanner that looks at the new
+ * file, or another `kairos` command that lists the journal. Such a reader is gone in a moment, so on Windows this
+ * waits and tries again, about 1.3 s in all. Without it a command that kairosd did carry out would end with EPERM.
+ *
+ * @param rename and `platform`: only a test names them
+ * @throws the last error of the rename; `to` then still has its old content
+ */
+export function replaceFile(from: string, to: string, rename: (from: string, to: string) => void = renameSync, platform: string = process.platform): void {
+  for (let wait = 10; ; wait *= 2) {
+    try {
+      rename(from, to);
+      return;
+    } catch (error) {
+      if (platform !== "win32" || wait > 640 || !FILE_IN_USE.has((error as NodeJS.ErrnoException).code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+    }
+  }
+}
+
 export class Journal {
   readonly dir: string;
   private pruned = false;
@@ -117,7 +142,7 @@ export class Journal {
     const target = this.path(entry.command_id);
     const temp = `${target}.tmp-${process.pid}`;
     writeFileSync(temp, `${JSON.stringify(entry, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temp, target);
+    replaceFile(temp, target);
     if (!this.pruned) {
       this.pruned = true;
       this.prune();
