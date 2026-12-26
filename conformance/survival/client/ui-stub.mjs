@@ -7,10 +7,10 @@
 //   SIGTERM  graceful quit
 // A crash is the harness sending SIGABRT.
 import { connect, helloBody, readToken } from "./ksp-client.mjs";
-import { join } from "node:path";
+import { kspAddress } from "../../lib/system.mjs";
 
 const support = process.argv[process.argv.indexOf("--support") + 1];
-const path = join(support, "run", "ksp.sock");
+const path = kspAddress(support); // kairosd is ready before this stub starts, so the name is there on Windows too.
 let client = null;
 let viewOpen = true;
 
@@ -31,7 +31,8 @@ async function attach() {
   }
 }
 
-process.on("SIGUSR1", () => {
+// Windows has no SIGUSR1, and Node refuses to listen for it there.
+if (process.platform !== "win32") process.on("SIGUSR1", () => {
   viewOpen = false;
   client?.close();
 });

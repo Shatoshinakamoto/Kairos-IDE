@@ -39,6 +39,15 @@ test('current source and host environment', () => {
   put("packages/remote/src/index.mjs", "export const value = 1;\n");
   const cache = join(scratch, "cache");
   const env = { ...process.env, KAIROS_CI_CACHE: cache, KAIROS_CI_MAX_LOAD: "100000", KAIROS_PTY_BIN: "must-not-leak" };
+  if (process.platform === "win32") {
+    // There the lanes start pnpm's own script, which `pnpm run` names in npm_execpath. This run was not started
+    // by pnpm, so a stand-in plays it: Node itself can run a script of package.json, the only thing asked of pnpm here.
+    env.npm_execpath = join(scratch, "pnpm.mjs");
+    writeFileSync(env.npm_execpath, `import { spawnSync } from "node:child_process";
+const [option, run, script, ...rest] = process.argv.slice(2);
+if (option !== "--config.verify-deps-before-run=false" || run !== "run") throw new Error("unexpected pnpm call");
+process.exit(spawnSync(process.execPath, ["--run", script, ...rest], { stdio: "inherit" }).status ?? 1);\n`);
+  }
   delete env.NODE_TEST_CONTEXT;
   delete env.KAIROS_CI_BACKGROUND;
   const run = () => spawnSync(process.execPath, [join(root, "scripts/ci-quick.mjs"), "--base", "HEAD", "--no-wait"], {

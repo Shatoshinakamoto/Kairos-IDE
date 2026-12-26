@@ -8,13 +8,25 @@ import { FACTS, missingFacts, rootProblem } from "../qa/scoped-data-e2e.mjs";
 
 const env = { home: "/Users/q", temp: "/var/folders/x/T" };
 
-test("rootProblem allows only temp or scratchpad roots outside real data folders", () => {
+test("rootProblem allows only temp or scratchpad roots outside real data folders, as Windows writes them", { skip: process.platform !== "win32" && "Windows paths; the next test has the same for macOS and Linux" }, () => {
+  const local = "C:\\Users\\q\\AppData\\Local", windows = { home: "C:\\Users\\q", temp: `${local}\\Temp`, support: `${local}\\KairosFork` };
+  assert.equal(rootProblem(`${local}\\Temp\\kairos-qa-1`, windows), null);
+  assert.equal(rootProblem("D:\\work\\scratchpad\\qa", windows), null);
+  assert.match(rootProblem(`${local}\\KairosFork`, windows), /overlaps .*KairosFork/);
+  assert.match(rootProblem("c:/users/Q/appdata/local/kairosfork/scratchpad/x", windows), /overlaps/, "Windows does not tell upper from lower case");
+  assert.match(rootProblem(local, windows), /overlaps/, "a parent of the real data folder is refused too");
+  assert.match(rootProblem("C:\\Users\\q\\code\\qa", windows), /not under a temp folder/);
+  assert.match(rootProblem(`${local}\\Temp-lookalike\\qa`, windows), /not under a temp folder/);
+});
+
+test("rootProblem allows only temp or scratchpad roots outside real data folders", { skip: process.platform === "win32" && "macOS and Linux paths; the test above has the same for Windows" }, () => {
   assert.equal(rootProblem("/var/folders/x/T/kairos-qa-1", env), null);
   assert.equal(rootProblem("/tmp/kairos-qa", env), null);
   assert.equal(rootProblem("/private/tmp/claude/scratchpad/qa", env), null);
   assert.match(rootProblem("/Users/q/Library/Application Support/Kairos", env), /overlaps .*Application Support/);
   assert.match(rootProblem("/Users/q/Library/Application Support/ECC Focus Queue/tasks/KAI-088", env), /overlaps/);
   assert.match(rootProblem("/Users/q/Library", env), /overlaps/, "a parent of the real data folder is refused too");
+  assert.match(rootProblem("/data/fork/scratchpad/x", { ...env, support: "/data/fork" }), /overlaps/, "this installation's own folder, wherever it is");
   assert.match(rootProblem("/Users/q/code/qa", env), /not under a temp folder/);
   assert.match(rootProblem("/var/folders/x/Temp-lookalike/qa", env), /not under a temp folder/);
 });

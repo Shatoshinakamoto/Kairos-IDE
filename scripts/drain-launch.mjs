@@ -20,7 +20,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { IDENTITY } from "./fork-identity.mjs";
 import { coordinatorCanPause, systemIo } from "./drain-install.mjs";
@@ -50,7 +50,7 @@ export function parseArgs(argv) {
   }
   if (options.expected !== null && !/^[0-9a-f]{40}$/.test(options.expected)) throw new Error("--expected must be a full commit SHA");
   if (options.notifyTask !== null && !/^[A-Z][A-Z0-9]{1,9}-\d+$/.test(options.notifyTask)) throw new Error("--notify-task must be a task key");
-  if (options.kairos !== null && !options.kairos.startsWith("/")) throw new Error("--kairos must be an absolute path");
+  if (options.kairos !== null && !isAbsolute(options.kairos)) throw new Error("--kairos must be an absolute path");
   options.repo = resolve(options.repo);
   return options;
 }
@@ -83,12 +83,12 @@ const jobNode = () => { const pinned = join(SCRIPTS, "../node_modules/.bin/node"
 const launchctl = (...args) => spawnSync("launchctl", args, { encoding: "utf8", timeout: 30_000 });
 
 /** Registers the job. Refuses while a drain job runs; clears a finished one. */
-export function launch(options, { now = new Date(), run = launchctl } = {}) {
+export function launch(options, { now = new Date(), run = launchctl, uid = process.getuid?.() } = {}) {
   for (const file of ["heavy.mjs", "drain-install.mjs", ...(options.dryRun ? [] : ["drain.mjs"])]) {
     if (!existsSync(join(SCRIPTS, file))) throw new Error(`${resolve(SCRIPTS, file)} is missing; this checkout is older than the drain scripts`);
   }
   if (options.kairos !== null && !existsSync(options.kairos)) throw new Error(`--kairos ${options.kairos} does not exist`);
-  const domain = `gui/${process.getuid()}`;
+  const domain = `gui/${uid}`;
   const current = run("print", `${domain}/${LABEL}`);
   if (current.status === 0) {
     if (/\bstate = running\b/.test(current.stdout)) return { code: ALREADY_RUNNING, message: "a drain job is already running" };
@@ -181,6 +181,8 @@ async function main(argv) {
     if (options.state === null) { process.stderr.write("drain-launch: --job needs --state\n"); return 2; }
     return job(options);
   }
+  // Windows has no launchd. kairosd refuses a drain there too; by hand it would end in a riddle.
+  if (process.platform === "win32") { process.stderr.write("drain-launch: a drain is a launchd job of macOS; on Windows run the installer again instead\n"); return 2; }
   try {
     const result = launch(options);
     process.stdout.write(options.json ? `${JSON.stringify(result)}\n` : `${result.code === 0 ? `drain job started; log: ${result.log}` : result.message}\n`);

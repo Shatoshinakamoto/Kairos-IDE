@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { test } from "node:test";
 import { checkoutSource, parseArgs, reportStageFailure } from "../install-cli.mjs";
 import { layoutOf, services } from "../kairos-services.mjs";
@@ -15,6 +15,9 @@ import { defaultSupportFor, LABELS, labelsFor, socketDirectory } from "../servic
 
 const HOME = "/home/u", SUPPORT = `${HOME}/.local/share/${IDENTITY.unixFolder}`;
 const KAIROSD = `${SYSTEMD_UNITS.coordinator}.service`, HOST = `${SYSTEMD_UNITS.host}.service`;
+/** A unit is only ever written on Linux. These checks of its text also run on Windows, where node:path joins with "\\" and systemd's quoting doubles it: read that as "/". */
+const slashes = (text) => (sep === "/" ? text : text.replaceAll(sep + sep, "/"));
+const render = (...args) => slashes(systemd.render(...args));
 const context = (over = {}) => ({ support: SUPPORT, runtime: `${SUPPORT}/runtime/cli-1`, labels: LABELS, home: HOME, env: {}, ...over });
 
 function temp(t) {
@@ -62,7 +65,7 @@ test("Linux without a systemd user session falls back to plain processes and say
 });
 
 test("systemd units listen where a CLI without flags looks, and only kairosd is enabled", () => {
-  const host = systemd.render("host", context()), coordinator = systemd.render("coordinator", context());
+  const host = render("host", context()), coordinator = render("coordinator", context());
   assert.ok(host.includes(`"--endpoint" "%t/${IDENTITY.unixFolder}/pty.sock"`), host);
   assert.match(host, /^Restart=no$/m);
   for (const unit of [host, coordinator]) assert.match(unit, /^\[Service\]\n(?:(?!\[).*\n)*OOMPolicy=continue$/m, "one agent killed for memory must not end the others");
@@ -79,9 +82,9 @@ test("systemd units listen where a CLI without flags looks, and only kairosd is 
   assert.ok(coordinator.includes(String.raw`Environment="KAIROS_PTY_START_COMMAND=[\"systemctl\",\"--user\",\"start\",\"${HOST}\"]"`));
   assert.doesNotMatch(coordinator, /XDG_DATA_HOME/);
   const moved = { support: `/d/${IDENTITY.unixFolder}`, env: { XDG_DATA_HOME: "/d" } };
-  assert.match(systemd.render("coordinator", context(moved)), /^Environment="XDG_DATA_HOME=\/d"\nRestart=/m);
-  assert.ok(systemd.render("host", context(moved)).includes(`%t/${IDENTITY.unixFolder}/pty.sock`));
-  const other = systemd.render("host", context({ support: "/srv/drill", labels: labelsFor("x.drill") }));
+  assert.match(render("coordinator", context(moved)), /^Environment="XDG_DATA_HOME=\/d"\nRestart=/m);
+  assert.ok(render("host", context(moved)).includes(`%t/${IDENTITY.unixFolder}/pty.sock`));
+  const other = render("host", context({ support: "/srv/drill", labels: labelsFor("x.drill") }));
   assert.match(other, /"--endpoint" "\/srv\/drill\/run\/pty\.sock"/);
   assert.ok(systemd.render("coordinator", context({ labels: labelsFor("x.drill") })).includes("x.drill.kairos-pty.service"));
 });
@@ -90,8 +93,8 @@ test("systemd escapes a path with its special characters, and the runtime reads 
   const runtime = "/home/a %h $HOME \"q\"/runtime/cli-1";
   for (const unit of ["host", "coordinator"]) {
     const text = systemd.render(unit, context({ runtime }));
-    assert.match(text, /a %%h \$\$HOME \\"q\\"\/runtime/);
-    assert.equal(systemd.runtimeOf(text), runtime);
+    assert.match(slashes(text), /a %%h \$\$HOME \\"q\\"\/runtime/);
+    assert.equal(systemd.runtimeOf(text), join(runtime));
   }
   assert.equal(systemd.runtimeOf("[Service]\n"), null);
 });
@@ -122,10 +125,10 @@ test("kairos-services runs its commands over systemd", async (t) => {
 });
 
 test("sockets follow the runtime directory only for the user's own support folder", () => {
-  assert.equal(defaultSupportFor("linux", {}, HOME), SUPPORT);
-  assert.equal(defaultSupportFor("linux", { XDG_DATA_HOME: "/d" }, HOME), `/d/${IDENTITY.unixFolder}`);
-  assert.equal(socketDirectory(SUPPORT, { XDG_RUNTIME_DIR: "/run/user/7" }, HOME), `/run/user/7/${IDENTITY.unixFolder}`);
-  assert.equal(socketDirectory("/srv/drill", { XDG_RUNTIME_DIR: "/run/user/7" }, HOME), "/srv/drill/run");
+  assert.equal(defaultSupportFor("linux", {}, HOME), join(SUPPORT));
+  assert.equal(defaultSupportFor("linux", { XDG_DATA_HOME: "/d" }, HOME), join("/d", IDENTITY.unixFolder));
+  assert.equal(socketDirectory(SUPPORT, { XDG_RUNTIME_DIR: "/run/user/7" }, HOME), join("/run/user/7", IDENTITY.unixFolder));
+  assert.equal(socketDirectory("/srv/drill", { XDG_RUNTIME_DIR: "/run/user/7" }, HOME), join("/srv/drill/run"));
 });
 
 test("a plain process starts once, is recognised by pid and start time, and stops", { skip: process.platform !== "linux" && "reads /proc" }, (t) => {

@@ -31,7 +31,7 @@ test("coordinator diagnostic retains final startup error through owned stdio clo
   proc.emit("exit", 70, null);
   const finished = capture.finish({ rowResult: "ERROR" });
   proc.stderr.emit("data", Buffer.from(JSON.stringify({ event: "startup.failed", exit: 70,
-    message: "Cannot find package '@kairos/providers' token=short-secret at /private/tmp/owned/file", env: "never-retain-this", token: "never-retain-token" }) + "\n"));
+    message: "Cannot find package '@kairos/providers' token=short-secret at /private/tmp/owned/file and C:\\Users\\Some Body\\AppData\\Local\\owned.mjs or \\\\server\\share\\x", env: "never-retain-this", token: "never-retain-token" }) + "\n"));
   proc.stdout.emit("end"); proc.stderr.emit("end"); proc.emit("close");
   const receipt = await finished;
   assert.equal(receipt.status, "COMPLETE", JSON.stringify(receipt));
@@ -39,6 +39,7 @@ test("coordinator diagnostic retains final startup error through owned stdio clo
   assert.match(text, /startup.failed/);
   assert.match(text, /@kairos\/providers/);
   assert.doesNotMatch(text, /short-secret|never-retain|\/private\/tmp/);
+  assert.doesNotMatch(text, /Some|Body|AppData|owned|server|share/, "a Windows path is removed as well");
   assert.equal(JSON.parse(text).children[0].stdio_closed, true);
 });
 

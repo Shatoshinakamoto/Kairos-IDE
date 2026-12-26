@@ -5,7 +5,7 @@
 // payload can ship it beside kairos-services, together with fork-identity.mjs.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { IDENTITY, SERVICE_LABELS } from "./fork-identity.mjs";
 
 export const LABELS = { ...SERVICE_LABELS };
@@ -70,11 +70,13 @@ export function serviceArguments(unit, runtime, support, { program, endpoint = j
  */
 export function rtNamedByArguments(args) {
   if (!args.length) return null;
+  // serviceArguments joins with the separator of this system, which is "\\" on Windows.
+  const ends = (path, end) => path !== undefined && (sep === "/" ? path : path.replaceAll(sep, "/")).endsWith(end);
   const model = args[args.indexOf("--model-entry") + 1];
-  const entry = args.find((arg) => arg.endsWith("/kairosd/main.js")) ?? (args.includes("--model-entry") && model?.endsWith("/kairos-term/main.js") ? model : null);
+  const entry = args.find((arg) => ends(arg, "/kairosd/main.js")) ?? (args.includes("--model-entry") && ends(model, "/kairos-term/main.js") ? model : null);
   if (entry) return dirname(dirname(entry));
   const path = args[0];
-  return path.endsWith("/kairos-pty/kairos-pty") ? dirname(dirname(path)) : dirname(dirname(dirname(path)));
+  return ends(path, "/kairos-pty/kairos-pty") ? dirname(dirname(path)) : dirname(dirname(dirname(path)));
 }
 
 /**

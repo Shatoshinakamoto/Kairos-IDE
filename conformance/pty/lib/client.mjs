@@ -23,6 +23,13 @@ export function keyOf(key) {
   return `${key.session_id}/${key.runtime_epoch}`;
 }
 
+/**
+ * What a Windows console adds to the text a child writes. The console draws the text on a screen of its
+ * own and sends on what it drew: the text, and between it colours, cursor moves, the window title and the
+ * ends of full lines. GATES.md G21 therefore compares the text on Windows, not the bytes.
+ */
+const DRAWN = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-Z\\^-~]|\r\n/g;
+
 /** Per-key stream state as the driver observed it. */
 export class Stream {
   constructor() {
@@ -44,8 +51,15 @@ export class Stream {
     return Buffer.concat(this.chunks);
   }
 
+  /** What the child wrote, as text. */
   get text() {
-    return this.output.toString("utf8");
+    const text = this.output.toString("utf8");
+    return process.platform === "win32" ? text.replace(DRAWN, "") : text;
+  }
+
+  /** What the child wrote, for a comparison with a payload: every byte, on Windows every character. */
+  get written() {
+    return process.platform === "win32" ? Buffer.from(this.text) : this.output;
   }
 
   get lastSeq() {

@@ -1,10 +1,11 @@
 // EX: exit reporting, terminate, the process tree, and exit order (M2 sections 7.6 and 11).
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { IS_WINDOWS, assertClean, payload, shortDir, spawnChild, startHost } from "../../pty/lib/harness.mjs";
 import { killMarked, marked, processInfo, zombiesOf } from "../../pty/lib/proc.mjs";
+import { readResult } from "../../pty/lib/result-file.mjs";
 
 const SIZES = [0, 1, 4_095, 4_096, 65_536, 262_144, 1_048_576];
 
@@ -109,7 +110,7 @@ describe("exit and terminate", () => {
       await c.waitExit(child.key, 15_000, `child ${i} exits`);
       const expected = Buffer.concat([Buffer.from(`BEGIN${size}:`), payload(size, i + 1), Buffer.from(":END")]);
       assert.equal(child.stream.overruns.length, 0, "fixture: the reader kept up");
-      assert.ok(child.stream.output.equals(expected), `M2-C3: child ${i} payload of ${size} bytes arrived as ${child.stream.bytes} bytes`);
+      assert.ok(child.stream.written.equals(expected), `M2-C3: child ${i} payload of ${size} bytes arrived as ${child.stream.bytes} bytes`);
     }
   });
 
@@ -117,8 +118,7 @@ describe("exit and terminate", () => {
     const resultFile = join(shortDir("klate"), "late.json");
     const late = await spawnChild(c, "late", [4_096, resultFile]);
     const lateExit = await c.waitExit(late.key, 10_000);
-    await c.until(() => existsSync(resultFile), 5_000, "late writer reports its write");
-    const wrote = JSON.parse(readFileSync(resultFile, "utf8"));
+    const wrote = await c.until(() => readResult(resultFile), 5_000, "late writer reports its write");
     const lateDelivered = late.stream.text.includes(":LATEEND");
     // Bytes count as lost only when they entered the PTY: a write refused by the OS never did.
     if (lateExit.exit.output_complete === true && wrote.written > 0) {
@@ -140,9 +140,9 @@ describe("exit and terminate", () => {
     paused.stream.autoAck = true;
     c.ack(paused.key, paused.stream.lastSeq);
     const pausedExit = await c.waitExit(paused.key, 15_000);
-    await c.until(() => existsSync(pausedFile) && JSON.parse(readFileSync(pausedFile, "utf8")).done === true, 10_000, "writer reports its bytes");
+    await c.until(() => readResult(pausedFile)?.done === true, 10_000, "writer reports its bytes");
     await new Promise((resolve) => setTimeout(resolve, 200));
-    const pausedWrote = JSON.parse(readFileSync(pausedFile, "utf8"));
+    const pausedWrote = readResult(pausedFile);
     const pausedDelivered = paused.stream.bytes;
     // Bytes the writer got into the PTY, minus what the host delivered, were lost by the host or the PTY.
     if (pausedExit.exit.output_complete === true) {

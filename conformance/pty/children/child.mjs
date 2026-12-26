@@ -3,7 +3,8 @@
 // --kairos-mark that the orphan scan looks for; descendants inherit it.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { openSync, readFileSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
+import { writeResult } from "../lib/result-file.mjs";
 
 const [mode, ...rest] = process.argv.slice(2);
 const markArg = rest.find((arg) => arg.startsWith("--kairos-mark=")) ?? "--kairos-mark=none";
@@ -114,6 +115,11 @@ switch (mode) {
       cols: process.stdout.columns ?? null,
       rows: process.stdout.rows ?? null,
     };
+    if (process.platform === "win32") {
+      // A Windows console draws the text on its own screen and sends on what it drew, cut at the
+      // last column, so the line cannot be read back at every size. A file in the cwd holds it whole.
+      writeFileSync(`${markArg.split("=")[1]}.json`, JSON.stringify(report));
+    }
     out(`<<${JSON.stringify(report)}>>\n`);
     break;
   }
@@ -256,8 +262,7 @@ switch (mode) {
     // Written atomically, so a reader never sees a half-written file.
     const record = (done = false) => {
       if (result) {
-        writeFileSync(`${result}.tmp`, JSON.stringify({ written, total, error, done }));
-        renameSync(`${result}.tmp`, result);
+        writeResult(result, { written, total, error, done });
       }
     };
     try {
@@ -341,8 +346,7 @@ switch (mode) {
       }
       if (result) {
         // Written atomically, so a reader polling for the file never sees it half-written.
-        writeFileSync(`${result}.tmp`, JSON.stringify({ written, total: data.length, error }));
-        renameSync(`${result}.tmp`, result);
+        writeResult(result, { written, total: data.length, error });
       }
       process.exit(0);
     }, 500);

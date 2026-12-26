@@ -3,9 +3,9 @@
 // restart. So ci:local runs one at a time, at background priority, and only
 // starts on a machine whose load is at or below a limit.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { homedir, hostname, loadavg } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { IDENTITY } from "./fork-identity.mjs";
 
@@ -277,6 +277,26 @@ async function acquireInTurn({ lockDir, details, maxLoad, wait, maxWaitMs, log, 
   }
 }
 
+// How the lanes start pnpm. Windows has no `pnpm` program to spawn, only shims that need a shell
+// (pnpm.cmd, pnpm.ps1). There pnpm's own script runs under this Node instead: `pnpm run` names it in
+// npm_execpath. No shell comes between, so no argument can be read as a command (CWE-78).
+export function pnpmProgram({ platform = process.platform, env = process.env, execPath = process.execPath } = {}) {
+  return platform === "win32" && env.npm_execpath ? [execPath, env.npm_execpath] : ["pnpm"];
+}
+
+// Ends a step with everything it started. Unix: its process group. Windows has no groups, and ending only
+// the step would leave its children at work, with the output pipe open that runCapped waits for.
+export function killTree(child) {
+  try {
+    if (process.platform === "win32") {
+      spawnSync(win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+      child.kill("SIGKILL"); // In case taskkill is missing; harmless when the step is already gone.
+    } else process.kill(-child.pid, "SIGKILL");
+  } catch {
+    // The step already exited.
+  }
+}
+
 // Runs one command with a hard wall-clock cap. A step that overruns is killed
 // (process group, so its children die too) and reported with timedOut: true.
 // ci:local caps every step so a hung test fails the run instead of holding the
@@ -295,16 +315,9 @@ export function runCapped(command, args, { cwd, env, capMs, onData = () => {}, o
       onData(chunk);
     };
     let timedOut = false;
-    const kill = () => {
-      try {
-        process.kill(process.platform === "win32" ? child.pid : -child.pid, "SIGKILL");
-      } catch {
-        // The step already exited.
-      }
-    };
     const timer = setTimeout(() => {
       timedOut = true;
-      kill();
+      killTree(child);
     }, capMs);
     child.stdout.on("data", capture);
     child.stderr.on("data", capture);

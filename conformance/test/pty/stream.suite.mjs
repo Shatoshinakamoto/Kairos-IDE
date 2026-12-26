@@ -1,6 +1,7 @@
 // ST: subscriptions, positions, backpressure, overrun, scheduling (M2 sections 7.8 and 8).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { LIMITS } from "../../pty/lib/client.mjs";
 import { assertClean, childSpawn, mark, payload, spawnChild, startHost } from "../../pty/lib/harness.mjs";
@@ -128,7 +129,7 @@ describe("stream", () => {
     c.ack(child.key, child.stream.lastSeq);
     await c.waitEvent("flow.state", (b) => b.session_id === child.key.session_id && !b.reads_paused, 10_000, "M2 §8.2 F2: resume at ring_low");
     await c.waitExit(child.key, 30_000);
-    assert.equal(createHash("sha256").update(child.stream.output).digest("hex"), streamDigest(size, 6), "M2-C10: complete stream by checksum");
+    assert.equal(createHash("sha256").update(child.stream.written).digest("hex"), streamDigest(size, 6), "M2-C10: complete stream by checksum");
   });
 
   test("ST-07 [M2 §8.2 F4] a disconnected lossless reader never pauses a PTY", async () => {
@@ -178,7 +179,8 @@ describe("stream", () => {
     assert.equal(ok.state, "exited");
     await c.expectError("stream.subscribe", { ...children[0].key, mode: "lossy", from_seq: "oldest", priority: "normal" }, "E_SEQ_EXPIRED", "M2 §6 beyond max_retained_streams");
     await c.expectError("stream.snapshot", { ...children[0].key, max_bytes: 1024, wait_ms: 0 }, "E_MODEL_UNAVAILABLE", "M2 §6 snapshot beyond retention");
-    const failed = await c.requestRaw("pty.spawn", { ...children[0].body, session_id: crypto.randomUUID(), cwd: "/nonexistent-kairos", env: { ...children[0].body.env, PWD: "/nonexistent-kairos" } });
+    const missing = resolve("/nonexistent-kairos"); // On Windows only a path with a drive is absolute.
+    const failed = await c.requestRaw("pty.spawn", { ...children[0].body, session_id: crypto.randomUUID(), cwd: missing, env: { ...children[0].body.env, PWD: missing } });
     assert.equal(failed.error?.code, "E_SPAWN_FAILED");
   });
 
