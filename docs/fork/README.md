@@ -13,6 +13,7 @@ This repository is an **unofficial, modified fork** of [haelyra/Kairos-IDE](http
 |---|---|
 | [windows-desktop-plan.md](windows-desktop-plan.md) | The plan for a Windows desktop build: what is Mac-only, the effort, the risks, and the commands other programs can call. The KWB numbers below are its rows |
 | [features/fork-identity.md](features/fork-identity.md) | The fork's own name, folders, icon and version numbers, and how to change them |
+| [features/staging.md](features/staging.md) | Copying the services into place at the first start: the rules for the file list, the retries, the lock and the messages |
 | [commands/run-test-files.md](commands/run-test-files.md) | Running every test file on its own and comparing two runs |
 | [SECURITY-LOG.md](SECURITY-LOG.md) | Security fixes, hardening and accepted risks of this fork |
 
@@ -24,6 +25,7 @@ This list is the dated change notice that section 5a of the licence asks for. Ne
 
 | Date | Change | Files |
 |---|---|---|
+| 2026-12-26 | **Copying the services into place on Windows (KWB-12).** Reads the free space, writes files through to the disk, and waits a short time when a virus scanner holds a file. On every system: strict rules for the file list, no links, one start at a time, and an incomplete copy is replaced instead of started. Not yet run on a real Windows PC | `apps/desktop/src-tauri/src/lifecycle/staging.rs`, `staging_windows.rs` |
 | 2026-12-26 | **A test runner for systems without a known result (first part of KWB-08).** Runs every test file on its own, away from your settings, and compares two runs | `scripts/run-test-files.mjs` |
 | 2026-12-22 | **Windows checks (KWB-07).** `pnpm run rust:lint:windows` lints the Windows code from any system. Fixed the 13 places it found, without changing what the program does. The Rust workflow now covers the desktop app on Windows and Linux too | `scripts/rust-checks.mjs`, `.github/workflows/rust.yml`, `apps/desktop/src-tauri/src/` |
 | 2026-12-22 | **Version numbers of the fork (KWB-06).** Counted from its own tags, `fork-v…` | `scripts/version.mjs` |

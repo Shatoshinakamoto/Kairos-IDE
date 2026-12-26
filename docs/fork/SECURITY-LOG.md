@@ -2,6 +2,36 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — The list of service files cannot lead out of its folder
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** CWE-22, CWE-178, CWE-190, CWE-400. No CVE
+- **Severity:** no score. The list comes with the installed app, so an attacker needs write access to the program folder first
+- **Affected:** `apps/desktop/src-tauri/src/lifecycle/staging.rs`, on all systems
+- **What changed:** before, only a leading `/` and `..` between forward slashes were refused, and `..` was accepted as a version. Now every part of a path is checked against an allow list, which leaves out `\`, `:`, control characters and other alphabets. Device names, trailing dots and spaces, duplicates apart from upper and lower case, sizes that overflow, and lists that are too long are refused too
+- **Why it is secure now:** one bad entry refuses the whole list before anything is written (NIST SI-10). The stored list is the text that was checked, not a second reading (CWE-367)
+- **Verification:** `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib lifecycle::staging`, 37 passed on Linux
+
+## 2026-12-26 — Copying and cleaning up do not follow links, and two starts do not disturb each other
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** CWE-59, CWE-362, CWE-377. No CVE
+- **Severity:** no score. Only programs that already run as you could set such links
+- **Affected:** `apps/desktop/src-tauri/src/lifecycle/staging.rs`, on all systems
+- **What changed:** links and junctions in the payload and in place of the `runtime` folder are refused. A version folder that is a link is replaced by a real copy. A left-over that is a link is removed itself, never what it leads to. A lock file, `staging.lock`, lets one start copy at a time, so left-overs can be told from a copy in progress
+- **Why it is secure now:** nothing is read, renamed or deleted outside the payload and the runtime folder. The system frees the lock when a program ends, also after a crash
+- **Verification:** the same command. The link cases pass with symbolic links on Linux. With junctions they still have to run on Windows
+
+## 2026-12-26 — Damaged copies of the services are not started
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** CWE-354
+- **Severity:** no score
+- **Affected:** `apps/desktop/src-tauri/src/lifecycle/staging.rs`, on all systems
+- **What changed:** before, a runtime folder counted as complete when it held a `manifest.json`. Now every listed file must be there with its size, or the folder is replaced by a fresh copy that is checked with SHA-256
+- **Why it is secure now:** the services start only from a complete copy (NIST SI-7, SC-24). The hashes find damage, they are no signature: a program that runs as you can change files and list together
+- **Verification:** the same command, test `a_copy_with_missing_or_short_files_is_replaced_not_started`
+
 ## 2026-12-22 — Failure reports cannot leave the PC
 
 - **Type:** hardening
