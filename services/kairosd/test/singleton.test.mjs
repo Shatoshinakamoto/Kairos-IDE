@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { client, socketPath, startKairosd, startReady, tempSupport } from "./helpers.mjs";
 
 test("SC7: a second kairosd exits 20 within 1 s and the first keeps serving", async (t) => {
@@ -28,7 +29,8 @@ test("SC7: after SIGKILL the stale lock and socket clear and a new kairosd is re
   first.child.kill("SIGKILL");
   const killedAt = performance.now();
   await first.exit;
-  assert.ok(existsSync(socketPath(support)), "a crash leaves the socket file behind, so the restart must clear it");
+  // On Windows it listens on a named pipe, which ends with its process: nothing stays behind there.
+  if (!IS_WINDOWS) assert.ok(existsSync(socketPath(support)), "a crash leaves the socket file behind, so the restart must clear it");
   const next = startKairosd(t, support);
   const { client: c, hello } = await client.waitForReady(socketPath(support), first.token, { deadlineMs: 5_000 });
   const elapsed = performance.now() - killedAt;
@@ -37,10 +39,10 @@ test("SC7: after SIGKILL the stale lock and socket clear and a new kairosd is re
   assert.equal(readFileSync(join(support, "run", "coordinator.epoch"), "utf8"), "2");
   c.close();
   next.child.kill("SIGTERM");
-  assert.equal((await next.exit).code, 0);
+  assert.equal((await next.exit).code, IS_WINDOWS ? null : 0); // Windows has no SIGTERM: it ends the process at once, with no exit code of its own.
 });
 
-test("M1 section 5.2: SIGTERM stops cleanly with exit 0, removes the socket, and leaves a clean-stop marker", async (t) => {
+test("M1 section 5.2: SIGTERM stops cleanly with exit 0, removes the socket, and leaves a clean-stop marker", { skip: IS_WINDOWS && "Windows has no SIGTERM: the process ends at once, as after a crash, and the tests beside this one start after a crash" }, async (t) => {
   const support = tempSupport(t);
   const proc = await startReady(t, support);
   proc.child.kill("SIGTERM");

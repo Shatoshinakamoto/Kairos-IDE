@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { client, socketPath, startKairosd, startReady, tempSupport } from "./helpers.mjs";
 
 test("M1-C10: every traced start follows section 5.1 steps 1 to 10 in order", async (t) => {
@@ -14,7 +15,7 @@ test("M1-C10: every traced start follows section 5.1 steps 1 to 10 in order", as
     const steps = proc.trace().filter((e) => e.event === "startup.step").map((e) => e.step);
     assert.deepEqual(steps, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     proc.child.kill("SIGTERM");
-    assert.equal((await proc.exit).code, 0);
+    assert.equal((await proc.exit).code, IS_WINDOWS ? null : 0); // Windows has no SIGTERM: it ends the process at once, with no exit code of its own.
   }
 });
 

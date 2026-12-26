@@ -4,12 +4,13 @@
 // challenge and ticket, the WebSocket hello, each access level, project scope, revocation
 // closing a live socket within 1 s, the pairing rate limit, and the static PWA routes.
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { startDaemon } from "../dist/daemon.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { client, socketPath } from "./helpers.mjs";
 import { seedIdentityStore } from "./identity-store.mjs";
 import { DNS, HEADERS, ORIGIN, OWNER, cmd, fakeAdapter, http, ownSupport, pairDevice, remoteSocket, ticketFor, webDir, wsConnect } from "./remote-helpers.mjs";
@@ -66,7 +67,7 @@ async function boot(t, { adapter = fakeAdapter(), tasks = 4 } = {}) {
     desk.close();
     daemon.stop();
     await daemon.stopped;
-    rmSync(dirname(support), { recursive: true, force: true });
+    removeFolder(dirname(support));
   });
   const call = async (type, body) => {
     const res = await desk.request(type, body);

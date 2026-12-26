@@ -11,6 +11,7 @@ import { DOMAIN_HANDLER_MODULE } from "@kairos/domain";
 import { openStorage } from "@kairos/storage";
 import { captureSpecs } from "../dist/sync/registry.js";
 import { SYNC_HANDLER_MODULE } from "../dist/sync/store.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const shippedDir = join(dirname(fileURLToPath(import.meta.url)), "../../../migrations/kairos");
 const shipped = readdirSync(shippedDir).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort();
@@ -19,8 +20,8 @@ const last = Number(shipped.at(-1).slice(0, 4));
 const probe = `${String(last + 1).padStart(4, "0")}-n6-probe.sql`;
 const specs = () => captureSpecs().map((s) => (s.table === "tasks" ? { ...s, fields: [...s.fields, "n6_probe"] } : s));
 
-// The registry an older build shipped with: without the columns a migration after 0025 added (0030, KAI-236).
-const ADDED_LATER = { agents: ["role", "role_source"] };
+// The registry an older build shipped with: without the columns that migrations after 0025 added.
+const ADDED_LATER = { agents: ["role", "role_source"], projects: ["state", "archived_at", "deleted_at"] };
 const olderSpecs = () => captureSpecs().map((s) => ({ ...s, fields: s.fields.filter((f) => !(ADDED_LATER[s.table] ?? []).includes(f)) }));
 
 function stage(dir, upTo, withProbe) {
@@ -57,7 +58,7 @@ for (const stopAt of [23, 25]) {
       await open(support, dir);
       await open(support, dir);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeFolder(root);
     }
   });
 }
@@ -71,6 +72,6 @@ test("R1 N6: the final install still refuses a registry column no migration adds
     stage(dir, last, false);
     await assert.rejects(open(support, dir), /tasks has no column n6_probe/);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeFolder(root);
   }
 });

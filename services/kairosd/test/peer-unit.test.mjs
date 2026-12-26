@@ -3,7 +3,7 @@
 // normalization for "Add to this Mac", and the registry's peer-callable rules.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -15,6 +15,7 @@ import { PEER_SYNC_TABLES, registerPeerSync } from "../dist/remote/peer/sync-tab
 import { execFileSync } from "node:child_process";
 import { Gh, Git, GitError, locateGit } from "@kairos/git";
 import { installFakeGh } from "../../../packages/git/test/fake-gh.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { fakeHostKey } from "./peer-helpers.mjs";
 
 const vectors = JSON.parse(readFileSync(new URL("./fixtures/peer-sas-vectors.json", import.meta.url), "utf8")).vectors;
@@ -58,7 +59,7 @@ test("M21 discovery: .well-known host fields parse only from a Kairos answer wit
 
 test("M21 section 9 RepoInstaller: reuse a matching clone, keep a free source path under home, else ~/Documents/Github/<repo>", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "kairos-peer-home-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeFolder(home));
   mkdirSync(join(home, "code", "taken"), { recursive: true });
   writeFileSync(join(home, "code", "taken", "file"), "x");
   const added = [];
@@ -196,6 +197,6 @@ test("M21 GitHub under launchd: ghGithubSource finds gh in a candidate folder wh
     // KAIROS_GH still wins.
     assert.deepEqual(await ghGithubSource({ ...launchd, KAIROS_GH: fake.gh }, root, []).user(), { login: "fixture", id: 42 });
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeFolder(root);
   }
 });

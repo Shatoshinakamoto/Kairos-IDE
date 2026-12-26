@@ -2,7 +2,7 @@
 // handlers and real storage workers (M8 section 5.1, M4 sections 7.3 and 9). Native terminal
 // acceptance is separate.
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -13,7 +13,7 @@ import { HandlerRegistry } from "../dist/ksp/handlers.js";
 import { registerIdentity, storageIdentitySource } from "../dist/ksp/identity.js";
 import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
-import { findProgram } from "../../../conformance/lib/system.mjs";
+import { findProgram, removeFolder } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 
 const human = { role: "desktop", readonly: false, binding: null };
@@ -48,7 +48,7 @@ test("migration 0010 adds summary, priority, and pinned with defaults, and exist
   const shipped = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort();
   assert.ok(shipped.includes("0010-task-card-fields.sql"), "0010 ships in migrations/kairos");
   const before = mkdtempSync(join(tmpdir(), "kairos-0009-"));
-  t.after(() => rmSync(before, { recursive: true, force: true }));
+  t.after(() => removeFolder(before));
   for (const f of shipped.filter((name) => name < "0010")) copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(before, f));
   const old = await openIdentityStore({ migrationsDir: before, modules: [LAUNCH_HANDLER_MODULE] });
   await old.sql("INSERT INTO projects (id, name, created_at) VALUES ('p-old', 'Old', 1)");

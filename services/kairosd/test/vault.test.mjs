@@ -20,6 +20,7 @@ import {
   trimPartialTail,
   vaultPath,
 } from "../dist/vault/index.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const PROJECT = "0193a6f0-7c1e-7001-9b3c-4d5e6f700001";
 const OTHER = "0193a6f0-7c1e-7001-9b3c-4d5e6f700002";
@@ -36,7 +37,7 @@ const cmd = () => randomUUID();
 
 function fixture(t, extra = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "kv-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeFolder(root));
   const support = join(root, "support");
   const workspace = join(root, "worktree");
   const repo = join(root, "repo");
@@ -300,7 +301,7 @@ test("the Keychain store writes through `security -i` on stdin and reads back; n
 
 test("the file key store is 0600 under a 0700 folder", async (t) => {
   const dir = join(realpathSync(mkdtempSync(join(tmpdir(), "kk-"))), "keys");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeFolder(dir));
   const store = fileKeyStore(dir);
   await store.put(PROJECT, Buffer.alloc(32, 1));
   assert.equal(statSync(join(dir, `${PROJECT}.key`)).mode & 0o777, 0o600);

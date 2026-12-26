@@ -11,7 +11,7 @@
 // (the mid-turn one with the pause's note), and a pause right before a stop resumes at the next start.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
@@ -20,6 +20,7 @@ import { uuidv7 } from "@kairos/storage";
 import { startDaemon } from "../dist/daemon.js";
 import { PAUSE_MID_TURN_NOTE } from "../dist/launch/restart.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { cacheScratch, socketPath } from "./helpers.mjs";
@@ -75,7 +76,7 @@ test("suspend for restart closes every agent safely; a simulated restart resumes
   });
   const repo = makeRepo(files.dir);
   const support = cacheScratch("rs-");
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   const store = await openIdentityStore({ supportDir: support, modules: [LAUNCH_HANDLER_MODULE] });
   let task;
   let repository;

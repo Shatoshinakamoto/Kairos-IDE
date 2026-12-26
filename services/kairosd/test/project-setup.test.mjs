@@ -22,7 +22,7 @@ import { registerProjectSetup } from "../dist/project-setup/register.js";
 import { DRAFT_DEFAULTS, defaultRunner, githubRepositoryName, githubSignInCommand, prdStarter, ProjectSetupService } from "../dist/project-setup/service.js";
 import { createPlacementService } from "../dist/placement/index.js";
 import { locateGh } from "../dist/project-setup/index.js";
-import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 import { GIT_PATH, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
 // KAI-187: migration 0023 puts the built-in All project in every database; counts of the rows a
@@ -37,7 +37,7 @@ const assertWire = (type, body) => assert.equal(registry.validateBody(type, "res
 
 function temporaryRoot(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "project setup ")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeFolder(root));
   return root;
 }
 

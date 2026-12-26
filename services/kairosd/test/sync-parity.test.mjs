@@ -149,7 +149,7 @@ test("M21 5.1 (R1 N1-N5): no source writes a captured table with a conflict clau
       if (name === "node_modules" || name === "dist" || name === "test") continue;
       const path = join(dir, name);
       if (statSync(path).isDirectory()) walk(path);
-      else if (/\.(ts|mjs|sql)$/.test(name) && ((current = path), pattern.test(readFileSync(path, "utf8")))) hits.push(path.slice(root.length));
+      else if (/\.(ts|mjs|sql)$/.test(name) && ((current = path.replaceAll("\\", "/")), pattern.test(readFileSync(path, "utf8")))) hits.push(path.slice(root.length));
     }
   };
   for (const top of ["services", "packages", "apps", "migrations"]) walk(join(root, top));

@@ -5,7 +5,7 @@
 // delete_remote_branch step and afterLocalRetire) and startup recovery of an interrupted operation.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -16,6 +16,7 @@ import { UUID_V7, openStorage, uuidv7 } from "@kairos/storage";
 import { CLEANUP_HANDLER_MODULE, CleanupRuntime } from "../dist/cleanup/runtime.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { REMOTE_HANDLER_MODULE, createRemoteSource, integrationTargets, prDefaults } from "../dist/workspace/remote.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { TEST_MODULE } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { createBody, fakeHost, makePipeline, seedRepo } from "./launch-helpers.mjs";
@@ -42,7 +43,7 @@ before(async () => {
     apply: async (name, args) => (await storage.apply(name, args)).result,
     close: async () => {
       await storage.close();
-      rmSync(dir, { recursive: true, force: true });
+      removeFolder(dir);
       migrations.cleanup();
     },
   };

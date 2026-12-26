@@ -3,7 +3,7 @@
 // starting a model turn or changing the user's provider configuration.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -12,6 +12,7 @@ import { claudeBinding } from "../dist/launch/claude.js";
 import { codexBinding } from "../dist/launch/codex.js";
 import { kimiBinding } from "../dist/launch/kimi.js";
 import { permissionDefault, readCoreSettings, updateCoreSettings } from "../dist/core-agents/settings.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { createBody, fakeHost, makePipeline, makeRepo, openLaunchStore, scratch, seedRepo } from "./launch-helpers.mjs";
 
 const run = promisify(execFile);
@@ -76,6 +77,6 @@ export async function providerPermissionsSanity(provider, { live = false } = {})
   } finally {
     await store.close();
     files.cleanup();
-    if (codexHome !== null) rmSync(codexHome, { recursive: true, force: true });
+    if (codexHome !== null) removeFolder(codexHome);
   }
 }

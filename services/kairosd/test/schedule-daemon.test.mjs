@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { startDaemon } from "../dist/daemon.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { client, socketPath, tempSupport } from "./helpers.mjs";
 import { seedIdentityStore } from "./identity-store.mjs";
 import { cmd, fakeAdapter, http, ownSupport, pairDevice, remoteSocket, webDir } from "./remote-helpers.mjs";
@@ -193,7 +194,7 @@ test("a paired device lists at observe and mutates at operate, scoped to its pro
   t.after(async () => {
     daemon.stop();
     await daemon.stopped;
-    rmSync(dirname(support), { recursive: true, force: true });
+    removeFolder(dirname(support));
   });
   const token = client.readToken(support);
   const deadline = Date.now() + 15_000;

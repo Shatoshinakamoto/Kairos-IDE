@@ -1234,7 +1234,7 @@ export class SyncFilesService {
    */
   async ensureLocal(absolute: string): Promise<void> {
     if (this.#closed || !this.#o.enabled()) return;
-    const prefix = `${this.#o.support}/`;
+    const prefix = `${this.#o.support}${sep}`; // The caller's path is the system's own; #locatePath takes both slashes.
     if (!absolute.startsWith(prefix)) return;
     try {
       const located = this.#locatePath(await this.#loadOwners(), absolute.slice(prefix.length));

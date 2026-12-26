@@ -5,7 +5,7 @@
 // stream the desktop and phone re-read from, and idempotent retries.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, unlinkSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, unlinkSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -20,7 +20,7 @@ import { leadsTo, linkTaskFolder, moveRekeyedFolders } from "../dist/project-set
 import { CANVAS_HANDLER_MODULE, CANVAS_TASK_QUERY } from "../dist/canvas/store.js";
 import { REMOTE_STORE_MODULE } from "../dist/remote/store.js";
 import { SCHEDULE_HANDLER_MODULE } from "../dist/schedule/store.js";
-import { findProgram, IS_WINDOWS } from "../../../conformance/lib/system.mjs";
+import { findProgram, IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 import { setupEndpoint } from "./setup-helpers.mjs";
 
@@ -39,7 +39,7 @@ function assertLink(tasks, from, to) {
 async function fixture(t) {
   const store = await openIdentityStore({ modules: [LAUNCH_HANDLER_MODULE, CANVAS_HANDLER_MODULE, REMOTE_STORE_MODULE, SCHEDULE_HANDLER_MODULE] });
   const support = mkdtempSync(join(tmpdir(), "kairos-project-update-"));
-  t.after(async () => { await store.close(); rmSync(support, { recursive: true, force: true }); });
+  t.after(async () => { await store.close(); removeFolder(support); });
   const handlers = new HandlerRegistry();
   registerSetup(handlers, async () => storageSetupSource(store.storage, { machineId: "project-update-test", gitPath: findProgram("git"), env: process.env, support }));
   const snapshot = async () => ({ status: null, status_runtime: null, attention: [], latest_completion: null });
@@ -239,7 +239,7 @@ test("conflicts are refused before any write", { timeout: 60_000 }, async (t) =>
 
 test("moveRekeyedFolders: both folders present is a conflict that moves nothing", { timeout: 30_000 }, async (t) => {
   const support = mkdtempSync(join(tmpdir(), "kairos-rekey-folders-"));
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   mkdirSync(join(support, "tasks", "AA-001"), { recursive: true });
   mkdirSync(join(support, "tasks", "BB-001"), { recursive: true });
   const [moved] = await moveRekeyedFolders(support, [{ from: "AA-001", to: "BB-001" }]);

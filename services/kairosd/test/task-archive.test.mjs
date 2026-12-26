@@ -3,7 +3,7 @@
 // each commit one task.updated event with a receipt, never change status, and work on a
 // closed task (archiving a finished task is the common case).
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -15,7 +15,7 @@ import { registerIdentity, storageIdentitySource } from "../dist/ksp/identity.js
 import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { STORAGE_CODES } from "@kairos/storage";
-import { findProgram } from "../../../conformance/lib/system.mjs";
+import { findProgram, removeFolder } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 
 const human = { role: "desktop", readonly: false, binding: null };
@@ -47,7 +47,7 @@ test("migration 0017 adds archived = 0 to existing rows and refuses other values
   const shipped = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort();
   assert.ok(shipped.includes(MIGRATION), `${MIGRATION} ships in migrations/kairos`);
   const before = mkdtempSync(join(tmpdir(), "kairos-pre-0017-"));
-  t.after(() => rmSync(before, { recursive: true, force: true }));
+  t.after(() => removeFolder(before));
   for (const f of shipped.filter((name) => name < MIGRATION)) copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(before, f));
   const old = await openIdentityStore({ migrationsDir: before, modules: [LAUNCH_HANDLER_MODULE] });
   await old.sql("INSERT INTO projects (id, name, created_at) VALUES ('p-old', 'Old', 1)");
