@@ -6,6 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Git } from "@kairos/git";
+import { findProgram } from "../../../conformance/lib/system.mjs";
 
 export const IDENTITY = {
   GIT_AUTHOR_NAME: "Fixture",
@@ -14,7 +15,7 @@ export const IDENTITY = {
   GIT_COMMITTER_EMAIL: "fixture@localhost",
 };
 
-export const GIT_PATH = execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim();
+export const GIT_PATH = findProgram("git");
 
 /** A Git with the test process's environment plus a fixed identity; no global config dependence for commits. */
 export function testGit(overrides = {}) {

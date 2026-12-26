@@ -14,6 +14,7 @@ import { KspServer } from "../dist/ksp/server.js";
 import { STORAGE_CODES } from "@kairos/storage";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { openIdentityStore } from "./identity-helpers.mjs";
+import { kspAddress, prepareAddresses } from "../../../conformance/lib/system.mjs";
 
 export async function setupEndpoint(t, { runtimeToken = () => null } = {}) {
   const parent = join(homedir(), "Library", "Caches", "kairos"); mkdirSync(parent, { recursive: true });
@@ -36,7 +37,8 @@ export async function setupEndpoint(t, { runtimeToken = () => null } = {}) {
     hostLink: () => "absent", runtimeToken, onInput() {}, onEvent() {}, onClose() {},
     trace: (event, fields) => traces.push({ event, ...fields }), strictSends: true });
   net = createServer((socket) => server.accept(socket));
-  const socket = join(support, "run", "ksp.sock");
+  prepareAddresses(support);
+  const socket = kspAddress(support);
   await new Promise((resolve, reject) => { net.once("error", reject); net.listen(socket, resolve); });
   const connect = async (hello = {}) => {
     const client = await ksp.KspClient.connect(socket, { strict: true }); clients.push(client);

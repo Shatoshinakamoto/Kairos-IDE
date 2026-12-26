@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HandlerRegistry, KspFailure, KspServer, LeaseTable } from "@kairos/kairosd";
 import { ksp } from "@kairos/ksp";
+import { kspAddress, prepareAddresses } from "../../../conformance/lib/system.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const fail = (code, message, details) => {
@@ -38,7 +39,8 @@ export async function startFake(t, { servesReceipts = false, recoveringMs = 0, a
   mkdirSync(join(support, "run"), { recursive: true, mode: 0o700 });
   const token = randomUUID();
   writeFileSync(join(support, "run", "ksp.token"), token, { mode: 0o600 });
-  const socket = join(support, "run", "ksp.sock");
+  prepareAddresses(support);
+  const socket = kspAddress(support);
 
   const fake = {
     support,

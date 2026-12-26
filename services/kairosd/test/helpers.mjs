@@ -1,10 +1,11 @@
 // Spawns real kairosd processes against a private temporary support root.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { kspAddress, processName } from "../../../conformance/lib/system.mjs";
 
 export const MAIN = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 export const client = await import(new URL("../../../conformance/survival/client/ksp-client.mjs", import.meta.url).href);
@@ -56,8 +57,8 @@ function signal(pid, name) {
  * signal an unrelated process (KAI-012 review of f14e63e).
  */
 function isHost(pid, bins) {
-  const comm = spawnSync("/bin/ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
-  return comm !== "" && bins.has(basename(comm));
+  const name = processName(pid);
+  return name !== "" && bins.has(name);
 }
 
 async function stopPid(pid, ms = 3_000) {
@@ -92,7 +93,7 @@ async function runCleanup({ procs, hosts, dirs }) {
       }
     }
   }
-  const bins = new Set(procs.map((proc) => proc.hostBin).filter(Boolean).map((bin) => basename(bin)));
+  const bins = new Set(procs.map((proc) => proc.hostBin).filter(Boolean).map((bin) => basename(bin, ".exe")));
   for (const pid of pids) if (isHost(pid, bins)) await stopPid(pid);
   for (const dir of dirs) {
     for (let attempt = 0; ; attempt += 1) {
@@ -144,7 +145,8 @@ export function startKairosd(t, support, extra = [], { hostBin, hostLaunchdLabel
   return proc;
 }
 
-export const socketPath = (support) => join(support, "run", "ksp.sock");
+/** Where a kairosd of this support folder listens. On Windows only known once it has started. */
+export const socketPath = kspAddress;
 
 export async function startReady(t, support, extra = [], opts = {}) {
   const proc = startKairosd(t, support, extra, opts);

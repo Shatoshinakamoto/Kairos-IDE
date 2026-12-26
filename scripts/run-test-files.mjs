@@ -18,12 +18,13 @@
 // PATH with only Node, Git and the system's own programs. So a test cannot read your sign-ins, start a
 // real agent, or leave files in your profile (CWE-668, NIST SC-39 in spirit; it is not a sandbox). Your
 // environment is not passed on, so no secret in it can end up in the results (CWE-526, CWE-532).
-// Dependencies: node: modules only.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+// Dependencies: node: modules, and conformance/lib/system.mjs to find Git.
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { delimiter, dirname, join, resolve, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { findProgram } from "../conformance/lib/system.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const USAGE = "usage: run-test-files.mjs --out <folder> [--jobs <n>] [--timeout <seconds>] [--list <file>] [--compare <results.json>]";
@@ -144,7 +145,7 @@ async function main(argv) {
   const home = join(options.out, "home");
   for (const part of ["AppData/Local", "AppData/Roaming", "Temp", "tmp"]) mkdirSync(join(home, part), { recursive: true });
   let git = null;
-  try { git = execFileSync(process.platform === "win32" ? "where.exe" : "which", ["git"], { encoding: "utf8" }).split(/\r?\n/)[0].trim() || null; } catch { console.error("Git was not found; tests that need it will fail"); }
+  try { git = findProgram("git"); } catch { console.error("Git was not found; tests that need it will fail"); }
   const env = testEnvironment(home, { git });
   const results = {}, total = queue.length, started = Date.now();
   let done = 0;
