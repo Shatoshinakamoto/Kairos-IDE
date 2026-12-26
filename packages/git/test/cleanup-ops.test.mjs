@@ -204,7 +204,7 @@ test("KAI-317: a discarded worktree is restored at its path, on its branch or de
   assert.deepEqual((await g.ignoredDirs(path)).map((d) => d.replace(/\/$/, "")), ["build"]);
   const snap = (await g.snapshot(path, "kairos archive: test")).oid;
 
-  rmSync(path, { recursive: true, force: true });
+  rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await g.worktreePrune(at);
   assert.equal((await g.worktreeList(repo.commonDir)).some((w) => w.path === path), false, "Git forgot the removed folder");
   await g.deleteBranch(at, branch, tip);
