@@ -125,6 +125,20 @@ export function versionText(bytes, name) {
 }
 
 /**
+ * Why Windows would refuse to start this program although it has every DLL, or null. comctl32.dll exists twice in
+ * Windows. A program gets version 6, the one with TaskDialogIndirect, only when its manifest asks for it.
+ * Otherwise it ends at once with 0xc0000139, before any code of ours could say why (seen on a real PC, 2026-12-26).
+ * @param {Buffer} bytes the whole file
+ * @returns {string | null}
+ */
+export function manifestProblem(bytes) {
+  if (!bytes.includes("TaskDialogIndirect", 0, "latin1")) return null;
+  const at = bytes.indexOf('name="Microsoft.Windows.Common-Controls"', 0, "latin1");
+  return at >= 0 && /version="6\.0\.0\.0"/.test(bytes.toString("latin1", Math.max(0, at - MAX_NAME), at + MAX_NAME)) ? null
+    : "calls TaskDialogIndirect, but has no manifest for version 6 of the Common Controls, so Windows would not start it";
+}
+
+/**
  * The DLLs that belong to Windows 11 itself, among those our programs ask for. Checked against real
  * files on 2026-12-26. The C runtime of Windows is ucrtbase and api-ms-win-crt-*. VCRUNTIME140 and
  * MSVCP140 belong to Visual Studio and are deliberately missing here.

@@ -80,6 +80,7 @@ The last lines on the screen repeat the path and the SHA-256.
 | Git names the same commit after the build as before, and no new changes | A build takes minutes. Work in the checkout meanwhile would get into the package, and the record would name a commit without it |
 | The payload was not put together on Linux (`cross_built`) | Such a payload was never started |
 | Every `.exe`, `.dll` and `.node`, and the installer itself, is for the right processor and needs only DLLs that a clean Windows 11 has | A PC without Microsoft's Visual C++ runtime could not start it |
+| The app has the manifest that asks for version 6 of Windows' Common Controls | Without it Windows ends the app at its start with 0xc0000139. The manifest is `apps/desktop/src-tauri/windows/app-manifest.xml`, and `build.rs` gives it to Microsoft's linker for the app and for the test programs |
 | No path is longer than 140 characters, every name has only characters that the app allows (letters, digits, space and a few signs) and is not a device name of Windows, and no two names differ only in upper and lower case | Windows limits a path to 259 characters in many programs. The app has the same rules and refuses any other payload |
 | The licence files exist, `LICENSE.txt` is the AGPL, and every part in the package has its licence text | The licences ask for them |
 | The folder with NSIS holds exactly the pinned files, also after the build | A newer Tauri could fetch something else |

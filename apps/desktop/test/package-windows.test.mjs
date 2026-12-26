@@ -126,6 +126,7 @@ test("each fault is found: another file, a missing or extra one, a check payload
     [`KairosFork.exe says that it is Kairos Fork Drill two ${VERSION}, not Kairos Fork ${VERSION}`]: (fake) => writeFileSync(fake.binary, program({ ...APP, details: { ...APP.details, ProductName: "Kairos Fork Drill two" } }).bytes),
     "KairosFork.exe says that it is Kairos Fork 0.1.0-dev.6, not": (fake) => writeFileSync(fake.binary, program({ ...APP, details: { ...APP.details, ProductVersion: "0.1.0-dev.6" } }).bytes),
     "KairosFork.exe says that it is null null": (fake) => writeFileSync(fake.binary, program({ ...APP, details: {} }).bytes),
+    "KairosFork.exe calls TaskDialogIndirect, but has no manifest": (fake) => writeFileSync(fake.binary, Buffer.concat([readFileSync(fake.binary), Buffer.from("TaskDialogIndirect\0")])),
     "licenses/SOURCE.txt is missing or empty": (fake) => writeFileSync(join(fake.licenses, "SOURCE.txt"), ""),
     "LICENSE.txt is not the AGPL": (fake) => writeFileSync(join(fake.licenses, "LICENSE.txt"), "MIT ".repeat(100)),
   };

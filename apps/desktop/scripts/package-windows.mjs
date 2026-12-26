@@ -43,7 +43,7 @@ import { writeLicenses } from "../../../scripts/third-party-notices.mjs";
 import { repoVersion } from "../../../scripts/version.mjs";
 import { assembleRealRuntime, sourceRevision, versionProblem } from "./assemble-daemon-payload.mjs";
 import { cargoTargetDir, desktopDir, lockBuildFolders, removeFolder, repoRoot, tauriBuildEnv, verifyPayload } from "./package-shared.mjs";
-import { checkPrograms, foreignDlls, readProgram, versionText } from "./pe-imports.mjs";
+import { checkPrograms, foreignDlls, manifestProblem, readProgram, versionText } from "./pe-imports.mjs";
 import { assertOnlyPinnedTools, placeWindowsTools, WINDOWS_TOOLS } from "./windows-tools.mjs";
 
 /** The installer script and what belongs to it. */
@@ -221,6 +221,8 @@ export function packageProblems({ files, daemon, licenses, binary, cross, produc
     const foreign = foreignDlls(app, own);
     if (foreign.length) problems.push(`${IDENTITY.binary}.exe needs ${foreign.join(", ")}, which Windows does not bring`);
     if (app.machine !== "x64") problems.push(`${IDENTITY.binary}.exe is for ${app.machine}, not x64`);
+    const manifest6 = manifestProblem(bytes);
+    if (manifest6) problems.push(`${IDENTITY.binary}.exe ${manifest6}`);
   } catch (error) { problems.push(`${IDENTITY.binary}.exe: ${error.message}`); }
   const programs = [{ path: `${IDENTITY.binary}.exe`, imports: app?.imports ?? [], delayed: app?.delayed ?? [] }, ...inside.programs.map((program) => ({ ...program, path: `daemon/${program.path}` }))];
   return { problems, payload, programs: programs.map(({ path, imports, delayed }) => ({ path, dlls: [...imports, ...delayed] })) };

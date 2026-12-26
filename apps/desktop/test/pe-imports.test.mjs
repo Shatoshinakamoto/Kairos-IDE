@@ -1,11 +1,11 @@
 // The reader of DLL lists (KWB-17): right answers for good files, an error for every broken one, and a
 // stop for a program that needs the Visual C++ runtime. The files are made here, byte by byte.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkPrograms, foreignDlls, readProgram, versionText, WINDOWS_DLLS, windowsProgramsUnder } from "../scripts/pe-imports.mjs";
+import { checkPrograms, foreignDlls, manifestProblem, readProgram, versionText, WINDOWS_DLLS, windowsProgramsUnder } from "../scripts/pe-imports.mjs";
 import { program, RAW, SECTION } from "./fake-program.mjs";
 
 test("both forms of a program file give their DLLs", () => {
@@ -22,6 +22,15 @@ test("the version details of a program are read, and a file without them says no
   assert.equal(versionText(bytes, "ProductVersion"), "0.0.1-drill.1");
   for (const name of ["Empty", "CompanyName"]) assert.equal(versionText(bytes, name), null, name);
   assert.equal(versionText(Buffer.from("ProductName\0", "utf16le"), "ProductName"), null, "cut off");
+});
+
+test("a program that calls TaskDialogIndirect needs the manifest for version 6 of the Common Controls", () => {
+  const manifest = readFileSync(new URL("../src-tauri/windows/app-manifest.xml", import.meta.url));
+  const calls = Buffer.from("q\0TaskDialogIndirect\0");
+  assert.equal(manifestProblem(Buffer.from("nothing of the kind")), null);
+  assert.match(manifestProblem(calls), /would not start it/);
+  assert.equal(manifestProblem(Buffer.concat([calls, manifest])), null, "the manifest that build.rs puts in");
+  assert.match(manifestProblem(Buffer.concat([calls, Buffer.from(manifest.toString().replace("6.0.0.0", "5.82.0.0"))])), /would not start it/);
 });
 
 test("only DLLs that Windows brings are accepted", () => {
