@@ -17,6 +17,7 @@ import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
 import { replaceFile } from "@kairos/domain";
+import { leadsTo } from "../project-setup/rekey-folders.js";
 
 export const ARCHIVE_FORMAT_VERSION = 1;
 export const ARCHIVE_DIR = join("archive", "projects");
@@ -254,10 +255,9 @@ export async function collectSafeFiles(
   return out;
 }
 
-/** Discovers relative alias symlinks in `<support>/tasks/` pointing to one of `taskKeys`. */
+/** Discovers alias links in `<support>/tasks/` pointing to one of `taskKeys`. */
 export async function findTaskAliasSymlinks(support: string, taskKeys: readonly string[]): Promise<string[]> {
-  const keySet = new Set(taskKeys);
-  if (keySet.size === 0) return [];
+  if (taskKeys.length === 0) return [];
   const tasksDir = join(support, "tasks");
   let entries;
   try {
@@ -272,7 +272,8 @@ export async function findTaskAliasSymlinks(support: string, taskKeys: readonly 
     const full = join(tasksDir, entry.name);
     try {
       const target = await readlink(full);
-      if (keySet.has(target) || keySet.has(target.replace(/^\.\//, ""))) {
+      // On Windows the link can be a junction, which holds the full path (see linkTaskFolder).
+      if (taskKeys.some((key) => leadsTo(target.replace(/^\.\//, ""), tasksDir, key))) {
         aliases.push(entry.name);
       }
     } catch {

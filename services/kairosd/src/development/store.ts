@@ -110,8 +110,12 @@ export async function readText(path: string): Promise<string | null> {
   }
 }
 
-/** Atomic owner-only write: an O_EXCL 0600 temp file beside the target, fsync, then rename. */
-export async function writeOwnerOnly(file: string, text: string): Promise<void> {
+/**
+ * Atomic owner-only write: an O_EXCL 0600 temp file beside the target, fsync, then rename.
+ * @param was the text the caller read before, for a file that others write too: an edit of theirs that lands while
+ *   Windows keeps the file busy is not overwritten, and this throws (CWE-367)
+ */
+export async function writeOwnerOnly(file: string, text: string, was?: string | null): Promise<void> {
   const temp = join(dirname(file), `.${basename(file)}.${randomBytes(6).toString("hex")}.tmp`);
   const handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
@@ -125,7 +129,7 @@ export async function writeOwnerOnly(file: string, text: string): Promise<void> 
   }
   await handle.close();
   try {
-    await replaceFile(temp, file);
+    await replaceFile(temp, file, was === undefined ? {} : { unchanged: async () => (await readText(file)) === was });
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

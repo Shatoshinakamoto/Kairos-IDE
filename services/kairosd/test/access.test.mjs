@@ -7,6 +7,7 @@ import { chmodSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from "node
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
+import { ADMINISTRATORS_SID, readWindowsAccess, SYSTEM_SID } from "@kairos/providers";
 import { client, socketPath, startKairosd, startReady, tempSupport } from "./helpers.mjs";
 
 const mode = (path) => lstatSync(path).mode & 0o777;
@@ -15,9 +16,18 @@ test("SC8: the run directory is 0700 and the socket, tokens, and install id are 
   const support = tempSupport(t);
   await startReady(t, support);
   const run = join(support, "run");
-  // Windows has no owner ids, modes or socket files. There the support folder's access list keeps other accounts
-  // out (windows-acl.ts, checked in windows-commands.test.mjs), and the endpoint is a named pipe.
-  if (!IS_WINDOWS) {
+  // Windows has no owner ids, modes or socket files. There the support folder's access list keeps other accounts out
+  // (windows-acl.ts), so the real list is read. The endpoint is a named pipe, which is still open to other accounts
+  // of the PC: closing it is KWB-29, and conformance/survival/sc8-other-user.mjs stays red until then.
+  if (IS_WINDOWS) {
+    const { user, access } = readWindowsAccess([support, run, join(run, "ksp.token"), join(run, "pty.token")]);
+    for (const [path, { owner, rules }] of Object.entries(access)) {
+      const allowed = rules.filter((rule) => rule.allow).map((rule) => rule.sid);
+      assert.ok(allowed.includes(user), `${path}: this user may use it`);
+      assert.deepEqual(allowed.filter((sid) => sid !== user && sid !== SYSTEM_SID), [], `${path}: nobody else may`);
+      assert.ok([user, ADMINISTRATORS_SID].includes(owner), `${path}: owned by ${owner}`);
+    }
+  } else {
     assert.equal(mode(run), 0o700);
     assert.equal(lstatSync(run).uid, process.getuid());
     assert.ok(lstatSync(socketPath(support)).isSocket());

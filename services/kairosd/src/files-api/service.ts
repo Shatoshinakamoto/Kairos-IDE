@@ -17,7 +17,7 @@ import { constants, type Dirent, type Stats } from "node:fs";
 import { link, lstat, open, readdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { replaceFile } from "@kairos/domain";
-import { openNoFollow, PROJECT_ID_PATTERN as ID_PATTERN } from "@kairos/context";
+import { leavesRoot, openNoFollow, PROJECT_ID_PATTERN as ID_PATTERN } from "@kairos/context";
 import { isAppProject } from "@kairos/domain/project-rules";
 import { inputHash, kspError, KSP_LIMITS, type KspErr, type Role } from "@kairos/ksp/ksp";
 import type { Git } from "@kairos/git";
@@ -154,6 +154,8 @@ export function storageRootResolver(storage: Pick<FilesStorage, "query">, option
       }
       if (info.isSymbolicLink()) return failWith(kspError("E_PATH_SYMLINK", `the context folder ${rel} is a symlink`, { path: rel }));
     }
+    // SECURITY: an agent may write below tasks, and Windows has folder links that lstat does not report (CWE-59).
+    if (await leavesRoot(options.support, join(options.support, parent, id))) return failWith(kspError("E_PATH_SYMLINK", `the context folder ${parent}/${id} leads elsewhere`, { path: `${parent}/${id}` }));
     return join(options.support, parent, id);
   }
   async function userFolder(): Promise<string> {
@@ -982,9 +984,13 @@ export function createFilesService(options: FilesOptions): FilesService {
               }
               await rm(temp, { force: true });
             } else {
-              // An editor's edit that lands while Windows keeps the file busy is a conflict, never overwritten.
-              const now = async () => { const found = await readFileAt(target, display, PLAIN_MAX_BYTES); return found !== null && !("tooLarge" in found) && diskRevision(found.bytes) === beforeRevision; };
-              await replaceFile(temp, target, { unchanged: now });
+              // SECURITY: an edit by another program that lands while Windows keeps the file busy is a conflict, as above, and never overwritten (CWE-367).
+              const unchanged = async (): Promise<boolean> => {
+                const found = await readFileAt(target, display, PLAIN_MAX_BYTES);
+                const now = found === null || "tooLarge" in found ? null : diskRevision(found.bytes);
+                return now === beforeRevision || failWith(kspError("E_REVISION_CONFLICT", `"${display}" changed on disk during the save`, { disk_revision: now, path: display }));
+              };
+              await replaceFile(temp, target, { unchanged });
             }
             temp = null;
             await syncDirectory(folder);

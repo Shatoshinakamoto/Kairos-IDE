@@ -197,6 +197,7 @@ export async function placeScopeFact(root: string, request: PlaceScopeFactReques
         return fail("write", "R_IO", (error as Error).message, { path: relPath });
       }
       // Re-verify symlink safety and external concurrent edit before atomic rename.
+      let same = true;
       try {
         const info = await lstat(target).catch((err: NodeJS.ErrnoException) => (err.code === "ENOENT" ? null : Promise.reject(err)));
         if (info !== null && (info.isSymbolicLink() || !info.isFile())) {
@@ -208,7 +209,7 @@ export async function placeScopeFact(root: string, request: PlaceScopeFactReques
           await rm(temp, { force: true });
           continue;
         }
-        await replaceFile(temp, target, async () => sha256(await readIfPresent(target)) === beforeHash);
+        await replaceFile(temp, target, async () => (same = sha256(await readIfPresent(target)) === beforeHash));
         return makeScopeReceipt(placerId, request.item_id, request.project_id, request.scope_id, "write", "placed", {
           path: relPath,
           added: true,
@@ -218,6 +219,7 @@ export async function placeScopeFact(root: string, request: PlaceScopeFactReques
         });
       } catch (error) {
         await rm(temp, { force: true });
+        if (!same) continue; // The file changed while Windows kept it busy: the same as a change just before.
         return fail("write", "R_IO", (error as Error).message, { path: relPath });
       }
     }

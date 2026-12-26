@@ -250,6 +250,7 @@ export function createWriteStage(hooks: WriteHooks = {}): PlacementStages["write
     const target = checked.absolute;
     return withPathLock(target, async () => {
       for (let attempt = 1; attempt <= MAX_WRITE_ATTEMPTS; attempt++) {
+        let same = true;
         let temp: string | null = null;
         try {
           const before = await readIfPresent(target);
@@ -280,11 +281,12 @@ export function createWriteStage(hooks: WriteHooks = {}): PlacementStages["write
             temp = null;
             continue;
           }
-          await replaceFile(temp, target, async () => sha256(await readIfPresent(target)) === beforeHash);
+          await replaceFile(temp, target, async () => (same = sha256(await readIfPresent(target)) === beforeHash));
           temp = null;
           return { ok: true, value: { ...f, file_bytes_after: bytes, added: true, sha256_after: sha256(next) } };
         } catch (error) {
           if (temp) await rm(temp, { force: true });
+          if (!same) continue; // The file changed while Windows kept it busy: the same as a change just before.
           return reject<WriteResult>("write", "R_IO", (error as Error).message, fields);
         }
       }

@@ -8,7 +8,7 @@
 import { constants } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { openNoFollow } from "@kairos/context";
+import { leavesRoot, openNoFollow } from "@kairos/context";
 import type { DevelopmentProcess } from "@kairos/domain/development";
 import { kspError } from "@kairos/ksp/ksp";
 import {
@@ -563,6 +563,7 @@ export function createLibraryService(options: LibraryOptions): LibraryService {
         return null;
       }
     }
-    return join(support, "tasks", key);
+    // SECURITY: Windows has folder links that lstat does not report, and an agent may write below tasks (CWE-59).
+    return (await leavesRoot(support, join(support, "tasks", key))) ? null : join(support, "tasks", key);
   }
 }

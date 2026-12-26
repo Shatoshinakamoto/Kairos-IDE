@@ -267,7 +267,7 @@ test("install.sh: Kairos in use is exit 4 with no report offered; a real failure
   };
   const busy = attempt(4);
   assert.equal(busy.status, 4, busy.stderr);
-  assert.match(busy.stderr, /Not installed yet: Kairos is in use.*-[Ff]rom services/);
+  assert.match(busy.stderr, IS_WINDOWS ? /Not installed yet: Kairos is in use.* -From services/ : /Not installed yet: Kairos is in use.* --from services/);
   assert.equal(existsSync(join(repo, "reported")), false, "nothing is offered to GitHub");
   assert.equal(attempt(1).status, 1);
   assert.equal(existsSync(join(repo, "reported")), true);

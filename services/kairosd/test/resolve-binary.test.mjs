@@ -8,7 +8,7 @@ import { LINUX_CLI_INSTALL } from "@kairos/domain/cli-install";
 import { THIS_HOST } from "@kairos/domain/host";
 import { providerPath } from "../dist/launch/copilot.js";
 import { opencodePath } from "../dist/launch/opencode.js";
-import { installHint, providerBinary, resolveBinary, resolveGenericArgv } from "../dist/launch/resolve-binary.js";
+import { candidateDirs, installHint, providerBinary, resolveBinary, resolveGenericArgv } from "../dist/launch/resolve-binary.js";
 import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 
 const tool = (dir, name) => { mkdirSync(dir, { recursive: true }); const p = join(dir, name); writeFileSync(p, "#!/bin/sh\n"); chmodSync(p, 0o755); return p; };
@@ -102,6 +102,7 @@ test("Windows: name.exe, then npm's name.cmd, never the sh shim; Path and APPDAT
 
 test("an agent's search path on Windows holds no Unix folder, which would be one on the current drive (KWB-28)", () => {
   const env = { HOME: "C:\\Users\\Ada", PATH: "C:\\Windows\\System32;D:\\Tools;relative;;C:\\Windows\\System32" };
+  if (IS_WINDOWS) assert.deepEqual(candidateDirs("codex", { PATH: "\\tools;/usr/bin;D:\\Tools;\\\\server\\share\\bin" }, [], "win32"), ["D:\\Tools", "\\\\server\\share\\bin"], "nor one without its drive");
   const npm = "C:\\Users\\Ada\\AppData\\Roaming\\npm";
   assert.deepEqual(providerPath(`${npm}\\gemini.cmd`, env, "win32").split(";"), [npm, "C:\\Users\\Ada\\.local\\bin", "C:\\Windows\\System32", "D:\\Tools"]);
   assert.deepEqual(opencodePath(env, env.HOME, "win32").split(";"), ["C:\\Users\\Ada\\.local\\bin", "C:\\Users\\Ada\\.opencode\\bin", "C:\\Windows\\System32", "D:\\Tools"], "a drive letter's colon splits nothing");

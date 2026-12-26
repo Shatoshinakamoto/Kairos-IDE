@@ -79,7 +79,9 @@ export function checkExecCommand(input: { argv?: readonly string[]; shell_comman
     }
     return { ok: true };
   }
-  // cmd.exe /c <text>: the text is shell text too, and `set` prints every value.
+  // cmd.exe /c <text>: the text is shell text too, and `set` prints every value. TODO(security): only the plain forms
+  // are known here, not `echo.`, `call set`, `s^et` or a cmd inside cmd. Look at this again before the Vault is
+  // switched on for Windows (KWB-18).
   if (platform === "win32" && program === "cmd") {
     const line = argv.slice(1).join(" ");
     const start = /\/[ckr]/i.exec(line); // cmd also takes `/r`, `/s/c` and `/cset`, with nothing between

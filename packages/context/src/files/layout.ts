@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { link, lstat, mkdir, open, rm } from "node:fs/promises";
 import { basename, dirname, join, posix } from "node:path";
-import { openNoFollow } from "../open-no-follow.js";
+import { leavesRoot, openNoFollow } from "../open-no-follow.js";
 import { replaceFile } from "../replace-file.js";
 import { checkPath, MAX_WRITE_ATTEMPTS, withPathLock } from "../placement/pipeline.js";
 import { renderContextJson, renderDashboardJson } from "./generated.js";
@@ -285,7 +285,9 @@ export async function ensureLayout(support: string, input: LayoutInput, skip: Re
       continue;
     }
     const absolute = join(support, ...item.path.split("/"));
-    await ensureDirectory(join(absolute, ".."));
+    await ensureDirectory(dirname(absolute));
+    // SECURITY: an agent may write below tasks, and Windows has folder links that lstat does not report (CWE-59).
+    if (await leavesRoot(support, dirname(absolute))) throw new LayoutError("E_UNSAFE_PATH", `${dirname(absolute)} leads elsewhere`);
     (await createIfAbsent(absolute, seed(item, input)) ? result.created : result.existing).push(item.path);
   }
   for (const task of input.tasks) {

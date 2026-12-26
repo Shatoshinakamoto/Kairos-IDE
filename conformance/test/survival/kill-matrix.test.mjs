@@ -59,6 +59,14 @@ test("a coordinator restart row checks the new coordinator reached ready at epoc
   assert.equal(row.metrics.restartedEpoch, 2);
 });
 
+/** Process ids whose command line holds `dir`, on Windows. The question goes by the environment, so PowerShell itself does not match. */
+function namingFolder(dir) {
+  const ask = "Write-Output asked; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:KM_DIR) } | ForEach-Object { $_.ProcessId }";
+  const answer = spawnSync("powershell", ["-NoProfile", "-Command", ask], { encoding: "utf8", env: { ...process.env, KM_DIR: dir }, windowsHide: true }).stdout ?? "";
+  const [first, ...ids] = answer.trim().split(/\s+/);
+  return first === "asked" ? ids : [];
+}
+
 // KAI-012 ci hang at a740a12: a coordinator that never reached ready was not tracked,
 // so it outlived its row and held the test process open.
 test("a restarted coordinator that never reaches ready is still stopped when the row ends", { timeout: 120_000 }, async (t) => {
@@ -66,10 +74,11 @@ test("a restarted coordinator that never reaches ready is still stopped when the
   const before = startedProcesses().count;
   const row = await rowFor(t, { event: "coordinator-restart", workload: "flood", root: dir, ...timing, restartReadyDeadlineMs: 1 });
   assert.equal(row.result, "ERROR", JSON.stringify(row, null, 2));
-  // Windows has no pgrep. There the harness's own list of everything it started, tracked or not, takes its place.
+  // Windows has no pgrep. There the harness's own list of everything it started, tracked or not, takes its place, and
+  // PowerShell answers for what those programs started. Wine has none, so there the list alone has to do.
   const started = startedProcesses();
   assert.equal(started.count - before, 4, "the list holds this row's two coordinators, its host and its UI");
-  const left = IS_WINDOWS ? started.running.join(" ")
+  const left = IS_WINDOWS ? [...started.running, ...namingFolder(dir)].join(" ")
     : spawnSync("/usr/bin/pgrep", ["-f", dir], { encoding: "utf8" }).stdout.trim();
   assert.equal(left, "", `processes still running under ${dir}: ${left}`);
 });

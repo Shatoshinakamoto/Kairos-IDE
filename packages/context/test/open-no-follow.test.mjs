@@ -138,6 +138,8 @@ test("leavesRoot compares real paths, and says yes when a folder has none", asyn
   assert.equal(await leavesRoot(root, inside, real({ [inside]: join(away, "p1") })), true);
   assert.equal(await leavesRoot(root, inside, real({ [inside]: resolve(root, "..") })), true);
   assert.equal(await leavesRoot(root, inside, real({ [inside]: null })), true);
+  assert.equal(await leavesRoot(root, inside, real({ [inside]: join(root, "projects", "p2") })), true, "another folder of the same root is not this one");
+  assert.equal(await leavesRoot(root, inside, real({ [inside]: join(root, "Projects", "P1") })), false, "Windows gives the case the folder was made with");
   // The root itself may be reached through a link; only what is below it counts.
   assert.equal(await leavesRoot(root, inside, real({ [root]: away, [inside]: join(away, "projects", "p1") })), false);
   assert.equal(await leavesRoot(root, inside, real({ [root]: null })), false);

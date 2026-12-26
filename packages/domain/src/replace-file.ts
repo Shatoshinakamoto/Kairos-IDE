@@ -40,15 +40,17 @@ export async function replaceFile(from: string, to: string, options: { unchanged
 /**
  * The same without a promise. It blocks the program while it waits, so a service gives a short limit.
  * @param options.longest the last wait in ms; the sum is about twice as much. 640 for a command that does one
- *   thing (the default), 80 in kairosd, which answers nobody meanwhile. The others are for tests
+ *   thing (the default), 80 in kairosd, which answers nobody meanwhile
+ * @param options.unchanged as above. The others are for tests
  */
-export function replaceFileSync(from: string, to: string, options: { longest?: number; rename?: (from: string, to: string) => void; platform?: string } = {}): void {
+export function replaceFileSync(from: string, to: string, options: { longest?: number; unchanged?: () => boolean; rename?: (from: string, to: string) => void; platform?: string } = {}): void {
   for (let wait = 10; ; wait *= 2) {
     try {
       return (options.rename ?? renameSync)(from, to);
     } catch (error) {
       if (!again(error, wait, options.longest ?? 640, options.platform ?? process.platform)) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+      if (options.unchanged !== undefined && !options.unchanged()) throw error;
     }
   }
 }

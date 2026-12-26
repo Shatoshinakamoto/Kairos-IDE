@@ -2,6 +2,57 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — A link to a network share in a contract is not looked up (KWB-08)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-522, CWE-400, CWE-918
+- **Severity:** not scored, found by the review of this fork's own change, before any release
+- **Affected:** `lintContract` in `packages/domain/src/development/contract.ts`
+- **What changed:** the check of an agent contract looks whether each linked file exists. With Windows paths understood, a link such as `\\server\share\plan.md` would have been looked up as well. Windows then contacts that server, may offer it your sign-in, and the service waits for the answer. Such a link is now reported and never looked up
+- **Why it is secure now:** a text that a model or an agent wrote cannot make the service contact a computer of its choice
+- **Verification:** `node --test packages/domain/test/development-contract.test.mjs`; the test fails when the link is looked up
+
+## 2026-12-26 — Links are refused on Windows too (KWB-08)
+
+- **Type:** patch
+- **CVE / CWE / advisory:** none for this project; CWE-59, CWE-367, CWE-522. The same behaviour of Windows is described for another language in CVE-2025-0913
+- **Severity:** not scored, found by the first test run on a real PC, before any release
+- **Affected:** about 25 places that open a file in the support folder, a project folder or a worktree: launch context, vault file and key, scope files, task files, matcher, synced files, transcripts, contracts, the assistant's file tool
+- **What changed:** macOS and Linux open these files with a flag that refuses a link (`O_NOFOLLOW`). Windows has no such flag, Node leaves it out without a word, and the link was followed. New files made with "must not exist yet" also followed a link whose target was missing. One helper, `openNoFollow`, now looks at the path before the open and compares the open file with it afterwards. Where a folder may not lead outside, its real path is checked too, because Node does not report every kind of folder link on Windows
+- **Why it is secure now:** an agent that plants a link in its task folder no longer gets a file from elsewhere into a launch context or a sync, and cannot make the service write to a place of its choice
+- **Limits:** hard links are not covered on any system. For folder links by volume number, the real path of the folders for tasks, projects and scopes is checked. The folder `user` and the private folders directly in the support folder are not; making a link there needs your own rights
+- **Verification:** `node --test packages/context/test/open-no-follow.test.mjs packages/domain/test/open-no-follow.test.mjs` on Linux, also in the way that Windows takes. Wine cannot make links, so the real links are open for the next run on a PC
+
+## 2026-12-26 — Paths and names are checked by the rules of Windows (KWB-08)
+
+- **Type:** patch
+- **CVE / CWE / advisory:** none; CWE-22, CWE-41, CWE-67, CWE-69, CWE-178
+- **Severity:** not scored, found by the first test run on a real PC, before any release
+- **Affected:** `packages/library`, `packages/domain/src/development`, `packages/domain/src/artifacts.ts`, `packages/git`, `packages/providers`, `services/kairosd/src/project-setup`, `files-api`, `development`
+- **What changed:** these checks knew only "/" and exact spelling. On Windows they passed `..\..\x` in a module file, a new folder named `..\x`, a credential file written with "/", in other case, by its short name or as a stream, and names such as `NUL` or `a:b`, under which a file is lost. The file window accepted other names of the folder `.git`, such as `.git.` or `GIT~1`, so a client that may only save project files could have written a Git hook. The check that Kairos' own folder lies outside an agent's worktree never refused anything there, and the check that protects the primary checkout could be passed with another spelling
+- **Why it is secure now:** each check compares one form of a path, made by the rules of the system it runs on, and refuses what has no such form
+- **Verification:** the tests of these packages give Windows paths on every system. `services/kairosd/test/windows-names.test.mjs` is new
+
+## 2026-12-26 — Programs are found, started and ended by the rules of Windows (KWB-08)
+
+- **Type:** patch
+- **CVE / CWE / advisory:** none; CWE-78, CWE-184, CWE-426, CWE-20, CWE-404, CWE-532
+- **Severity:** not scored, found by the first test run on a real PC, before any release
+- **Affected:** `services/kairosd/src/qchat`, `windows-command.ts`, `model-catalog.ts`, `latex/tectonic.ts`, `launch/copilot.ts`, `vault/exec.ts`, `services/kairos-pty/src`, `packages/git/src/gh.ts`, `apps/cli/src/cli.ts`
+- **What changed:** `kairos.cmd` and the `.cmd` files of npm are read, and the program behind them is started with a list of arguments. The Unix folders `/usr/local/bin` and `/opt/homebrew/bin` are no longer searched on Windows, where they are folders on the current drive, and neither is an entry of the search path without its drive, such as `\tools`. The list of refused programs of the Vault knows `C:\tools\ENV.EXE`, `cmd /c` and PowerShell (the Vault itself is still off on Windows). A stopped `gh repo clone` ends the git below it. In the Node terminal host, closing one terminal no longer ends the host with all others; the Windows build carries the Rust host, which did not have this fault. Copilot's repeated prompt is kept out of error texts there too (CWE-532)
+- **Why it is secure now:** no shell reads text that a model wrote, and another account cannot place a program where Kairos looks
+- **Verification:** the tests beside these files; `services/kairosd/test/vault.test.mjs` checks both rules on every system
+
+## 2026-12-26 — A file is replaced while somebody reads it, and an edit is never overwritten by the wait (KWB-08)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-367, CWE-755
+- **Severity:** not scored, found by the first test run on a real PC, before any release
+- **Affected:** `packages/domain/src/replace-file.ts` and `packages/context/src/replace-file.ts` (new), and every place in the services and the command line that writes a new file and renames it over the old one
+- **What changed:** Windows refuses that rename while any program has the old file open, for example a virus scanner. A change was then refused at random. The rename is now tried again for at most 1.3 seconds, on Windows only
+- **Why it is secure now:** for files that other programs write too (a file saved in the editor, synced files, scope files), the old content is compared again before every further try. When it changed, the save ends as a conflict
+- **Verification:** `node --test packages/domain/test/replace-file.test.mjs packages/context/test/replace-file.test.mjs`
+
 ## 2026-12-26 — Backups before a database upgrade work on Windows (KWB-08)
 
 - **Type:** patch

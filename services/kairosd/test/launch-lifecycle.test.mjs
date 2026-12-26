@@ -403,7 +403,8 @@ test("native provider child resumes only its observed conversation in the same w
     terminate: (body) => connection.request("pty.terminate", body),
   } };
   const conversation = uuidv7();
-  const script = `console.log(process.argv[2] === "resume" ? ["RESUMED", process.argv[3], process.env.KAIROS_RUNTIME_EPOCH, process.env.PWD].join(":") : "CONVERSATION:${conversation}");\nprocess.stdin.pipe(process.stdout);`;
+  // PWD counts only when it names the folder the agent really runs in, as a shell does it.
+  const script = `const real = process.getBuiltinModule("node:fs").realpathSync.native;\nconst folder = real(process.cwd()) === real(process.env.PWD) ? process.env.PWD : process.cwd();\nconsole.log(process.argv[2] === "resume" ? ["RESUMED", process.argv[3], process.env.KAIROS_RUNTIME_EPOCH, folder].join(":") : "CONVERSATION:${conversation}");\nprocess.stdin.pipe(process.stdout);`;
   const f = await fixture(t, { host, store, script });
   const subscribe = async (ref) => {
     const result = await connection.request("stream.subscribe", { session_id: ref.session_id, runtime_epoch: ref.runtime_epoch, mode: "lossy", from_seq: "oldest", priority: "focused" });

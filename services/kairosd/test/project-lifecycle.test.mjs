@@ -15,10 +15,12 @@ import {
   buildArchiveBundle,
   cleanupProjectFiles,
   extractArchiveBundle,
+  findTaskAliasSymlinks,
   verifyArchiveBundle,
   assertSafeRelPath,
   resolveArchivePath,
 } from "../dist/project-lifecycle/bundle.js";
+import { linkTaskFolder } from "../dist/project-setup/rekey-folders.js";
 import { PROJECT_LIFECYCLE_HANDLER_MODULE, ProjectLifecycleError, ProjectLifecycleService } from "../dist/project-lifecycle/index.js";
 
 const SEED_MODULE = new URL("./fixtures/lifecycle-seed.mjs", import.meta.url).href;
@@ -34,6 +36,23 @@ test("assertSafeRelPath rejects traversal, absolutes, NUL, and vault paths", () 
   assert.throws(() => assertSafeRelPath("vault/abc.vault.json"));
   assert.throws(() => assertSafeRelPath("a\0b"));
   assert.equal(assertSafeRelPath("tasks/KAI-1/plan.md"), "tasks/KAI-1/plan.md");
+});
+
+test("the link a rekeyed task leaves behind is found, also when Windows allowed a junction only (KWB-08)", async (t) => {
+  const support = tempSupport();
+  t.after(() => removeFolder(support));
+  const tasks = join(support, "tasks");
+  for (const key of ["BB-001", "BB-002"]) mkdirSync(join(tasks, key), { recursive: true });
+  // The plain link is refused, so the second kind is made, which holds the whole path.
+  const noPlainLinks = async (target, path, type) => {
+    if (type === undefined) throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    symlinkSync(target, path, type);
+  };
+  await linkTaskFolder(tasks, "AA-001", "BB-001", "win32", noPlainLinks);
+  await linkTaskFolder(tasks, "AA-002", "BB-002", "win32", noPlainLinks);
+  assert.deepEqual(await findTaskAliasSymlinks(support, ["BB-001"]), ["AA-001"]);
+  assert.deepEqual((await findTaskAliasSymlinks(support, ["BB-001", "BB-002"])).sort(), ["AA-001", "AA-002"]);
+  assert.deepEqual(await findTaskAliasSymlinks(support, []), []);
 });
 
 test("cold-storage bundle round-trip, tamper rejection, and symlink refusal", async (t) => {

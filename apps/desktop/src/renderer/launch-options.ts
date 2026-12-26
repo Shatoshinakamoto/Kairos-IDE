@@ -77,6 +77,9 @@ export function splitCommand(text: string): string[] | null {
   let quoted = false;
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]!;
+    // Windows writes backslashes in front of a quote doubled: "C:\My Dir\\" ends with one.
+    const pairs = windows ? /^(?:\\\\)+(?=\\?")/.exec(text.slice(i)) : null;
+    if (pairs !== null) { word += pairs[0].slice(pairs[0].length / 2); i += pairs[0].length - 1; inWord = true; continue; }
     if (ch === "\\" && i + 1 < text.length && (!windows || text[i + 1] === '"')) { word += text[++i]; inWord = true; continue; }
     if (ch === '"') { quoted = !quoted; inWord = true; continue; }
     if (!quoted && /\s/.test(ch)) {

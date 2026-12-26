@@ -41,7 +41,8 @@ export function candidateDirs(name: string, env: Record<string, string | undefin
     ...systemDirs,
     ...(home === "" ? [] : [join(home, ".npm-global", "bin"), join(home, ".bun", "bin"), join(home, ".volta", "bin"), join(home, ".cargo", "bin")]),
     ...(npm === "" ? [] : [join(npm, "npm")]),
-    ...variable(env, "PATH", platform).split(delimiter).filter((dir) => isAbsolute(dir)),
+    // SECURITY: never a folder relative to the current one (CWE-426). Windows calls "\tools" absolute, but it lies on whichever drive is the current one.
+    ...variable(env, "PATH", platform).split(delimiter).filter((dir) => isAbsolute(dir) && !(process.platform === "win32" && /^[\\/](?![\\/])/.test(dir))),
   ];
   return [...new Set(dirs)];
 }

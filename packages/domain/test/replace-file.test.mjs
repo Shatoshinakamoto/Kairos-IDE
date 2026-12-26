@@ -47,6 +47,18 @@ for (const [name, replace] of [["replaceFile", replaceFile], ["replaceFileSync",
   });
 }
 
+for (const [name, replace] of [["replaceFile", replaceFile], ["replaceFileSync", async (...all) => replaceFileSync(...all)]]) {
+  test(`${name}: what somebody else wrote while the file was busy is not overwritten`, async () => {
+    let asked = 0;
+    const rename = failing("EBUSY", 1);
+    await assert.rejects(replace("a", "b", { rename, platform: "win32", unchanged: () => { asked += 1; return false; } }), { code: "EBUSY" });
+    assert.deepEqual([rename.calls, asked], [1, 1]);
+    const same = failing("EBUSY", 1);
+    await replace("a", "b", { rename: same, platform: "win32", unchanged: () => true });
+    assert.equal(same.calls, 2);
+  });
+}
+
 test("a service that must not wait long gives up sooner", () => {
   const never = failing("EBUSY", Infinity);
   assert.throws(() => replaceFileSync("a", "b", { rename: never, platform: "win32", longest: 80 }), { code: "EBUSY" });

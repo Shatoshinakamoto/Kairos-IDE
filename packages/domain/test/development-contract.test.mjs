@@ -76,6 +76,11 @@ test("links beside a contract in a Windows folder keep the drive or the share, w
     "See [plan](C:/Users/me/demo/plan.md), [up](C:/Users/me/b/x y.md), [abs](D:\\a\\b.md).");
   assert.equal(absolutizeContractLinks("[plan](../../../../plan.md)", "\\\\server\\share\\demo"), "[plan](//server/share/plan.md)");
   assert.deepEqual(lintContract(engineeringContract, "engineering", "C:\\p", (path) => path === "C:/p/plan.md"), []);
+  // SECURITY: looking up a network share makes Windows contact, and perhaps sign in to, a server the text names (CWE-522).
+  for (const target of ["\\\\server\\share\\plan.md", "//server/share/plan.md", "%5C%5Cserver/plan.md"]) {
+    const issues = lintContract(engineeringContract.replace("(plan.md)", `(${target})`), "engineering", "C:\\p", () => assert.fail("looked up"));
+    assert.deepEqual(issues.map((issue) => issue.message), [`link target is on a network share and was not looked up: ${target}.`]);
+  }
   assert.ok(contractReview(["C:\\p\\agent-contract.md"], {}, "", "m", "now").includes("### [agent-contract.md](agent-contract.md)\n"));
 });
 

@@ -74,7 +74,7 @@ async function launched({ gh = { auth: true, prs: [] }, ghOnPath = true } = {}) 
   git(ws.immutable_path, "commit", "-q", "-m", "agent work");
   const tip = git(ws.immutable_path, "rev-parse", "HEAD");
   const fake = installFakeGh(s.dir, gh);
-  const env = { ...process.env, ...IDENTITY, ...fake.env, PATH: [...(ghOnPath ? [fake.bin] : []), ...SYSTEM_PATH].join(delimiter), KAIROS_GH: "" };
+  const env = { ...process.env, ...IDENTITY, GH_TOKEN: "", ...fake.env, PATH: [...(ghOnPath ? [fake.bin] : []), ...SYSTEM_PATH].join(delimiter), KAIROS_GH: "" };
   const traces = [];
   const remote = createRemoteSource({ storage: store.storage, installId: "install-test", gitPath: GIT_PATH, env, trace: (event, fields) => traces.push({ event, ...fields }) });
   const call = (type, body = {}, commandId = uuidv7()) => remote.mutate(type, { command_id: commandId, agent_id: res.agent_id, ...body }, "cli");
@@ -177,7 +177,7 @@ test("workspace.pr_create and pr_view: gh missing, logged out, branch not pushed
   f.fake.set(state);
   assert.equal((await f.remote.prView({ agent_id: f.res.agent_id })).pr.merged, true);
   const log = readFileSync(f.fake.log, "utf8");
-  assert.ok(!/token/i.test(log.replace(/"GH_TOKEN":(null|"set")/g, "")), "no token argument ever reached gh");
+  assert.ok(!/token/i.test(log.replaceAll('"GH_TOKEN":null', "")), "no token argument ever reached gh");
 });
 
 test("workspace.remote_delete: off by default, then refuses an unintegrated head, then deletes the integrated branch", async () => {

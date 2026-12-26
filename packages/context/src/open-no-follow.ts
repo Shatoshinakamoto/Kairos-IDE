@@ -13,7 +13,7 @@
 // the two packages do not depend on each other. Dependencies: node: modules only, so not for the browser.
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
-import { isAbsolute, relative, sep } from "node:path";
+import { relative } from "node:path";
 
 /** Undefined on Windows, whatever Node's types say. */
 const NO_FOLLOW: number = constants.O_NOFOLLOW ?? 0;
@@ -92,8 +92,8 @@ async function entryAt(path: string): Promise<BigIntStats | null> {
 }
 
 /**
- * True when `folder`, a path below `root`, really lies outside of `root`. Only Windows needs this, after a
- * walk that found no link: Node's lstat calls a junction a link only when its target starts with a drive
+ * True when `folder`, a path below `root`, really lies elsewhere: outside of `root`, or at another place in it,
+ * so that one task's folder cannot stand for another's. Only Windows needs this, after a walk that found no link: Node's lstat calls a junction a link only when its target starts with a drive
  * letter (libuv, fs__readlink_handle). A junction to `\\?\Volume{...}\...` looks like a plain folder, and
  * every account may make one without any right. The real path of the system shows where it leads.
  * SECURITY: CWE-59. Answers false on other systems, where lstat reports every link.
@@ -110,9 +110,10 @@ export async function leavesRoot(root: string, folder: string, real: ((path: str
   }
   let way: string;
   try {
-    way = relative(top, await real(folder)); // Ignores upper and lower case on Windows.
+    way = relative(top, await real(folder));
   } catch {
     return true;
   }
-  return way === ".." || way.startsWith(`..${sep}`) || isAbsolute(way);
+  // Windows gives the names as they are on the disk, which can be in other case than the ones asked for.
+  return way.toLowerCase() !== relative(root, folder).toLowerCase();
 }

@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { plantLink } from "../../conformance/lib/links.mjs";
 import { placeKairosServices } from "../cli-runtime.mjs";
 import { IDENTITY } from "../fork-identity.mjs";
 import { uninstallCommand } from "../kairos-services.mjs";
@@ -532,11 +533,12 @@ test("no token, no control character and no user name reaches the text or the lo
   }
 });
 
-test("the log is not written through a link", { skip: process.platform === "win32" && "a link to a file needs administrator rights there" }, (t) => {
+test("the log is not written through a link", (t) => {
   const pc = fakeWindows(t).installed();
   const target = join(pc.base, "precious.txt");
   writeFileSync(target, "mine");
-  pc.link("logs/uninstall.log", target);
+  mkdirSync(pc.path("logs"), { recursive: true });
+  plantLink(t, target, pc.path("logs", "uninstall.log"));
   assert.equal(run(pc).code, EXIT.done);
   assert.equal(readFileSync(target, "utf8"), "mine");
 });

@@ -170,8 +170,9 @@ async function scratchRepository(deps: ProjectWorkspaceDeps, project: ProjectRep
 export function ensureClaudeTrusted(directory: string, env: Record<string, string | undefined>): boolean {
   const configDir = env["CLAUDE_CONFIG_DIR"];
   const config = configDir !== undefined && isAbsolute(configDir) ? join(configDir, ".claude.json") : join(env["HOME"] ?? "", ".claude.json");
+  let before: string;
   let root: Record<string, unknown>;
-  try { root = JSON.parse(readFileSync(config, "utf8")) as Record<string, unknown>; } catch { return false; }
+  try { root = JSON.parse(before = readFileSync(config, "utf8")) as Record<string, unknown>; } catch { return false; }
   if (typeof root !== "object" || root === null) return false;
   let path: string;
   try { path = realpathSync(directory); } catch { return false; }
@@ -187,7 +188,8 @@ export function ensureClaudeTrusted(directory: string, env: Record<string, strin
   try {
     const mode = statSync(config).mode & 0o777;
     writeFileSync(temp, `${JSON.stringify(root, null, 2)}\n`, { mode });
-    replaceFileSync(temp, config, { longest: 80 });
+    // Claude writes this file too, sign-in included: what it wrote while Windows kept the file busy stays (CWE-367).
+    replaceFileSync(temp, config, { longest: 80, unchanged: () => readFileSync(config, "utf8") === before });
     return true;
   } catch {
     try { rmSync(temp, { force: true }); } catch { /* nothing to clean */ }

@@ -11,9 +11,14 @@ import { sessionTree, signalAll } from "../dist/proc.js";
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-test("the number 0 is never signalled and has no session", () => {
-  // This process goes on, so the call did nothing: 0 would end it on Windows, and its whole group elsewhere.
+test("the number 0 is never signalled and has no session", (t) => {
+  // A stand-in for kill: if the check were ever lost, 0 would end this program and -1 everything this user may end.
+  const kill = t.mock.method(process, "kill", () => true);
   signalAll([0, -1, Number.NaN], "SIGKILL");
+  assert.equal(kill.mock.callCount(), 0);
+  signalAll([4_000_000], "SIGKILL");
+  assert.equal(kill.mock.callCount(), 1, "the stand-in is the one that is asked");
+  kill.mock.restore();
   const row = (pid, ppid) => ({ pid, ppid, pgid: 0, tty: "", zombie: false });
   const table = [row(0, 0), row(4, 0), row(500, 4), row(900, 500), row(901, 900)];
   assert.deepEqual(sessionTree(table, 0, null, 1), [], "on Windows these would be the system's own processes");

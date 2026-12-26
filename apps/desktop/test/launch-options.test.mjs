@@ -42,6 +42,9 @@ test("KWB-08: with the services on Windows a typed command keeps its backslashes
   setRemoteHost("win32");
   try {
     assert.deepEqual(splitCommand('C:\\Tools\\run.exe "C:\\My Files\\a b.txt" -x'), ["C:\\Tools\\run.exe", "C:\\My Files\\a b.txt", "-x"]);
+    // A folder in quotes ends with a backslash, which is typed twice there, as Windows' own rule has it.
+    assert.deepEqual(splitCommand('tool "C:\\My Dir\\\\"'), ["tool", "C:\\My Dir\\"]);
+    assert.deepEqual(splitCommand('tool "C:\\My Dir\\\\" "D:\\b c\\\\" -x'), ["tool", "C:\\My Dir\\", "D:\\b c\\", "-x"]);
     assert.deepEqual(splitCommand('say \\"hi\\"'), ["say", '"hi"'], "a quote can still be typed");
     assert.deepEqual(splitCommand("\\\\server\\share\\run.exe"), ["\\\\server\\share\\run.exe"]);
     for (const path of ["C:\\Tools\\codex.exe", "c:/Tools/codex.exe", "\\\\server\\share\\codex.exe"]) assert.deepEqual(launchOptions("codex", path), { ok: true, options: { binary: path, argv: [] } }, path);

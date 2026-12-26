@@ -88,6 +88,9 @@ test("M4-C2: every valid request fixture is accepted by kairosd's validator and 
     const row = registry.lookup(fixture.type, fixture.body);
     return row?.roles.includes("hook") && !row.roles.includes("desktop");
   };
+  // Exactly these may be sent by another computer's kairosd only, so the sweep below reads their verdict elsewhere.
+  assert.deepEqual([...new Set([...valid, ...invalid].filter((f) => f.direction === "request" && registry.lookup(f.type, f.body)?.roles.length === 0).map((f) => f.type))].sort(),
+    ["owner.agent_update", "remote.whoami", "settings.device.report", "sync.hello", "sync.pull", "sync.push", "sync.snapshot"]);
   const hookTokens = new Map();
   const runtime_tokens = [];
   for (const fixture of [...valid, ...invalid].filter((f) => f.direction === "request" && hookOnly(f))) {

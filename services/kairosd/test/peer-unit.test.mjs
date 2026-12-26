@@ -77,7 +77,7 @@ test("M21 section 9 RepoInstaller: reuse a matching clone, keep a free source pa
     git: new Git({ gitPath: locateGit(), env: process.env }),
     gh: () => {
       if (ghState === "missing") throw new GitError("E_GH_MISSING", "no gh");
-      return new Gh({ ghPath: fake.gh, env: { ...process.env, ...fake.env } });
+      return new Gh({ ghPath: fake.gh, env: { ...process.env, GH_TOKEN: "", ...fake.env } });
     },
     catalog: {
       sourceRepositories: async () => [
@@ -114,7 +114,7 @@ test("M21 section 9 RepoInstaller: reuse a matching clone, keep a free source pa
   assert.deepEqual(added.at(-1), ["p", join(home, "code", "free")]);
   const log = readFileSync(fake.log, "utf8");
   assert.ok(log.includes('"repo","clone","me/free"'), "gh repo clone OWNER/REPO <path>");
-  assert.ok(!/token/i.test(log.replace(/"GH_TOKEN":(null|"set")/g, "")), "no token flag or value is ever passed to gh");
+  assert.ok(!/token/i.test(log.replaceAll('"GH_TOKEN":null', "")), "no token flag or value is ever passed to gh");
 });
 
 test("M21 section 4: migration 0025's tables are classified for L1's parity test", () => {

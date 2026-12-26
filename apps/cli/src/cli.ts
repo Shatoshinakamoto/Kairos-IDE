@@ -880,6 +880,8 @@ function firstExecutable(name: string, dirs: readonly string[]): string | null {
   for (const dir of dirs) {
     // SECURITY: never a folder relative to the current one, which may be a stranger's repository (CWE-426).
     if (dir === "" || !isAbsolute(dir)) continue;
+    // Windows calls "\tools" absolute, but it is a folder on whichever drive is the current one.
+    if (process.platform === "win32" && /^[\\/](?![\\/])/.test(dir)) continue;
     for (const file of files) {
       const path = join(dir, file);
       try {

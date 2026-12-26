@@ -155,7 +155,7 @@ test("settings of the PC that change every installer are found, and a path that 
   assert.match(pathLengthProblem("d".repeat(120), ["a", "x".repeat(127)], "win32"), /too long by 2 characters/);
 });
 
-test("it builds only on Windows, or on Linux for checks with a host program", { skip: process.platform === "win32" }, async () => {
+test("it builds only on Windows, or on Linux for checks with a host program", { skip: process.platform === "win32" && "it asks for the refusal on the other systems" }, async () => {
   await assert.rejects(packageWindows({ version: VERSION, out: "x" }), /builds on Windows only/);
   if (process.platform === "linux") await assert.rejects(packageWindows({ version: VERSION, out: "x", cross: true }), /needs --host/);
 });

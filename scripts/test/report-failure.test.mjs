@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { fakeWindowsProgram } from "./fake-program.mjs";
 import { buildReport, errorLine, FILING, findGh, parseArgs, readMode, redact, reportFailure, reportsDir, REPOSITORY, saveMode, tail, targetRepository } from "../report-failure.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../report-failure.mjs", import.meta.url));
@@ -25,6 +26,20 @@ function scratch(t) {
 function fakeGitHub({ signedIn = true, existing = null, made = { url: ISSUE } } = {}) {
   const calls = [];
   return { calls, signedIn: () => { calls.push("signedIn"); return signedIn; }, find: (id) => { calls.push(`find ${id}`); return existing; }, create: (report) => { calls.push("create"); calls.report = report; return made; } };
+}
+
+/** GitHub's program: writes each call to `calls` and the text of a new issue to `body`. A shell script, and on Windows its twin. */
+function fakeGh(t, dir) {
+  if (process.platform === "win32") return fakeWindowsProgram(t, dir, "gh", `const { appendFileSync, readFileSync, writeFileSync } = await import("node:fs");
+  appendFileSync(${JSON.stringify(join(dir, "calls"))}, args.join(" ") + "\\n");
+  const what = args.slice(0, 2).join(" ");
+  if (what === "issue list") console.log("[]");
+  if (what === "issue create") { writeFileSync(${JSON.stringify(join(dir, "body"))}, readFileSync(0)); console.log(${JSON.stringify(ISSUE)}); }
+  process.exit(0);`);
+  const gh = join(dir, "gh");
+  writeFileSync(gh, `#!/bin/sh\necho "$@" >> "${dir}/calls"\ncase "$1 $2" in\n'api user') exit 0 ;;\n'issue list') echo '[]' ;;\n'issue create') cat > "${dir}/body"; echo "${ISSUE}" ;;\nesac\n`);
+  chmodSync(gh, 0o755);
+  return gh;
 }
 
 const quiet = () => { const lines = []; return { write: (text) => lines.push(text), text: () => lines.join("") }; };
@@ -148,14 +163,12 @@ test("off, a missing sign-in, and a refusal all keep the report and send nothing
   assert.ok(existsSync(refused.file));
 });
 
-test("KWB-03: this fork files nothing, whatever is saved, asked for or set", { skip: process.platform === "win32" }, async (t) => {
+test("KWB-03: this fork files nothing, whatever is saved, asked for or set", async (t) => {
   assert.equal(FILING, false);
   const support = scratch(t);
-  const gh = join(support, "gh");
-  writeFileSync(gh, `#!/bin/sh\necho "$@" >> "${support}/calls"\n`);
-  chmodSync(gh, 0o755);
+  const gh = fakeGh(t, support);
   saveMode(reportsDir({ KAIROS_SUPPORT: support }), "auto");
-  const env = { ...process.env, KAIROS_SUPPORT: support, KAIROS_GH: gh, PATH: `${support}:${process.env.PATH}`, KAIROS_FAILURE_REPORTS: "auto", KAIROS_REPORT_REPOSITORY: "haelyra/Kairos-IDE" };
+  const env = { ...process.env, KAIROS_SUPPORT: support, KAIROS_GH: gh, PATH: `${support}${delimiter}${process.env.PATH}`, KAIROS_FAILURE_REPORTS: "auto", KAIROS_REPORT_REPOSITORY: "haelyra/Kairos-IDE" };
   const run = spawnSync(process.execPath, [SCRIPT, "--stage", "install-build", "--exit-code", "1", "--yes"], { env, encoding: "utf8", input: "yes\n" });
   assert.equal(run.status, 0);
   assert.match(run.stderr, /The report is saved at .*This fork sends no reports/s);
@@ -189,11 +202,9 @@ test("the command line takes only known stages and modes", () => {
   for (const bad of [[], ["--stage", "other"], ["--stage", "install-"], ["--stage", "install-a b"], ["--mode", "loud"], ["--stage"], ["--nope"], ["--stage", "install-x", "--exit-code", "x"]]) assert.throws(() => parseArgs(bad), undefined, bad.join(" "));
 });
 
-test("end to end with a stand-in gh: no shell, no token in arguments, the body on stdin", { skip: process.platform === "win32" }, async (t) => {
+test("end to end with a stand-in gh: no shell, no token in arguments, the body on stdin", async (t) => {
   const support = scratch(t);
-  const gh = join(support, "gh");
-  writeFileSync(gh, `#!/bin/sh\necho "$@" >> "${support}/calls"\ncase "$1 $2" in\n'api user') exit 0 ;;\n'issue list') echo '[]' ;;\n'issue create') cat > "${support}/body"; echo "${ISSUE}" ;;\nesac\n`);
-  chmodSync(gh, 0o755);
+  const gh = fakeGh(t, support);
   const log = join(support, "build.log");
   writeFileSync(log, "error: $(touch pwned) `id` \"quoted\"\n");
   const env = { ...process.env, KAIROS_SUPPORT: support, KAIROS_GH: gh, KAIROS_FAILURE_REPORTS: "" };

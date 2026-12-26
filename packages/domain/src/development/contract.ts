@@ -330,6 +330,12 @@ export function lintContract(text: string, role: AgentContractRole, directory: s
       const target = match[1]!;
       if (target.includes("://") || target.startsWith("mailto:") || target.startsWith("#")) continue;
       const path = decode(target.split("#")[0] ?? target);
+      // SECURITY: a model or an agent wrote this text. To look up \\server\share, Windows contacts that server and may
+      // sign in to it, and the service waits meanwhile (CWE-522, CWE-400).
+      if (/^[\\/]{2}/.test(path)) {
+        issues.push({ line: index + 1, message: `link target is on a network share and was not looked up: ${target}.` });
+        continue;
+      }
       const absolute = isAbsolutePath(path) ? path : normalizePosix(`${directory}/${path}`);
       if (!exists(absolute)) issues.push({ line: index + 1, message: `link target does not exist: ${target}.` });
     }
