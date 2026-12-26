@@ -13,8 +13,8 @@
 ;   installing or updating WebView2, file types, link types ("deep links"), the autostart entry, the choice
 ;   of a language, the start menu subfolder, and shortcuts to an earlier program name;
 ; - added: the folder rules (folder-rules.nsh), the check for a newer version in every mode, replacing old
-;   program files as a whole, removing the background services before the program, exit codes, the drill
-;   package, English.nsh.
+;   program files as a whole and putting them back after a failure, removing the background services before the
+;   program, exit codes, the drill package, English.nsh.
 ;
 ; This is a template. `node apps/desktop/scripts/package-windows.mjs` lets Tauri fill in what stands in
 ; double braces, and passes installer_hooks: a small file that defines SUPPORT_FOLDER, for a drill also DRILL,
@@ -24,7 +24,8 @@
 ;   in an existing program folder, and the exit code of `kairos-services uninstall`.
 ; Outputs: the program folder, entries under HKCU, shortcuts, and an exit code.
 ;   Installer:   0 done, 1 cancelled, 2 stopped (the text says why).
-;   Uninstaller: 0 done, 1 cancelled or not finished, 2 stopped, 3 agents are running, 4 the services do not answer.
+;   Uninstaller: 0 done, 1 cancelled or not finished, 2 stopped, 3 agents are running, 4 the services do not answer,
+;                5 done, but something of the program could not be deleted.
 ; Trust boundary: everything in "Inputs". The installer has only the rights of the user, so nobody gains
 ;   rights through it. What it must not do is delete or run the wrong thing.
 ; SECURITY:
@@ -95,6 +96,8 @@ Var PassiveMode
 Var UpdateMode
 Var NoShortcutMode
 Var EarlierInstall ; The folder of the installation that this one replaces, or "".
+Var Replacing ; 0: nothing is changed. 1: the old parts are being set aside. 2: the new ones are being written.
+Var PartsAreOurs ; 1: the folders daemon and licenses, if they are there, came from this program.
 Var WelcomeText
 Var ServiceSwitches ; What `kairos-services uninstall` gets besides --text.
 Var ForceServices
@@ -369,50 +372,25 @@ UninstPage custom un.ConfirmPage un.ConfirmLeave
     Call ${un}HasSwitch
     Pop $UpdateMode
   FunctionEnd
-
-  ; Deletes the folder $R8 in the program folder. First it is renamed, which Windows refuses while a file in
-  ; it is in use: then nothing has been changed yet. Out: 1 when it is gone or out of the way, else 0.
-  Function ${un}RemoveProgramFolder
-    Push $R0
-    ${Do}
-      ; What an earlier try left. It is no longer used by anything of ours.
-      Push "$INSTDIR\$R8.old"
-      Call ${un}RemoveTree
-      Pop $R0
-      ${If} $R0 == ""
-        StrCpy $R0 "$INSTDIR\$R8"
-        System::Call 'kernel32::GetFileAttributesW(w R0) i .R0'
-        ${If} $R0 = -1
-          StrCpy $R0 1
-          ${ExitDo}
-        ${EndIf}
-        ClearErrors
-        Rename "$INSTDIR\$R8" "$INSTDIR\$R8.old"
-        ${IfNot} ${Errors}
-          Push "$INSTDIR\$R8.old"
-          Call ${un}RemoveTree
-          Pop $R0
-          ${If} $R0 != ""
-            DetailPrint "$(oldFilesLeft) $R0"
-          ${EndIf}
-          StrCpy $R0 1
-          ${ExitDo}
-        ${EndIf}
-      ${EndIf}
-      StrCpy $R0 0
-      ${If} $PassiveMode = 1
-        ${ExitDo}
-      ${EndIf}
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(filesInUse)" /SD IDCANCEL IDRETRY again
-      ${ExitDo}
-      again:
-    ${Loop}
-    ClearErrors
-    Exch $R0
-  FunctionEnd
 !macroend
 !insertmacro SHARED_FUNCTIONS ""
 !insertmacro SHARED_FUNCTIONS "un."
+
+; What a part of the program is called while a new one takes its place, and before it is deleted. A name that
+; nobody uses for a copy of his own, because everything with it is deleted.
+!define ASIDE ".replaced-by-setup"
+
+; Calls `function` for everything that the installer makes in the program folder, with its name in $R8.
+!macro EACH_PART function
+  StrCpy $R8 "daemon" ; First, because it is the one that can be in use.
+  Call ${function}
+  StrCpy $R8 "licenses"
+  Call ${function}
+  StrCpy $R8 "${MAINBINARYNAME}.exe"
+  Call ${function}
+  StrCpy $R8 "uninstall.exe"
+  Call ${function}
+!macroend
 
 Function .onInit
   Call Prepare
@@ -460,15 +438,31 @@ Function .onInit
   ${EndIf}
 
   ; SECURITY: when NSIS cannot use the folder of "/D=" (a drive, a file, a network folder), it forgets it and
-  ; takes the default one without a word, and also when quotes stand around the whole "/D=...". Take it back
-  ; from the command line, so that it is checked like any other: used, or refused with a reason (CWE-20).
+  ; takes the default one without a word, and also when quotes stand around the folder or the whole "/D=...".
+  ; Take it back from the command line, so that it is checked like any other: used, or refused with a reason
+  ; (CWE-20). It ends at the closing quote. NSIS drops quotes and slashes in $INSTDIR, so without that
+  ; "/D=C:\Tools" /S would silently become the folder "C:\Tools S".
   ${If} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"
     System::Call 'kernel32::GetCommandLineW() w .r0'
     ${Do}
       StrCpy $1 $0 4
       ${If} $1 == " /D="
       ${OrIf} $1 == '"/D='
-        StrCpy $INSTDIR $0 "" 4
+        StrCpy $0 $0 "" 4
+        StrCpy $1 $0 1
+        ${If} $1 == '"'
+          StrCpy $0 $0 "" 1
+        ${EndIf}
+        StrCpy $2 0
+        ${Do}
+          StrCpy $1 $0 1 $2
+          ${If} $1 == '"'
+          ${OrIf} $1 == ""
+            ${ExitDo}
+          ${EndIf}
+          IntOp $2 $2 + 1
+        ${Loop}
+        StrCpy $INSTDIR $0 $2
         ${ExitDo}
       ${EndIf}
       StrCpy $0 $0 "" 1
@@ -513,31 +507,16 @@ Section Install
     Abort "$0"
   ${EndIf}
 
-  ; The program files of an earlier version go as a whole, so that no old file stays between new ones. They are
-  ; ours when a manifest lies there, or when an earlier run says that it was copying.
-  ReadRegStr $1 HKCU "${MANUPRODUCTKEY}" "State"
-  ${If} ${FileExists} "$INSTDIR\daemon\manifest.json"
-  ${OrIf} $1 == "copying"
-    StrCpy $R8 "daemon"
-    Call RemoveProgramFolder
-    Pop $0
-    ${If} $0 = 1
-      StrCpy $R8 "licenses"
-      Call RemoveProgramFolder
-      Pop $0
+  ; What is installed is set aside as a whole. So no old file stays between new ones, and it can come back.
+  Call SetOldAside
+  Pop $0
+  ${If} $0 <> 1
+    ${If} ${Silent}
+      Push "$(filesInUse)"
+      Call Say
     ${EndIf}
-    ${If} $0 <> 1
-      ${If} ${Silent}
-        Push "$(filesInUse)"
-        Call Say
-      ${EndIf}
-      Abort "$(filesInUse)"
-    ${EndIf}
+    Abort "$(filesInUse)"
   ${EndIf}
-
-  ; From here on the folder is known as ours, also when the installation is interrupted.
-  WriteRegStr HKCU "${MANUPRODUCTKEY}" "" $INSTDIR
-  WriteRegStr HKCU "${MANUPRODUCTKEY}" "State" "copying"
 
   SetOutPath $INSTDIR
 
@@ -581,7 +560,16 @@ Section Install
     WriteRegStr HKCU "${UNINSTKEY}" "URLUpdateInfo" "${HOMEPAGE}"
     WriteRegStr HKCU "${UNINSTKEY}" "HelpLink" "${HOMEPAGE}"
   !endif
+
+  ; Done: from here on nothing is put back. What was set aside goes. A part that is still in use, or that a virus
+  ; scanner holds, stays until the next installation.
   DeleteRegValue HKCU "${MANUPRODUCTKEY}" "State"
+  StrCpy $Replacing 0
+  StrCpy $R7 ""
+  !insertmacro EACH_PART DeleteOldPart
+  ${If} $R7 != ""
+    DetailPrint "$(oldFilesLeft) $R7"
+  ${EndIf}
 
   Call CreateStartMenuShortcut
 
@@ -597,6 +585,157 @@ Section Install
     SetAutoClose true
   ${EndIf}
 SectionEnd
+
+; Renames every part of the installed version, or none of them. Windows refuses to rename a folder while a file
+; in it is in use. Out: 1, or 0 when that did not work. Then nothing was changed. Changes $R4 to $R9.
+; The registry says "copying" from the first renamed part until the last new file is written. When the
+; installation is cut off in between, for example by a power failure, the next one starts by putting back what
+; was set aside. So a half new version is never what a later failure puts back.
+Function SetOldAside
+  ReadRegStr $R5 HKCU "${MANUPRODUCTKEY}" "State"
+  ; SECURITY: these two folders have plain names. They count as ours when our manifest is there, when an
+  ; installation was cut off here, or when the folder was empty a moment ago (CheckInstallFolder). Otherwise
+  ; the new files are written into them, and nothing in them is deleted now (CWE-73).
+  StrCpy $PartsAreOurs 0
+  ${If} ${FileExists} "$INSTDIR\daemon\manifest.json"
+  ${OrIf} $R5 == "copying"
+  ${OrIf} $EarlierInstall == ""
+    StrCpy $PartsAreOurs 1
+  ${EndIf}
+
+  ${Do}
+    ; A virus scanner, or the app that was just closed, can hold a file for a moment. So try for 5 seconds.
+    ${For} $R6 1 10
+      Call TryToSetOldAside
+      ${If} $R7 == ""
+        Push 1
+        Return
+      ${EndIf}
+      Sleep 500
+    ${Next}
+    ${If} $PassiveMode = 1
+      ${ExitDo}
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(filesInUse)" /SD IDCANCEL IDRETRY again
+    ${ExitDo}
+    again:
+  ${Loop}
+  Push 0
+FunctionEnd
+
+; One try. Out: $R7 is "", or the part that cannot be renamed. $R5 is the state from the registry.
+Function TryToSetOldAside
+  StrCpy $R7 ""
+  StrCpy $Replacing 1
+  ${If} $R5 == "copying"
+    !insertmacro EACH_PART PutPartBack
+  ${Else}
+    !insertmacro EACH_PART DeleteOldPart ; What an earlier installation could not delete.
+  ${EndIf}
+  ${If} $R7 == ""
+    ; From here on the folder is known as ours, also when the installation is cut off.
+    WriteRegStr HKCU "${MANUPRODUCTKEY}" "" $INSTDIR
+    WriteRegStr HKCU "${MANUPRODUCTKEY}" "State" "copying"
+    !insertmacro EACH_PART SetPartAside
+    ${If} $R7 == ""
+      StrCpy $Replacing 2
+      Return
+    ${EndIf}
+    StrCpy $R9 $R7
+    StrCpy $R7 ""
+    !insertmacro EACH_PART PutPartBack
+    ${If} $R7 != ""
+      StrCpy $R5 "copying" ; It is still cut in two, so the next try, or the next installation, goes on from here.
+    ${ElseIf} $R5 != "copying"
+      DeleteRegValue HKCU "${MANUPRODUCTKEY}" "State"
+    ${EndIf}
+    StrCpy $R7 $R9
+  ${EndIf}
+  StrCpy $Replacing 0
+FunctionEnd
+
+; These three work on the part $R8. $R7 is "", or the first path that stood in the way. They change $R4.
+Function SetPartAside
+  ${If} $R7 != ""
+    Return
+  ${EndIf}
+  ${If} $R8 == "daemon"
+  ${OrIf} $R8 == "licenses"
+  ${AndIf} $PartsAreOurs <> 1
+    Return
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\$R8"
+    ClearErrors
+    Rename "$INSTDIR\$R8" "$INSTDIR\$R8${ASIDE}"
+    ${If} ${Errors}
+      StrCpy $R7 "$INSTDIR\$R8"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function PutPartBack
+  ${If} ${FileExists} "$INSTDIR\$R8${ASIDE}"
+    Push "$INSTDIR\$R8"
+    Call RemoveTree
+    Pop $R4
+    ClearErrors
+    Rename "$INSTDIR\$R8${ASIDE}" "$INSTDIR\$R8"
+    ${If} ${Errors}
+    ${AndIf} $R7 == ""
+      StrCpy $R7 "$INSTDIR\$R8"
+    ${EndIf}
+  ${ElseIf} $Replacing = 2
+    ; A new part that has no old one. SECURITY: not a folder that was there before and may not be ours.
+    ${If} $R8 == "daemon"
+    ${OrIf} $R8 == "licenses"
+    ${AndIf} $PartsAreOurs <> 1
+      Return
+    ${EndIf}
+    Push "$INSTDIR\$R8"
+    Call RemoveTree
+    Pop $R4
+    ${If} $R7 == ""
+      StrCpy $R7 $R4
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function DeleteOldPart
+  Push "$INSTDIR\$R8${ASIDE}"
+  Call RemoveTree
+  Pop $R4
+  ${If} $R7 == ""
+    StrCpy $R7 $R4
+  ${EndIf}
+FunctionEnd
+
+; NSIS calls this when the section above was stopped, also when a file could not be written. With a window it
+; does so when the person closes it.
+Function .onInstFailed
+  ${If} $Replacing <> 2
+    Return ; Nothing was changed.
+  ${EndIf}
+  SetOutPath "$TEMP" ; Windows does not delete the folder in which a program works.
+  StrCpy $R7 ""
+  !insertmacro EACH_PART PutPartBack
+  ${If} $R7 == ""
+  ${AndIf} $EarlierInstall == ""
+    RMDir "$INSTDIR" ; Only when it is empty.
+    DeleteRegKey HKCU "${MANUPRODUCTKEY}"
+    DeleteRegKey /ifempty HKCU "${MANUKEY}"
+    Push "$(nothingInstalled)"
+  ${ElseIf} $R7 == ""
+  ${AndIf} $PartsAreOurs = 1
+  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${AndIf} ${FileExists} "$INSTDIR\uninstall.exe"
+  ${AndIf} ${FileExists} "$INSTDIR\daemon\manifest.json"
+    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "State"
+    Push "$(putBack)"
+  ${Else}
+    Push "$(notComplete)" ; The registry still says "copying", so the next installation goes on from here.
+  ${EndIf}
+  Call Say
+FunctionEnd
 
 Function .onInstSuccess
 !ifndef DRILL
@@ -632,7 +771,7 @@ Section Uninstall
   SetOutPath "$WINDIR"
 
   ; SECURITY: this file can be copied or started with any folder (_?=). Only the folder that the registry
-  ; names, with our own files in it, is touched (CWE-22, CWE-73).
+  ; names is touched (CWE-22, CWE-73).
   Push $INSTDIR
   Call un.ResolveFolder
   Pop $R1
@@ -656,6 +795,23 @@ Section Uninstall
   ${EndIf}
   StrCpy $INSTDIR $R1
 
+  ; SECURITY: KAIROS_SUPPORT can have been set, or a folder moved, after the installation. Then the data can lie
+  ; in one of the two folders that are deleted here as a whole: daemon, and the web view's (CWE-73).
+  Call un.CheckDataIsApart
+  Pop $R0
+  ${If} $R0 == ""
+    Push "$LOCALAPPDATA\${BUNDLEID}"
+    Call un.ResolveFolder
+    Pop $R1
+    Call un.CheckDataIsApart
+    Pop $R0
+  ${EndIf}
+  ${If} $R0 != ""
+    Push "$(dataNotApart)"
+    Call un.Say
+    Abort "$(dataNotApart)"
+  ${EndIf}
+
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   ; The background services first, while the program that removes them is still there. Not on an update: they
@@ -667,15 +823,15 @@ Section Uninstall
   ; The program. The daemon folder goes last: until then the uninstaller can be started again and finds what
   ; removes the services. A folder is renamed first, so a file in use stops this before it is half deleted.
   Push "$INSTDIR\${MAINBINARYNAME}.exe"
-  Call un.RemoveTree
+  Call un.DeletePatiently
   Pop $R9
   ${If} $R9 == ""
     StrCpy $R8 "licenses"
-    Call un.RemoveProgramFolder
+    Call un.SetFolderAside
     Pop $0
     ${If} $0 = 1
       StrCpy $R8 "daemon"
-      Call un.RemoveProgramFolder
+      Call un.SetFolderAside
       Pop $0
     ${EndIf}
     ${If} $0 <> 1
@@ -690,11 +846,18 @@ Section Uninstall
     Abort "$(programLeft) $R9"
   ${EndIf}
 
+  ; What was renamed a moment ago, and what an update could not delete.
+  StrCpy $R7 ""
+  !insertmacro EACH_PART un.DeleteOldPart
+
   ; Delete uninstaller
   Delete "$INSTDIR\uninstall.exe"
   ; Only when it is empty. What somebody else put there stays.
   RMDir "$INSTDIR"
   ${If} ${FileExists} "$INSTDIR\*.*"
+    ${If} $R7 != ""
+      SetErrorLevel 5 ; Not only files of others: something of the program.
+    ${EndIf}
     Push "$(filesLeft)$\r$\n$INSTDIR"
     Call un.Say
   ${EndIf}
@@ -724,19 +887,13 @@ Section Uninstall
     DeleteRegKey HKCU "${MANUPRODUCTKEY}"
     DeleteRegKey /ifempty HKCU "${MANUKEY}"
 
-    ; WebView2's folder: the page's cache and settings. Its processes end a moment after the window, so try for a while.
-    StrCpy $R9 "$LOCALAPPDATA\${BUNDLEID}"
-    ${For} $R7 1 20
-      Push $R9
-      Call un.RemoveTree
-      Pop $R8
-      ${If} $R8 == ""
-        ${ExitFor}
-      ${EndIf}
-      Sleep 500
-    ${Next}
+    ; WebView2's folder: the page's cache and settings. Its processes end a moment after the window.
+    Push "$LOCALAPPDATA\${BUNDLEID}"
+    Call un.DeletePatiently
+    Pop $R8
     ${If} $R8 != ""
-      Push "$(filesLeft)$\r$\n$R9"
+      SetErrorLevel 5
+      Push "$(filesLeft)$\r$\n$LOCALAPPDATA\${BUNDLEID}"
       Call un.Say
     ${EndIf}
   ${EndIf}
@@ -747,6 +904,78 @@ Section Uninstall
     SetAutoClose true
   ${EndIf}
 SectionEnd
+
+; In: a file or folder on the stack. Like RemoveTree, but tries for 10 seconds: a virus scanner, or a program
+; that is just ending, can hold a file for a moment. Out: "", or the first path that stayed.
+Function un.DeletePatiently
+  Exch $0
+  Push $1
+  Push $2
+  ${For} $1 1 20
+    Push $0
+    Call un.RemoveTree
+    Pop $2
+    ${If} $2 == ""
+      ${ExitFor}
+    ${EndIf}
+    Sleep 500
+  ${Next}
+  StrCpy $0 $2
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
+; Deletes what is left of the part $R8. $R7 is "", or the first path that stayed. Changes $R6.
+Function un.DeleteOldPart
+  Push "$INSTDIR\$R8${ASIDE}"
+  Call un.DeletePatiently
+  Pop $R6
+  ${If} $R7 == ""
+    StrCpy $R7 $R6
+  ${EndIf}
+FunctionEnd
+
+; Renames the folder $R8 in the program folder, so that it can be deleted. Windows refuses that while a file in
+; it is in use, and then the folder is still whole. Out: 1 when it is out of the way, else 0.
+Function un.SetFolderAside
+  Push $R0 ; "", or the path that is in the way
+  Push $R1
+  ${Do}
+    ${For} $R1 1 10
+      ; What an earlier try left. It is no longer used by anything of ours.
+      Push "$INSTDIR\$R8${ASIDE}"
+      Call un.RemoveTree
+      Pop $R0
+      ${If} $R0 == ""
+      ${AndIf} ${FileExists} "$INSTDIR\$R8"
+        ClearErrors
+        Rename "$INSTDIR\$R8" "$INSTDIR\$R8${ASIDE}"
+        ${If} ${Errors}
+          StrCpy $R0 "$INSTDIR\$R8"
+        ${EndIf}
+      ${EndIf}
+      ${If} $R0 == ""
+        ${ExitFor}
+      ${EndIf}
+      Sleep 500 ; As in SetOldAside.
+    ${Next}
+    ${If} $R0 == ""
+      StrCpy $R0 1
+      ${ExitDo}
+    ${EndIf}
+    StrCpy $R0 0
+    ${If} $PassiveMode = 1
+      ${ExitDo}
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(filesInUse)" /SD IDCANCEL IDRETRY again
+    ${ExitDo}
+    again:
+  ${Loop}
+  ClearErrors
+  Pop $R1
+  Exch $R0
+FunctionEnd
 
 ; Runs `kairos-services uninstall` and asks about running agents. It returns only when the command ended with
 ; 0. Otherwise the uninstaller ends here, with every program file in place.
@@ -766,6 +995,9 @@ Function un.RemoveServices
   System::Call 'kernel32::SetEnvironmentVariableW(w "NODE_OPTIONS", p 0)'
   System::Call 'kernel32::SetEnvironmentVariableW(w "NODE_PATH", p 0)'
 
+  ; SECURITY: full paths in quotes, only fixed words after them, and no shell (CWE-78, CWE-428).
+  !define REMOVE_SERVICES `"$INSTDIR\daemon\node\bin\node.exe" "$INSTDIR\daemon\bin\kairos-services.js" uninstall --text$ServiceSwitches`
+
   ${Do}
     ; /FORCE includes what /DRAIN does.
     StrCpy $ServiceSwitches ""
@@ -779,10 +1011,17 @@ Function un.RemoveServices
     ${EndIf}
 
     DetailPrint "$(servicesFirst)"
-    ; SECURITY: full paths in quotes, only fixed words after them, and no shell (CWE-78, CWE-428). It is ended
-    ; when it says nothing for 15 minutes; its own waits are far shorter.
-    nsExec::ExecToLog /TIMEOUT=900000 '"$INSTDIR\daemon\node\bin\node.exe" "$INSTDIR\daemon\bin\kairos-services.js" uninstall --text$ServiceSwitches'
-    Pop $0
+    ; It is ended when it says nothing for 15 minutes; its own waits are far shorter. /MBCS: what it says is plain
+    ; ASCII, and nsExec would otherwise guess whether it is UTF-16.
+    ${If} ${Silent}
+      ; No window shows the report, so it goes to the console, as far as it fits into one text (1023 characters).
+      nsExec::ExecToStack /MBCS /TIMEOUT=900000 '${REMOVE_SERVICES}'
+      Pop $0
+      Call un.Say
+    ${Else}
+      nsExec::ExecToLog /MBCS /TIMEOUT=900000 '${REMOVE_SERVICES}'
+      Pop $0
+    ${EndIf}
     ${If} $0 == "0"
       Return
     ${EndIf}

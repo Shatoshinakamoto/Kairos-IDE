@@ -87,6 +87,14 @@ test("a Windows payload's kairos.cmd names the CLI where hoisting put it (KWB-10
   assert.doesNotMatch(sh, /XDG_RUNTIME_DIR/);
 });
 
+test("the programs of a changed source do not say that they are the bare commit", (t) => {
+  for (const [changed, version] of [[false, "0.0.0+bbbbbbbbbbbb"], [true, "0.0.0+bbbbbbbbbbbb.dirty"]]) {
+    const f = fixture(t);
+    assert.equal(stageRuntime({ ...f, relocatable: true, changed }).app_version, version);
+    for (const part of ["apps/cli", "services/kairosd"]) assert.equal(JSON.parse(readFileSync(join(f.out, part, "package.json"), "utf8")).version, version, part);
+  }
+});
+
 test("two packages that claim one name fail hoisting instead of shadowing each other", (t) => {
   const f = fixture(t);
   stageRuntime({ ...f, relocatable: true });

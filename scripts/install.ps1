@@ -168,6 +168,15 @@ function Step-App {
     Invoke-Program 'node' @((Join-Path $Repo 'apps/desktop/scripts/package-windows.mjs'), '--out', $AppOut)
 }
 
+# The folder keeps the installers of earlier builds too. The record of the last build names the right file,
+# because the person who reads the last lines of this script starts that file (CWE-345).
+function Get-BuiltInstaller {
+    $record = Join-Path $AppOut 'build-record.json'
+    if (-not (Test-Path -LiteralPath $record -PathType Leaf)) { return "in $AppOut" }
+    $file = (Get-Content -Raw -Encoding UTF8 -LiteralPath $record | ConvertFrom-Json).installer.file
+    return "at $(Join-Path $AppOut $file)"
+}
+
 function Send-Report([string]$Step, [int]$Code, [string]$LogFile) {
     $reporter = Join-Path $Repo 'scripts/report-failure.mjs'
     if ($NoReport -or -not (Test-Path -LiteralPath $reporter)) { return }
@@ -207,7 +216,7 @@ function Invoke-Install {
             Send-Report $step $code $script:Log | Out-Host
             return $code
         }
-        if ($step -eq 'app') { $note = "The desktop app is not installed yet. Its installer is ready in $AppOut. It is not signed. Open the file there to install the app."; $incomplete = $true }
+        if ($step -eq 'app') { $note = "The desktop app is not installed yet. Its installer is ready $(Get-BuiltInstaller). It is not signed. Open that file to install the app."; $incomplete = $true }
         Write-Host ("== {0}: done in {1:n0} s" -f $step, $clock.Elapsed.TotalSeconds)
     }
     if (-not $Only) { Write-Host "`nThe background services and the kairos command are installed. Logs: $LogDir" }

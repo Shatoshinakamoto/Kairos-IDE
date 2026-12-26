@@ -10,10 +10,11 @@
 // Trust boundary: the network and the cache folder.
 // SECURITY: nothing is unpacked or used before its SHA-256 fits (CWE-494, CWE-328, NIST SR-4, SI-7), also when
 //   it comes from the cache. A file that is not in the archive stops the build.
-// Dependencies: Node's own modules, unzip.mjs.
+// Dependencies: Node's own modules, unzip.mjs, package-shared.mjs.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { removeFolder, renameWithPatience } from "./package-shared.mjs";
 import { readZip } from "./unzip.mjs";
 
 /** What Tauri's bundler 2.10.6 (@tauri-apps/cli 2.12.6) uses. When Tauri is updated, look up its versions again. */
@@ -53,7 +54,7 @@ async function pinned({ file, url, sha256: expected }, { cache, get }) {
   mkdirSync(cache, { recursive: true });
   const partial = `${cached}.partial-${process.pid}`;
   writeFileSync(partial, bytes);
-  renameSync(partial, cached);
+  renameWithPatience(partial, cached);
   return bytes;
 }
 
@@ -83,7 +84,7 @@ async function expectedFiles({ cache, platform, tools, get }) {
 export async function placeWindowsTools({ targetDir, cache, platform = process.platform, tools = WINDOWS_TOOLS, get = fetch }) {
   const files = await expectedFiles({ cache, platform, tools, get });
   const folder = toolsFolder(targetDir);
-  rmSync(folder, { recursive: true, force: true });
+  removeFolder(folder);
   for (const [name, bytes] of files) {
     const path = join(folder, ...name.split("/"));
     mkdirSync(dirname(path), { recursive: true });

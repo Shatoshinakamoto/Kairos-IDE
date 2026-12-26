@@ -110,6 +110,21 @@ export function readProgram(bytes) {
 }
 
 /**
+ * One text of a program's version details, which Windows shows under "Properties", such as "ProductName".
+ * @param {Buffer} bytes the whole file
+ * @param {string} name
+ * @returns {string | null} null when the program does not say it
+ */
+export function versionText(bytes, name) {
+  // The name ends with a zero, then come zeros up to the next multiple of four bytes, then the text and a zero.
+  const key = Buffer.from(`${name}\0`, "utf16le"), at = bytes.indexOf(key);
+  if (at < 0) return null;
+  const rest = bytes.toString("utf16le", at + key.length, at + key.length + 2 * MAX_NAME).replace(/^\0/, "");
+  const end = rest.indexOf("\0");
+  return end > 0 ? rest.slice(0, end) : null;
+}
+
+/**
  * The DLLs that belong to Windows 11 itself, among those our programs ask for. Checked against real
  * files on 2026-12-26. The C runtime of Windows is ucrtbase and api-ms-win-crt-*. VCRUNTIME140 and
  * MSVCP140 belong to Visual Studio and are deliberately missing here.

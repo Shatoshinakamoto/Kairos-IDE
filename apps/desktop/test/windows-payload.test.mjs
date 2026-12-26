@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { assertCanAssemble, renameWithPatience, rustHostBuild } from "../scripts/assemble-daemon-payload.mjs";
-import { checkWindowsPayload, dropSchemaFixtures, MAX_PATH_IN_PAYLOAD, pathProblem, pathProblems, REQUIRED_PROGRAMS } from "../scripts/windows-payload.mjs";
+import { assertCanAssemble, assembleRealRuntime, rustHostBuild, versionProblem } from "../scripts/assemble-daemon-payload.mjs";
+import { checkWindowsPayload, dropSchemaFixtures, MAX_PATH_IN_PAYLOAD, MAX_VERSION, pathProblem, pathProblems, REQUIRED_PROGRAMS } from "../scripts/windows-payload.mjs";
 
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -41,6 +41,16 @@ test("the app, which reads the manifest, allows the same characters in a name", 
     assert.equal(pathProblem(`a${character}b`) === null, allowed, `U+${code.toString(16)}`);
   }
   assert.equal(Number(/const MAX_PATH_CHARS: usize = (\d+);/.exec(rust)[1]), MAX_PATH_IN_PAYLOAD);
+  assert.equal(Number(/const MAX_VERSION_CHARS: usize = (\d+);/.exec(rust)[1]), MAX_VERSION);
+});
+
+test("a version that the app would refuse at its first start stops the build before it begins", async (t) => {
+  const longest = `0.0.1-${"d".repeat(MAX_VERSION - 34)}`; // Behind it come "+", 12 characters of the commit, ".dirty." and 8 of a hash.
+  assert.equal(versionProblem(longest), null);
+  assert.match(versionProblem(`${longest}dd`), /2 characters too long/);
+  const out = join(temp(t), "daemon");
+  await assert.rejects(assembleRealRuntime({ version: `${longest}d`, out, source: { commit: "a".repeat(40), dirty: false }, platform: process.platform, arch: "x64", log: () => {} }), /too long/);
+  assert.equal(existsSync(out), false);
 });
 
 /** The sources of what a payload holds: copyPackage in scripts/cli-runtime.mjs takes dist (made from src), manifest, hooks and the .mjs files beside package.json. */
@@ -125,17 +135,4 @@ test("the Windows terminal host gets its C runtime built in, the others are buil
     assert.deepEqual(env, {});
     assert.ok(file.endsWith(join("target", "release", "kairos-pty")));
   }
-});
-
-test("a folder that the virus scanner holds is renamed a little later, and only on Windows", () => {
-  const run = (platform, failures, code = "EPERM") => {
-    let calls = 0, waited = 0;
-    const rename = () => { calls += 1; if (calls <= failures) throw Object.assign(new Error(code), { code }); };
-    try { renameWithPatience("a", "b", { platform, rename, pause: (ms) => (waited += ms) }); } catch (error) { return { calls, waited, error: error.code }; }
-    return { calls, waited };
-  };
-  assert.deepEqual(run("win32", 3), { calls: 4, waited: 750 });
-  assert.deepEqual(run("win32", 1000), { calls: 41, waited: 10_000, error: "EPERM" });
-  assert.deepEqual(run("win32", 1, "ENOENT"), { calls: 1, waited: 0, error: "ENOENT" });
-  assert.deepEqual(run("linux", 1), { calls: 1, waited: 0, error: "EPERM" });
 });

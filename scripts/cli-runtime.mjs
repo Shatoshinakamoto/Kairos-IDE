@@ -71,7 +71,8 @@ export function verifyManifest(root, manifest) {
 // `version` is the app's version; by default, the one the Git tags give `commit`.
 // `runNode: false` is for a `node` of another system, which cannot be started here to ask for its
 // version. The caller must then have compared its archive with the pinned hash (KWB-10).
-export function stageRuntime({ repo, out, runtime = out, commit, version = repoVersion(repo, commit).version, node = process.execPath, host, modelEntry, relocatable = false, platform = process.platform, runNode = true }) {
+// `changed: true` when the source differs from `commit`: `kairos --version` must then not name the bare commit.
+export function stageRuntime({ repo, out, runtime = out, commit, version = repoVersion(repo, commit).version, node = process.execPath, host, modelEntry, relocatable = false, platform = process.platform, runNode = true, changed = false }) {
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("A full source commit is required");
   repo = realpathSync(repo);
   out = resolve(out);
@@ -119,7 +120,7 @@ export function stageRuntime({ repo, out, runtime = out, commit, version = repoV
     materialize(source);
   }
   // `kairos --version` and `kairosd --version` read their own package's manifest.
-  const appVersion = fullVersion(version, commit);
+  const appVersion = `${fullVersion(version, commit)}${changed ? ".dirty" : ""}`;
   for (const part of ["apps/cli", "services/kairosd"]) {
     const file = join(out, part, "package.json");
     writeFileSync(file, `${JSON.stringify({ ...json(file), version: appVersion }, null, 2)}\n`);

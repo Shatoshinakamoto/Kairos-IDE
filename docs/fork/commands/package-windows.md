@@ -29,7 +29,7 @@ There are no short forms. An unknown option stops the command before it does any
 |---|---|---|---|
 | `--out` | folder | `apps/desktop/release/<version>` | Where the two result files go. The folder is made when it is missing. Only files with the names of the two results are replaced |
 | `--drill` | 1 to 12 small letters or digits, first a letter | off | A throwaway package for the test in [drill-windows.md](drill-windows.md). It is called "Kairos Fork Drill \<name\>" and has its own folder, registry keys and entry in "Installed apps". It refuses to run without `KAIROS_SUPPORT` and `KAIROS_SERVICE_LABEL_PREFIX`, so it cannot touch a real installation |
-| `--version` | such as `0.0.1-drill.2` | from the Git tags | Only for a drill, to try an update. Without `--drill` the value is ignored, with a note, because a real version must name its source |
+| `--version` | such as `0.0.1-drill.2` | from the Git tags | Only for a drill, to try an update. At most 36 characters, because the app takes a version of 64 and the commit and a hash come behind it. Without `--drill` the value is ignored, with a note, because a real version must name its source |
 | `--host` | file | built by this command | A finished `kairos-pty.exe`. **It must come from the Rust sources of this checkout.** The command checks that it is a program for x64 that needs only Windows' own DLLs. It cannot check which source it was made from |
 | `--cross` | none | off | **For checks on Linux only.** Runs the same steps with the GNU toolchain. Needs `--host`. The result is called `NOT-FOR-USE_...`, was never started on Windows, and must not be installed or passed on |
 | `--keep-target` | none | off | Leaves Tauri's own copy of the installer in Cargo's folder |
@@ -53,7 +53,7 @@ No option and no variable takes a password or a token.
 Two files in the output folder:
 
 - `Kairos Fork_<version>_x64-setup.exe`, the installer. It is **not signed**.
-- `build-record.json`: the version, the commit, whether the checkout had changes that are in no commit (a new file in a source folder counts too), the size and SHA-256 of the installer, the number of files, the longest path, every program with the DLLs that it needs, and the versions of the tools. It names no folder of your PC.
+- `build-record.json`: the version, the commit, whether the checkout had changes that are in no commit (a new file in a source folder counts too), the size and SHA-256 of the installer, the number of files, the longest path, every program with the DLLs that it needs, whether `kairos-pty.exe` was built from this source or given with `--host`, and the versions of the tools. It names no folder of your PC.
 
 The last lines on the screen repeat the path and the SHA-256.
 
@@ -62,12 +62,13 @@ The last lines on the screen repeat the path and the SHA-256.
 ## What it does
 
 1. It looks at the command line, at the system, and at two settings of the PC that would change every installer (`TAURI_CONFIG` and a file `nsisconf.nsh` in your user folder).
-2. It builds the TypeScript parts and `kairos-pty.exe`.
-3. It puts the services, Node and all their packages into `apps/desktop/build/daemon` and writes `manifest.json` with the size and SHA-256 of every file.
-4. It writes the licence files into `apps/desktop/build/licenses`. See [../features/about-and-licences.md](../features/about-and-licences.md).
-5. It puts the pinned NSIS and its plug-in where Tauri looks for them. Tauri would otherwise download both and check them with SHA-1 only.
-6. It starts `tauri build` with our own installer script.
-7. It checks the result, see below, and copies it to the output folder.
+2. It takes `apps/desktop/build` and Cargo's build folder for itself, with a folder `.package-lock` in each. A second package build at the same time is refused, because the two would mix their files.
+3. It deletes the results of earlier TypeScript builds (the folders `dist` of all parts) and builds them again, so that nothing of a deleted source file gets into the package. Then it builds `kairos-pty.exe`.
+4. It puts the services, Node and all their packages into `apps/desktop/build/daemon` and writes `manifest.json` with the size and SHA-256 of every file.
+5. It writes the licence files into `apps/desktop/build/licenses`. See [../features/about-and-licences.md](../features/about-and-licences.md).
+6. It puts the pinned NSIS and its plug-in where Tauri looks for them. Tauri would otherwise download both and check them with SHA-1 only.
+7. It starts `tauri build` with our own installer script.
+8. It checks the result, see below, and copies it to the output folder.
 
 ### The checks
 
@@ -75,6 +76,8 @@ The last lines on the screen repeat the path and the SHA-256.
 |---|---|
 | Every payload file has the size and SHA-256 of the manifest | The app compares them again at its first start and refuses a wrong file |
 | The finished installer script copies exactly the app, the payload and the three licence files, each from the checked folder | Nothing gets in unseen and nothing is forgotten |
+| `KairosFork.exe` says that it has the name and the version of this package | A real package and a drill share Cargo's folder. The program of the one in the installer of the other would use its data |
+| Git names the same commit after the build as before, and no new changes | A build takes minutes. Work in the checkout meanwhile would get into the package, and the record would name a commit without it |
 | The payload was not put together on Linux (`cross_built`) | Such a payload was never started |
 | Every `.exe`, `.dll` and `.node`, and the installer itself, is for the right processor and needs only DLLs that a clean Windows 11 has | A PC without Microsoft's Visual C++ runtime could not start it |
 | No path is longer than 140 characters, every name has only characters that the app allows (letters, digits, space and a few signs) and is not a device name of Windows, and no two names differ only in upper and lower case | Windows limits a path to 259 characters in many programs. The app has the same rules and refuses any other payload |
@@ -121,11 +124,16 @@ node apps/desktop/scripts/package-windows.mjs --cross --host target/x86_64-pc-wi
 | "needs VCRUNTIME140.dll, which Windows does not bring" | With `--host`: that program was built without its C runtime inside. Leave out `--host`, so that this command builds it the right way. Without `--host`: a package brought a new program. Look at its name in the message |
 | "Git cannot say which commit this is" | Build from a clone with Git installed, not from a downloaded ZIP file of the source. The licence files must name the exact source |
 | "the path of this checkout is too long" | Move the checkout to a shorter folder |
+| "another package build ... uses" | Wait until the other build has ended. A build that was cut off does not block the next one. If the message stays although none runs, delete the folder that it names |
+| "the source changed while it was built" | Build again, and leave the checkout alone until the build has ended |
+| "characters too long" | Take a shorter `--version` for the drill |
 | "pnpm" is not found | Open a new terminal after `scripts\install.ps1 -Only dependencies`, or use the terminal in which that script ran |
 
 ## Limits
 
 - **It has not run on a real Windows PC yet.** On Linux the whole build ran with `--cross` on 2026-12-26. See the test evidence in [../features/windows-installer.md](../features/windows-installer.md).
+- The Windows form of the pinned NSIS 3.13 built the whole installer script in Wine on 2026-12-26, without a warning. The `--cross` build uses the NSIS of the Linux system instead.
+- The packages in `node_modules` are taken as `pnpm install` left them. A file that somebody changed there by hand gets into the package, and no check here notices it. After such a change, delete `node_modules` and run `pnpm install --frozen-lockfile`.
 - The checks read the script that builds the installer, not the finished installer file. NSIS copies what that script says.
 - `KairosFork.exe` in the installer differs in three bytes from the one in Cargo's folder. Tauri writes the kind of package into it while it packs, and takes it out again afterwards.
 - The DLL check sees the DLLs that a program names itself. A DLL that a program loads later by name is not seen.

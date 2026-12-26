@@ -1,12 +1,12 @@
 // Builds the Windows installer that carries the app and both background services (KWB-09, KWB-11, KWB-17).
 // Run it on Windows 11 x64 after `pnpm install`. It is the Windows counterpart of package-mac.mjs:
 //
-//   1. builds TypeScript and the service payload (the same real runtime as on macOS and Linux)
+//   1. builds TypeScript from scratch and the service payload (the same real runtime as on macOS and Linux)
 //   2. writes the licence files (scripts/third-party-notices.mjs)
 //   3. runs `tauri build --bundles nsis` with both as bundled resources, our own installer script
 //      (src-tauri/windows) and pinned tools (windows-tools.mjs)
 //   4. checks what went into the installer: every payload file against the manifest, the DLLs that each
-//      program needs, the licence files, and the tools
+//      program needs, the licence files, the tools, and that the source stayed the same during the build
 //
 // It installs nothing, uploads nothing and signs nothing. The version comes from the Git tags
 // (scripts/version.mjs). Only a drill may type one.
@@ -28,11 +28,12 @@
 // SECURITY: names and versions follow allow lists, because they end up in an installer script (CWE-94).
 //   Programs start with an argument list (CWE-78); only `pnpm run build`, three fixed words, goes through a
 //   shell on Windows, where pnpm is a .cmd file. A check that fails stops the build before anything is
-//   copied to <out> (NIST SI-7). The build record names no folder of this PC (CWE-200).
+//   copied to <out> (NIST SI-7). The build record names no folder of this PC (CWE-200). Two builds at once
+//   would mix their files, so the second one is refused (CWE-362).
 // Dependencies: Node's own modules, the locked Tauri CLI, and the files named above.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -40,9 +41,9 @@ import { defaultCacheDir } from "../../../scripts/ci-guard.mjs";
 import { IDENTITY } from "../../../scripts/fork-identity.mjs";
 import { writeLicenses } from "../../../scripts/third-party-notices.mjs";
 import { repoVersion } from "../../../scripts/version.mjs";
-import { assembleRealRuntime, sourceRevision } from "./assemble-daemon-payload.mjs";
-import { cargoTargetDir, desktopDir, repoRoot, tauriBuildEnv, verifyPayload } from "./package-shared.mjs";
-import { checkPrograms, foreignDlls, readProgram } from "./pe-imports.mjs";
+import { assembleRealRuntime, sourceRevision, versionProblem } from "./assemble-daemon-payload.mjs";
+import { cargoTargetDir, desktopDir, lockBuildFolders, removeFolder, repoRoot, tauriBuildEnv, verifyPayload } from "./package-shared.mjs";
+import { checkPrograms, foreignDlls, readProgram, versionText } from "./pe-imports.mjs";
 import { assertOnlyPinnedTools, placeWindowsTools, WINDOWS_TOOLS } from "./windows-tools.mjs";
 
 /** The installer script and what belongs to it. */
@@ -51,7 +52,7 @@ export const SCRIPT_DIR = join(desktopDir, "src-tauri", "windows");
 export const LICENSE_FILES = Object.freeze(["LICENSE.txt", "SOURCE.txt", "THIRD-PARTY-NOTICES.txt"]);
 /** Windows' limit for a path in programs that do not ask for longer ones, as NSIS (32 bit). */
 const MAX_PATH = 259;
-const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(-[0-9A-Za-z.]{1,40})?$/;
+const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/;
 const USAGE = "usage: package-windows.mjs [--out <dir>] [--drill <name> [--version <v>]] [--host <file>] [--cross] [--keep-target]";
 
 export const rustTarget = (cross) => (cross ? "x86_64-pc-windows-gnu" : "x86_64-pc-windows-msvc");
@@ -86,6 +87,8 @@ export function parse(argv, { version = repoVersion(repoRoot).version } = {}) {
   const { typed, ...rest } = options;
   rest.version = options.drill !== undefined && typed !== undefined ? typed : version;
   if (!VERSION.test(rest.version)) throw new Error(`${JSON.stringify(rest.version)} is not a version like 1.2.3 or 1.2.3-dev.4\n${USAGE}`);
+  const tooLong = versionProblem(rest.version);
+  if (tooLong) throw new Error(tooLong);
   if (typed !== undefined && typed !== rest.version) console.error(`package-windows: --version ${JSON.stringify(typed)} is ignored; the Git tags give ${rest.version}`);
   const folder = `${rest.cross ? "NOT-FOR-USE-" : ""}${rest.drill ? `drill-${rest.drill}-` : ""}${rest.version}`;
   rest.out = resolve(options.out ?? join(desktopDir, "release", folder));
@@ -171,8 +174,11 @@ export function installedFiles(script) {
   return files;
 }
 
-/** Every reason why these folders must not become a package. Empty when all is well. */
-export function packageProblems({ files, daemon, licenses, binary, cross }) {
+/**
+ * Every reason why these folders must not become a package. Empty when all is well.
+ * `product` and `version` are the names of this package.
+ */
+export function packageProblems({ files, daemon, licenses, binary, cross, product, version }) {
   const problems = [];
   const manifest = JSON.parse(readFileSync(join(daemon, "manifest.json"), "utf8"));
   // SECURITY: a payload that was put together on Linux was never started and has another toolchain's host.
@@ -207,7 +213,11 @@ export function packageProblems({ files, daemon, licenses, binary, cross }) {
   problems.push(...inside.problems);
   let app = null;
   try {
-    app = readProgram(readFileSync(binary));
+    const bytes = readFileSync(binary);
+    app = readProgram(bytes);
+    // A real package and a drill share Cargo's folder. The one's program in the other's installer would use its data.
+    const says = `${versionText(bytes, "ProductName")} ${versionText(bytes, "ProductVersion")}`;
+    if (says !== `${product} ${version}`) problems.push(`${IDENTITY.binary}.exe says that it is ${says}, not ${product} ${version}`);
     const foreign = foreignDlls(app, own);
     if (foreign.length) problems.push(`${IDENTITY.binary}.exe needs ${foreign.join(", ")}, which Windows does not bring`);
     if (app.machine !== "x64") problems.push(`${IDENTITY.binary}.exe is for ${app.machine}, not x64`);
@@ -235,6 +245,27 @@ export function pathLengthProblem(daemon, paths, platform = process.platform) {
   return platform === "win32" && length > MAX_PATH ? `the path of this checkout is too long by ${length - MAX_PATH} characters for the installer builder; move it to a shorter folder` : null;
 }
 
+/**
+ * Deletes what TypeScript made earlier in every part of the checkout, so that the build starts from the source.
+ * `tsc -b` keeps the result of a source file that is gone, and does not notice a result that was changed by
+ * hand. Both would get into the package, and SOURCE.txt would name a commit that does not have them.
+ * @param {string} [repo] the checkout
+ */
+export function removeOldOutput(repo = repoRoot) {
+  const read = (...path) => JSON.parse(readFileSync(join(repo, ...path), "utf8"));
+  for (const { path } of read("tsconfig.json").references) {
+    const { outDir } = read(path, "tsconfig.json").compilerOptions ?? {};
+    // SECURITY: only a folder with such a name, directly in its part, is deleted (CWE-22, CWE-73).
+    if (!/^(apps|packages|services)\/[a-z][a-z0-9-]*$/.test(path) || !/^dist(-[a-z]+)?$/.test(outDir)) throw new Error(`${path}/tsconfig.json does not write to a folder "dist"; look at removeOldOutput`);
+    removeFolder(join(repo, path, outDir));
+    removeFolder(join(repo, path, "tsconfig.tsbuildinfo"));
+  }
+}
+
+/** Why the source is not the one that the build started from, or null. A build takes minutes, and somebody may work on. */
+export const sourceMoved = (before, after) => (before.commit === after.commit && before.dirty === after.dirty ? null
+  : `the source changed while it was built (${before.commit.slice(0, 12)}${before.dirty ? " with changes" : ""}, now ${after.commit.slice(0, 12)}${after.dirty ? " with changes" : ""}); build again and leave the checkout alone meanwhile`);
+
 const run = (command, args, cwd, env = process.env) => execFileSync(command, args, { cwd, stdio: "inherit", env });
 // On Windows pnpm is often a .cmd file, which only a shell starts; every argument here is a fixed word.
 const pnpm = (args, cwd) => (process.platform === "win32" ? execFileSync(["pnpm", ...args].join(" "), [], { cwd, stdio: "inherit", shell: true }) : run("pnpm", args, cwd));
@@ -249,30 +280,43 @@ export async function packageWindows({ version, out, drill, host, cross = false,
   const stray = strayBuildSettings();
   if (stray.length) throw new Error(stray.join("; "));
 
-  const started = Date.now();
   const names = { ...packageNames(drill), version, cross };
-  const target = rustTarget(cross), targetDir = cargoTargetDir(), cache = join(defaultCacheDir(), "windows-tools");
+  // Tauri runs in another folder, so a relative CARGO_TARGET_DIR would mean two places.
+  const targetDir = resolve(cargoTargetDir());
+  const release = lockBuildFolders([join(desktopDir, "build"), targetDir]);
+  try {
+    return await buildAndCheck({ names, version, out, drill, host, cross, keepTarget, targetDir });
+  } finally {
+    release();
+  }
+}
+
+/** The steps of packageWindows, for a build that has the folders for itself. */
+async function buildAndCheck({ names, version, out, drill, host, cross, keepTarget, targetDir }) {
+  const started = Date.now();
+  const target = rustTarget(cross), cache = join(defaultCacheDir(), "windows-tools");
   const build = join(desktopDir, "build"), daemon = join(build, "daemon"), licenses = join(build, "licenses"), installer = join(build, "installer");
   const release = join(targetDir, target, "release"), bundle = join(release, "bundle", "nsis"), staging = join(release, "nsis");
 
   const source = sourceRevision(repoRoot); // First, so that a checkout without Git stops here and not after the long build.
+  removeOldOutput();
   pnpm(["run", "build"], repoRoot);
   const manifest = await assembleRealRuntime({ version, out: daemon, host, cross, source });
   const tooLong = pathLengthProblem(daemon, manifest.files.map((file) => file.path));
   if (tooLong) throw new Error(tooLong);
-  rmSync(licenses, { recursive: true, force: true });
+  removeFolder(licenses);
   // SECURITY: a part without its licence text must not be handed out (licence duty; NIST CM-10).
   const notices = await writeLicenses({ out: licenses, payload: daemon, version: manifest.version, commit: source.commit, dirty: source.dirty, repo: repoRoot });
   if (notices.missingTexts.length) throw new Error(`these parts come without their licence text; add it to scripts/licence-texts: ${notices.missingTexts.join(", ")}`);
 
-  rmSync(installer, { recursive: true, force: true });
+  removeFolder(installer);
   mkdirSync(installer, { recursive: true });
   const definesFile = join(installer, "defines.nsh"), configFile = join(installer, "tauri.package.json");
   writeFileSync(definesFile, installerDefines({ drill }));
   writeFileSync(configFile, JSON.stringify(windowsBuildConfig({ ...names, definesFile, licenseFile: join(licenses, "LICENSE.txt") }), null, 2));
 
   // An old result must not pass for a new one.
-  for (const folder of [bundle, staging]) rmSync(folder, { recursive: true, force: true });
+  for (const folder of [bundle, staging]) removeFolder(folder);
   await placeWindowsTools({ targetDir, cache });
   const cli = join(desktopDir, "node_modules", "@tauri-apps", "cli");
   const env = tauriBuildEnv({ version: manifest.version, targetDir });
@@ -284,7 +328,10 @@ export async function packageWindows({ version, out, drill, host, cross = false,
   if (existsSync(join(release, ".tauri"))) throw new Error("Tauri fetched tools into its own folder instead of using the pinned ones");
   const binary = join(release, `${IDENTITY.binary}.exe`);
   const files = installedFiles(readFileSync(join(staging, "x64", "installer.nsi"), "utf8"));
-  const { problems, payload, programs } = packageProblems({ files, daemon, licenses, binary, cross });
+  const { problems, payload, programs } = packageProblems({ files, daemon, licenses, binary, ...names });
+  // SECURITY: the commit in SOURCE.txt and in the build record is true only when nothing changed meanwhile (CWE-345).
+  const moved = sourceMoved(source, sourceRevision(repoRoot));
+  if (moved) problems.push(moved);
   const made = existsSync(bundle) ? readdirSync(bundle) : [];
   if (made.length !== 1 || made[0] !== installerName(names)) problems.push(`tauri build left ${JSON.stringify(made)} instead of ${installerName(names)}`);
   else {
@@ -308,17 +355,20 @@ export async function packageWindows({ version, out, drill, host, cross = false,
     programs,
     build: {
       target, node: process.version,
+      // SECURITY: nobody can see in a finished program which source it was made from (CWE-345).
+      terminalHost: host === undefined ? "built from this source" : "given with --host; its source was not checked",
       tauriCli: JSON.parse(readFileSync(join(cli, "package.json"), "utf8")).version,
-      tools: Object.fromEntries(Object.values(WINDOWS_TOOLS).map(({ file, sha256: hash }) => [file, hash])),
+      tools: Object.fromEntries((cross ? [WINDOWS_TOOLS.plugin] : Object.values(WINDOWS_TOOLS)).map(({ file, sha256: hash }) => [file, hash])),
     },
     builtAt: new Date().toISOString(), buildSeconds: Math.round((Date.now() - started) / 1000),
   };
   writeFileSync(join(out, "build-record.json"), `${JSON.stringify(record, null, 2)}\n`);
-  if (!keepTarget) rmSync(bundle, { recursive: true, force: true });
+  if (!keepTarget) removeFolder(bundle);
   return record;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// The real path, because Node names this file by it: through a linked folder the script would end here without a word.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     const options = parse(process.argv.slice(2));
     const record = await packageWindows(options);

@@ -89,6 +89,14 @@ export function workingFolder(draft: ProjectDraft): string {
   return `${draft.folder_path.replace(/\/+$/, "")}/${draft.new_folder_name}`;
 }
 
+/**
+ * A folder as Windows writes it: C:\code, C:/code or \\server\share. The protocol takes only paths with a
+ * leading "/" until KWB-20. Without a word of its own such a folder kept its "Required" mark although the field
+ * was filled in, and nothing said why Continue stayed grey.
+ */
+export const isWindowsPath = (path: string): boolean => /^(?:[A-Za-z]:|\\\\)/.test(path.trim());
+export const WINDOWS_FOLDER = "Kairos cannot use a Windows folder for a project yet. A later version will.";
+
 /** What the repository step's GitHub check is for; a change re-runs the check (Focus Queue's `githubCheckInput`). */
 export type GitHubCheckInput = { directory: string; repository: string; create: boolean; refresh: number };
 export function githubCheckInput(step: WizardStep, draft: ProjectDraft, refresh: number): GitHubCheckInput | null {

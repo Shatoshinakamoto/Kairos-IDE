@@ -463,7 +463,8 @@ export async function reportStageFailure(error, repo = REPO) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+// The real path: Node resolves links for import.meta.url, so a start through a linked folder did nothing and ended with 0.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     const options = parseArgs(process.argv.slice(2));
     if (options.help) process.stdout.write(USAGE);

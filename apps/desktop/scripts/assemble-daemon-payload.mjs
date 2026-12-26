@@ -60,7 +60,7 @@
 //        [--pty-host node|rust] [--host <kairos-pty>] [--cross]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -69,8 +69,9 @@ import { placeKairosServices, placeReportFailure, runtimeDirPrelude, runtimeWrap
 import { sourceState } from "../../../scripts/page-version.mjs";
 import { WINDOWS_TARGET } from "../../../scripts/rust-checks.mjs";
 import { fullVersion, repoVersion } from "../../../scripts/version.mjs";
+import { removeFolder, renameWithPatience, withPatience } from "./package-shared.mjs";
 import { unzip } from "./unzip.mjs";
-import { checkWindowsPayload, dropSchemaFixtures, pathProblems, WINDOWS_MODE } from "./windows-payload.mjs";
+import { checkWindowsPayload, dropSchemaFixtures, MAX_VERSION, pathProblems, WINDOWS_MODE } from "./windows-payload.mjs";
 
 export { placeKairosServices };
 
@@ -126,7 +127,7 @@ async function fetchNodeArchive(archive, log) {
     rmSync(partial, { force: true });
     throw new Error(`${archive.file} has sha256 ${actual}; pnpm-lock.yaml pins ${archive.sha256}`);
   }
-  renameSync(partial, target);
+  renameWithPatience(partial, target);
   return target;
 }
 
@@ -341,7 +342,7 @@ async function placeNode(out, platform, arch, log) {
   const tarball = await fetchNodeArchive(archive, log);
   const top = archive.file.replace(/\.(tar\.gz|zip)$/, "");
   const scratch = join(out, "..", `.node-extract-${process.pid}`);
-  rmSync(scratch, { recursive: true, force: true });
+  removeFolder(scratch);
   mkdirSync(scratch, { recursive: true });
   mkdirSync(join(out, "node", "bin"), { recursive: true });
   // Windows keeps node.exe at the archive root; the payload uses bin/ everywhere.
@@ -354,7 +355,7 @@ async function placeNode(out, platform, arch, log) {
   copyFileSync(join(scratch, top, nodeBinary), nodeTarget);
   chmodSync(nodeTarget, 0o755);
   copyFileSync(join(scratch, top, "LICENSE"), join(out, "node", "LICENSE"));
-  rmSync(scratch, { recursive: true, force: true });
+  removeFolder(scratch);
   return nodeTarget;
 }
 
@@ -403,22 +404,7 @@ function removeEmptyDirs(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) removeEmptyDirs(join(dir, entry.name));
   }
-  if (readdirSync(dir).length === 0) rmdirSync(dir);
-}
-
-/**
- * Renames a folder. On Windows this fails while another program, mostly the virus scanner, has a file in
- * it open, and the files here were written a moment ago. So it tries again for up to 10 seconds.
- */
-export function renameWithPatience(from, to, { platform = process.platform, rename = renameSync, pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } = {}) {
-  for (let left = platform === "win32" ? 40 : 0; ; left -= 1) {
-    try {
-      return rename(from, to);
-    } catch (error) {
-      if (left <= 0 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
-      pause(250);
-    }
-  }
+  if (readdirSync(dir).length === 0) withPatience(() => rmdirSync(dir));
 }
 
 const packageName = (dir) => JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).name;
@@ -492,12 +478,12 @@ export function pruneForeignPrebuilds(rt, platform = process.platform, arch = pr
   if (!existsSync(join(dir, "prebuilds", keep))) throw new Error(`better-sqlite3 ships no prebuild ${keep}`);
   const removed = [];
   for (const name of readdirSync(join(dir, "prebuilds")).filter((name) => name !== keep)) {
-    rmSync(join(dir, "prebuilds", name));
+    withPatience(() => rmSync(join(dir, "prebuilds", name)));
     removed.push(`prebuilds/${name}`);
   }
   for (const name of ["deps", "src"]) {
     if (existsSync(join(dir, name))) {
-      rmSync(join(dir, name), { recursive: true });
+      removeFolder(join(dir, name));
       removed.push(`${name}/`);
     }
   }
@@ -531,6 +517,17 @@ export function runtimeVersion(version, commit, changedFiles) {
 }
 
 /**
+ * Why the app would refuse a payload of this version at its first start, or null. The version is the name of a
+ * folder in the data folder. Asked before a build, for the longest form: with the commit and ".dirty.<hash>".
+ * @param {string} version the version without a commit
+ * @returns {string | null}
+ */
+export function versionProblem(version) {
+  const longest = runtimeVersion(version, "0".repeat(40), []).length;
+  return longest <= MAX_VERSION ? null : `the version ${JSON.stringify(version)} is ${longest - MAX_VERSION} characters too long: with the commit behind it the app would refuse it`;
+}
+
+/**
  * Whether a payload may be built here. A payload is for the system it is built on, because its Node is
  * started once to check it. The one exception is a Windows payload on Linux, for checks only.
  * @throws {Error} for every other pair, for another processor on Windows, and for a check payload without a host program
@@ -546,15 +543,17 @@ export function assertCanAssemble({ platform, arch, cross, host, on = process.pl
 
 export async function assembleRealRuntime({ version, out, cross = false, platform = cross ? "win32" : process.platform, arch = cross ? "x64" : process.arch, identity = process.env.KAIROS_MAC_IDENTITY ?? "-", host, source = sourceRevision(), repo = repoRoot, log = console.error }) {
   assertCanAssemble({ platform, arch, cross, host });
+  const tooLong = versionProblem(version);
+  if (tooLong) throw new Error(tooLong);
   const scratch = `${out}.assemble-${process.pid}`;
-  rmSync(scratch, { recursive: true, force: true });
+  removeFolder(scratch);
   mkdirSync(scratch, { recursive: true });
   try {
     const node = await placeNode(join(scratch, "node-src"), platform, arch, log);
     const hostBinary = host ?? buildRustHost(platform, log);
     const rt = join(scratch, "rt");
     // `runtime` is unused with relocatable; entries are rewritten after hoisting.
-    stageRuntime({ repo, out: rt, commit: source.commit, version, node, host: hostBinary, relocatable: true, platform, runNode: !cross });
+    stageRuntime({ repo, out: rt, commit: source.commit, version, node, host: hostBinary, relocatable: true, platform, runNode: !cross, changed: source.dirty });
     copyFileSync(join(scratch, "node-src", "node", "LICENSE"), join(rt, "node", "LICENSE"));
     const moved = hoistRuntime(rt, ["apps/cli", "services/kairosd", "services/kairos-term"]);
     rewriteEntries(rt, moved, platform);
@@ -562,11 +561,12 @@ export async function assembleRealRuntime({ version, out, cross = false, platfor
     if (platform === "win32") log(`left out ${dropSchemaFixtures(rt)} test files of the protocol package`);
     placeKairosServices(rt);
     placeReportFailure(rt, repo);
-    rmSync(out, { recursive: true, force: true });
+    removeFolder(out);
     mkdirSync(dirname(out), { recursive: true });
     renameWithPatience(rt, out);
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    // Node ran from here a moment ago, and Windows keeps a program's file locked for a little longer.
+    removeFolder(scratch);
   }
   if (process.platform !== "win32") standardModes(out);
   let signed = [];

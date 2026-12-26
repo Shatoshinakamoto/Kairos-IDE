@@ -406,3 +406,11 @@ test("the GitHub step is optional, separate from the agents, and never blocks th
   assert.doesNotMatch(html, /type="checkbox"/, "the report choice waits for a sign-in");
   assert.match(renderToStaticMarkup(createElement(GitHubContent, { bridge: new FakeBridge() })), /gh auth login/);
 });
+
+test("the last step names the keys of this computer, not always those of a Mac", (t) => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  t.after(() => Object.defineProperty(globalThis, "navigator", own));
+  const on = (platform) => { Object.defineProperty(globalThis, "navigator", { value: { platform, userAgent: "" }, configurable: true }); return STEP_SPECS.help.message; };
+  assert.match(on("Win32"), /Press Ctrl\+K for the command palette/);
+  assert.match(on("MacIntel"), /Press ⌘K for the command palette/);
+});

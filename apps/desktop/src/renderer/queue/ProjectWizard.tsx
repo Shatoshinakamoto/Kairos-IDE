@@ -11,9 +11,9 @@ import { useListState } from "../hooks.js";
 import type { ListModel } from "../load.js";
 import {
   canContinue, checkGitHub, checkMessage, checksRepository, choosePath, discoverFolder, documentationSummary, documentCandidates,
-  githubCheckInput, githubRepositoryName, githubSignInCommand, GITHUB_IDLE, hasValidTaskPrefix, nameOrPrefixInUse, newProjectDraft,
+  githubCheckInput, githubRepositoryName, githubSignInCommand, GITHUB_IDLE, hasValidTaskPrefix, isWindowsPath, nameOrPrefixInUse, newProjectDraft,
   normalizedRemote, PREFIX_IN_USE, resetDiscovery, reviewRows, sameInput, setUpProjectFromDraft, STEP_TITLES,
-  stepNumber, validateDraft, withCreateRepository, withProjectName, withRepositoryName, wizardSteps, workingFolder,
+  stepNumber, validateDraft, withCreateRepository, withProjectName, withRepositoryName, wizardSteps, WINDOWS_FOLDER, workingFolder,
   type Discovery, type GitHubState, type ProjectDraft, type WizardStep,
 } from "../api/projects.js";
 
@@ -82,6 +82,7 @@ export function ProjectWizard(props: ProjectWizardProps) {
   const input = githubCheckInput(step, draft, checkRequest);
   const inputKey = input === null ? null : JSON.stringify(input);
   const ready = canContinue(step, draft, github, input);
+  const windowsFolder = isWindowsPath(draft.folder_path);
 
   // Focus Queue's `.task(id: githubCheckInput)`: every input change re-checks after 350 ms; a newer input owns the status.
   useEffect(() => {
@@ -227,13 +228,14 @@ export function ProjectWizard(props: ProjectWizardProps) {
       <Toggle checked={creating} onChange={(on) => setDraft((d) => withCreateRepository(d, on))}>Create new GitHub repository (private)</Toggle>
       {creating ? null : <Toggle checked={newFolder} onChange={(on) => update({ folder_mode: on ? "new" : "existing" })}>Create new folder</Toggle>}
       <div className="pw-row">
-        <Required missing={!draft.folder_path.startsWith("/")}>
+        <Required missing={!draft.folder_path.startsWith("/") && !windowsFolder}>
           <input className="mono" value={draft.folder_path} onChange={(e) => update({ folder_path: e.target.value })} spellCheck={false}
             placeholder={newFolder ? "Parent folder for the new project" : "Existing project folder"}
             aria-label={newFolder ? "Parent folder for the new project" : "Existing project folder"} />
         </Required>
         <button type="button" onClick={() => void chooseFolder()}>Choose…</button>
       </div>
+      {windowsFolder ? <small className="pw-warning" role="status">{WINDOWS_FOLDER}</small> : null}
       {creating ? (
         <>
           <Required missing={draft.new_folder_name === ""}>
@@ -380,7 +382,7 @@ export function ProjectWizard(props: ProjectWizardProps) {
           <button type="button" onClick={close} disabled={busy}>Cancel</button>
           <span className="pw-spacer" />
           {step !== "folder" ? <button type="button" onClick={back} disabled={busy}>Back</button> : null}
-          <button type="button" className="primary" disabled={!ready || busy} title={ready ? "" : "Fill in the fields marked Required"} onClick={() => void advance()}>
+          <button type="button" className="primary" disabled={!ready || busy} title={ready ? "" : step === "folder" && windowsFolder ? WINDOWS_FOLDER : "Fill in the fields marked Required"} onClick={() => void advance()}>
             {step === "review" ? "Create project" : "Continue"}
           </button>
         </div>

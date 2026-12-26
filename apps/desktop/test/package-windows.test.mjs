@@ -2,12 +2,14 @@
 // checks that stop a wrong package. The build itself needs Windows, or Linux with --cross.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { IDENTITY } from "../../../scripts/fork-identity.mjs";
-import { packageWindows, installedFiles, installerDefines, installerName, LICENSE_FILES, packageNames, packageProblems, parse, pathLengthProblem, resultName, rustTarget, strayBuildSettings, windowsBuildConfig } from "../scripts/package-windows.mjs";
+import { packageWindows, installedFiles, installerDefines, installerName, LICENSE_FILES, packageNames, packageProblems, parse, pathLengthProblem, removeOldOutput, resultName, rustTarget, SCRIPT_DIR, sourceMoved, strayBuildSettings, windowsBuildConfig } from "../scripts/package-windows.mjs";
 import { program } from "./fake-program.mjs";
 
 const VERSION = "0.1.0-dev.7", build = { version: VERSION };
@@ -33,7 +35,9 @@ test("the version comes from Git, and only a drill may type one", (t) => {
 test("unknown words, missing values and hostile names and versions are refused", () => {
   for (const argv of [["--sign"], ["--out"], ["--out", "--cross"], ["extra"], ["--version"], ["--Drill", "x"]]) assert.throws(() => parse(argv, build), /usage: package-windows/);
   for (const name of ["", "Two", "a b", "../x", "a\\b", "x\"", "$INSTDIR", "x\n!system calc", "a".repeat(13), "1a", "ä"]) assert.throws(() => packageNames(name), /small letters/, name);
-  for (const version of ["1", "1.2.3+abc", "1.2.3\"", "1.2.3-$x", "1.2.3 ", "1.2.3\n", `1.2.3-${"9".repeat(41)}`]) assert.throws(() => parse(["--drill", "two", "--version", version], build), /is not a version/, version);
+  for (const version of ["1", "1.2.3+abc", "1.2.3\"", "1.2.3-$x", "1.2.3 ", "1.2.3\n", "1.2.3-", "1.2.3-a..b", "1.2.3-.a", "1.2.3-a."]) assert.throws(() => parse(["--drill", "two", "--version", version], build), /is not a version/, version);
+  // The app takes 64 characters, and the commit and a hash come behind the version.
+  assert.throws(() => parse(["--drill", "two", "--version", `1.2.3-${"d".repeat(31)}`], build), /1 characters too long/);
 });
 
 test("a drill has names of its own, and a check package says that it is not for use", () => {
@@ -77,6 +81,12 @@ test("the finished script is read line by line, and a line of another form is an
   assert.throws(() => installedFiles(`${script}\n  File "\${MAINBINARYSRCPATH}"`), /twice/);
 });
 
+test("the files that the script includes copy nothing, because the check reads only the script itself", () => {
+  for (const name of readdirSync(SCRIPT_DIR).filter((file) => file.endsWith(".nsh"))) assert.doesNotMatch(readFileSync(join(SCRIPT_DIR, name), "utf8"), /^\s*(File|ReserveFile)\s/im, name);
+});
+
+const APP = { imports: ["KERNEL32.dll", "USER32.dll"], details: { ProductName: IDENTITY.product, ProductVersion: VERSION } };
+
 /** A complete small package in a folder, and the list of what the installer would hold. */
 function fakePackage(root, { manifest = {} } = {}) {
   const daemon = join(root, "daemon"), licenses = join(root, "licenses"), binary = join(root, `${IDENTITY.binary}.exe`);
@@ -90,9 +100,9 @@ function fakePackage(root, { manifest = {} } = {}) {
   writeFileSync(join(daemon, "manifest.json"), JSON.stringify({ version: "1.0.0+abc", files, ...manifest }));
   mkdirSync(licenses);
   for (const name of LICENSE_FILES) writeFileSync(join(licenses, name), "GNU AFFERO GENERAL PUBLIC LICENSE ".repeat(10));
-  writeFileSync(binary, program({ imports: ["KERNEL32.dll", "USER32.dll"] }).bytes);
+  writeFileSync(binary, program(APP).bytes);
   const installed = new Map([[`${IDENTITY.binary}.exe`, binary], ["daemon/manifest.json", join(daemon, "manifest.json")], ...files.map(({ path }) => [`daemon/${path}`, join(daemon, path)]), ...LICENSE_FILES.map((name) => [`licenses/${name}`, join(licenses, name)])]);
-  return { daemon, licenses, binary, files: installed, cross: false };
+  return { daemon, licenses, binary, files: installed, cross: false, product: IDENTITY.product, version: VERSION };
 }
 
 test("a right package has no problems, and its record names every program with its DLLs", (t) => {
@@ -110,8 +120,12 @@ test("each fault is found: another file, a missing or extra one, a check payload
     "comes from another file": (fake) => fake.files.set("KairosFork.exe", join(fake.daemon, "node/bin/node.exe")),
     "autorun.inf is in the installer, but nothing lists it": (fake) => fake.files.set("autorun.inf", "x"),
     "WebView2Loader.dll is in the installer": (fake) => fake.files.set("WebView2Loader.dll", "x"),
-    "KairosFork.exe needs VCRUNTIME140.dll": (fake) => writeFileSync(fake.binary, program({ imports: ["VCRUNTIME140.dll"] }).bytes),
-    "KairosFork.exe is for x86": (fake) => writeFileSync(fake.binary, program({ machine: 0x14c }).bytes),
+    "KairosFork.exe needs VCRUNTIME140.dll": (fake) => writeFileSync(fake.binary, program({ ...APP, imports: ["VCRUNTIME140.dll"] }).bytes),
+    "KairosFork.exe is for x86": (fake) => writeFileSync(fake.binary, program({ ...APP, machine: 0x14c }).bytes),
+    // Left in Cargo's folder by a drill, or by the build before.
+    [`KairosFork.exe says that it is Kairos Fork Drill two ${VERSION}, not Kairos Fork ${VERSION}`]: (fake) => writeFileSync(fake.binary, program({ ...APP, details: { ...APP.details, ProductName: "Kairos Fork Drill two" } }).bytes),
+    "KairosFork.exe says that it is Kairos Fork 0.1.0-dev.6, not": (fake) => writeFileSync(fake.binary, program({ ...APP, details: { ...APP.details, ProductVersion: "0.1.0-dev.6" } }).bytes),
+    "KairosFork.exe says that it is null null": (fake) => writeFileSync(fake.binary, program({ ...APP, details: {} }).bytes),
     "licenses/SOURCE.txt is missing or empty": (fake) => writeFileSync(join(fake.licenses, "SOURCE.txt"), ""),
     "LICENSE.txt is not the AGPL": (fake) => writeFileSync(join(fake.licenses, "LICENSE.txt"), "MIT ".repeat(100)),
   };
@@ -143,4 +157,44 @@ test("settings of the PC that change every installer are found, and a path that 
 test("it builds only on Windows, or on Linux for checks with a host program", { skip: process.platform === "win32" }, async () => {
   await assert.rejects(packageWindows({ version: VERSION, out: "x" }), /builds on Windows only/);
   if (process.platform === "linux") await assert.rejects(packageWindows({ version: VERSION, out: "x", cross: true }), /needs --host/);
+});
+
+test("old results of TypeScript are gone before a build, and only those", (t) => {
+  const repo = temporary(t);
+  const put = (path, text) => { mkdirSync(dirname(join(repo, path)), { recursive: true }); writeFileSync(join(repo, path), text); };
+  const config = (parts, outDir = "dist") => {
+    put("tsconfig.json", JSON.stringify({ references: parts.map((path) => ({ path })) }));
+    for (const path of parts) put(`${path}/tsconfig.json`, JSON.stringify({ compilerOptions: { outDir } }));
+  };
+  config(["packages/domain", "apps/cli"]);
+  put("packages/domain/dist/removed-last-week.js", "its source is gone");
+  put("packages/domain/tsconfig.tsbuildinfo", "{}");
+  for (const kept of ["packages/domain/src/a.ts", "packages/domain/node_modules/x/dist/x.js", "packages/other/dist/b.js"]) put(kept, "x");
+  removeOldOutput(repo);
+  assert.deepEqual(readdirSync(join(repo, "packages/domain")).sort(), ["node_modules", "src", "tsconfig.json"]);
+  assert.ok(existsSync(join(repo, "packages/domain/node_modules/x/dist/x.js")) && existsSync(join(repo, "packages/other/dist/b.js")));
+  // A folder that is not plainly a result is never deleted.
+  for (const outDir of ["", ".", "..", "src", "dist/../src", "../domain", "/dist"]) { config(["packages/domain"], outDir); assert.throws(() => removeOldOutput(repo), /look at removeOldOutput/, outDir); }
+  for (const path of ["..", "packages/..", "/etc/x", "packages/a/../b"]) { put("tsconfig.json", JSON.stringify({ references: [{ path }] })); assert.throws(() => removeOldOutput(repo)); }
+  assert.ok(existsSync(join(repo, "packages/domain/src/a.ts")));
+});
+
+test("the parts of this checkout all write to a folder that is cleared", () => {
+  const root = fileURLToPath(new URL("../../..", import.meta.url));
+  for (const { path } of JSON.parse(readFileSync(join(root, "tsconfig.json"), "utf8")).references) assert.match(JSON.parse(readFileSync(join(root, path, "tsconfig.json"), "utf8")).compilerOptions.outDir, /^dist(-[a-z]+)?$/, path);
+});
+
+test("a source that changed during the build is not taken for the one it started from", () => {
+  const state = (commit, dirty) => ({ commit: commit.repeat(40), dirty });
+  assert.equal(sourceMoved(state("a", false), state("a", false)), null);
+  assert.equal(sourceMoved(state("a", true), state("a", true)), null, "its version already has a hash of the files");
+  for (const after of [state("a", true), state("b", false)]) assert.match(sourceMoved(state("a", false), after), /changed while it was built \(a{12}, now [ab]{12}/);
+});
+
+test("the command also runs through a linked folder, where it would otherwise end without a word", (t) => {
+  const link = join(temporary(t), "link");
+  symlinkSync(fileURLToPath(new URL("../scripts", import.meta.url)), link, "junction");
+  const { status, stderr } = spawnSync(process.execPath, [join(link, "package-windows.mjs"), "--sign"], { encoding: "utf8" });
+  assert.match(stderr, /unknown option "--sign"/);
+  assert.equal(status, 1);
 });

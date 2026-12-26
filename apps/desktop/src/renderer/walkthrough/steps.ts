@@ -5,6 +5,7 @@
 // skipped with Next. Pure data and logic: the overlay lives in
 // Walkthrough.tsx, and tests import this file from dist.
 import { offHere } from "@kairos/domain/platform-features";
+import { detectPlatform, formatShortcut, RESERVED_SHORTCUTS } from "../commands/keyboard.js";
 import type { ListState } from "../load.js";
 
 export type WalkthroughStep =
@@ -140,7 +141,11 @@ export const STEP_SPECS: Readonly<Record<WalkthroughStep, StepSpec>> = {
   help: {
     kicker: "Help",
     title: "Replay this tour any time",
-    message: "The ? button opens this walkthrough again whenever you need it. Press ⌘K for the command palette: one search over the commands below, your tasks (opens the plan), agents (opens the terminal), and open panels.",
+    // A getter: the keys are named as on this computer, like in the list of commands below it.
+    get message() {
+      const keys = formatShortcut(RESERVED_SHORTCUTS["palette.toggle"]!, detectPlatform());
+      return `The ? button opens this walkthrough again whenever you need it. Press ${keys} for the command palette: one search over the commands below, your tasks (opens the plan), agents (opens the terminal), and open panels.`;
+    },
     target: "button[aria-label=\"Walkthrough\"]",
   },
 };

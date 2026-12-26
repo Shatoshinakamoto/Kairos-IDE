@@ -43,7 +43,10 @@ LangString newerInstalled ${LANG_ENGLISH} "A newer version of ${PRODUCTNAME} is 
 
 ; While files are replaced.
 LangString filesInUse ${LANG_ENGLISH} "Files of the installed version are in use. Close ${PRODUCTNAME} and every window that shows this folder, then choose Retry:$\n$\n$INSTDIR"
-LangString filesMissing ${LANG_ENGLISH} "Not every file could be written, so the program is not complete. Start this installer again."
+LangString filesMissing ${LANG_ENGLISH} "Not every file could be written. The drive can be full, or a virus scanner can have stopped it."
+LangString putBack ${LANG_ENGLISH} "The installation did not finish, so the version that was installed before was put back. You can go on using it, and start this installer again later."
+LangString nothingInstalled ${LANG_ENGLISH} "The installation did not finish, so its files were deleted again. ${PRODUCTNAME} is not installed."
+LangString notComplete ${LANG_ENGLISH} "The installation did not finish, and the program is not complete now. Close every window that shows this folder and start this installer again. Your data was not touched.$\n$\n$INSTDIR"
 LangString oldFilesLeft ${LANG_ENGLISH} "Some old files could not be deleted. They do no harm, and the next installation tries again:"
 LangString createDesktop ${LANG_ENGLISH} "Create a shortcut on the desktop"
 
@@ -54,12 +57,13 @@ LangString confirmText ${LANG_ENGLISH} "This removes the program, its background
 LangString deleteAppData ${LANG_ENGLISH} "Also delete my ${PRODUCTNAME} data"
 LangString deleteAppDataNote ${LANG_ENGLISH} "The data is the list of projects, the history, the logs, the terminal recordings, and the repositories that ${PRODUCTNAME} made itself for projects without one. Recordings hold everything that agents printed, which can include passwords. Without the tick all this stays on this PC. Deleted data cannot be brought back."
 LangString notOurFolder ${LANG_ENGLISH} "This folder does not look like an installation of ${PRODUCTNAME}, so nothing was deleted:$\n$\n$INSTDIR"
+LangString dataNotApart ${LANG_ENGLISH} "The folder for your ${PRODUCTNAME} data cannot be found, or it shares a folder with the program or with its web view, which the uninstaller deletes. Nothing was changed.$\n$\nLook at the environment variable KAIROS_SUPPORT: if it is set, it must be a full path of a folder that holds only your data."
 LangString servicesFirst ${LANG_ENGLISH} "Removing the background services:"
 LangString servicesMissing ${LANG_ENGLISH} "The program that removes the background services is missing in the installation folder. Nothing was changed.$\n$\nInstall ${PRODUCTNAME} again over this folder, then uninstall it."
 LangString askDrain ${LANG_ENGLISH} "Agents or terminals are still running.$\n$\nEnd them and uninstall ${PRODUCTNAME}? Work that they did not save is lost.$\n$\nChoose No to keep everything as it is."
 LangString askForce ${LANG_ENGLISH} "The background services do not answer, or an agent did not end in time, so something may still be running.$\n$\nStop the services and everything they started, and uninstall ${PRODUCTNAME}? Work that was not saved is lost.$\n$\nChoose No to keep the program as it is."
 LangString stoppedAgents ${LANG_ENGLISH} "Agents or terminals are still running, so ${PRODUCTNAME} was not uninstalled. Start the uninstaller again when they are done, or add /DRAIN to end them."
 LangString stoppedNoAnswer ${LANG_ENGLISH} "The background services do not answer, or an agent did not end in time, so ${PRODUCTNAME} was not uninstalled. Add /FORCE to stop them anyway."
-LangString servicesFailed ${LANG_ENGLISH} "The background services could not be removed completely, so the program files stay. The list in the window says what is left. It is safe to start the uninstaller again."
+LangString servicesFailed ${LANG_ENGLISH} "The background services could not be removed completely, so the program files stay. The report of the services, in the list of the window or on the console, says what is left. It is safe to start the uninstaller again."
 LangString programLeft ${LANG_ENGLISH} "The background services are gone, but a file of the program could not be deleted. Close every window that uses it, then start the uninstaller again:"
 LangString filesLeft ${LANG_ENGLISH} "The program is uninstalled, but something is left in this folder. If nothing of yours is in it, you can delete it yourself:"

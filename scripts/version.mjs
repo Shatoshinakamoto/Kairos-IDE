@@ -17,7 +17,7 @@
 //
 // Usage: node scripts/version.mjs [--full]     --full adds the commit: 0.2.1-dev.5+0123456789ab
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { IDENTITY } from "./fork-identity.mjs";
@@ -81,7 +81,8 @@ export function repoVersion(repo, commit = "HEAD", { base = IDENTITY.upstreamCom
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// The real path, so that a start through a linked folder also prints the version.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const repo = fileURLToPath(new URL("..", import.meta.url));
   const { version, note } = repoVersion(repo);
   if (note) console.error(`version: ${version}, because ${note}`);

@@ -7,9 +7,10 @@
 // Trust boundary: file names of third-party packages, and programs that others built.
 // SECURITY: file names are checked against an allow list of forms before the manifest is written
 //   (CWE-22, NIST SI-10), and only programs for this system that need nothing but Windows get in (CWE-427).
-// Dependencies: pe-imports.mjs in this folder.
-import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
+// Dependencies: pe-imports.mjs and package-shared.mjs in this folder.
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { removeFolder } from "./package-shared.mjs";
 import { checkPrograms } from "./pe-imports.mjs";
 
 /**
@@ -18,6 +19,9 @@ import { checkPrograms } from "./pe-imports.mjs";
  * <data folder>\runtime\.staging-<id>\. With 140 both stay below Windows' limit of 260 characters.
  */
 export const MAX_PATH_IN_PAYLOAD = 140;
+
+/** The longest version in a manifest, as MAX_VERSION_CHARS in staging.rs. */
+export const MAX_VERSION = 64;
 
 /** The mode of every file in a Windows manifest. Windows has no such modes, and the app does not compare them there. */
 export const WINDOWS_MODE = "100644";
@@ -81,7 +85,7 @@ export function dropSchemaFixtures(rt) {
   if (!existsSync(dir)) return 0;
   const count = (at) => readdirSync(at, { withFileTypes: true }).reduce((sum, entry) => sum + (entry.isDirectory() ? count(join(at, entry.name)) : 1), 0);
   const files = count(dir);
-  rmSync(dir, { recursive: true });
+  removeFolder(dir);
   return files;
 }
 

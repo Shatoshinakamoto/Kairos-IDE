@@ -2,8 +2,8 @@
 // (KWB-17). It has the header, one section and the two lists of DLLs, and cannot run.
 export const SECTION = 0x1000, RAW = 0x400;
 
-/** A small but complete program file with the given import and delay-load tables. */
-export function program({ imports = [], delayed = [], machine = 0x8664, wide = true, delayFlag = 1 } = {}) {
+/** A small but complete program file with the given import and delay-load tables, and version details such as { ProductName: "x" }. */
+export function program({ imports = [], delayed = [], machine = 0x8664, wide = true, delayFlag = 1, details = {} } = {}) {
   const bytes = Buffer.alloc(0x1400);
   bytes.write("MZ", 0);
   bytes.writeUInt32LE(0x80, 0x3c);
@@ -38,6 +38,14 @@ export function program({ imports = [], delayed = [], machine = 0x8664, wide = t
       bytes.writeUInt32LE(delayFlag, RAW + 0x400 + i * 32);
       bytes.writeUInt32LE(name(dll), RAW + 0x400 + i * 32 + 4);
     });
+  }
+  let at = RAW + 0xc00;
+  for (const [key, text] of Object.entries(details)) {
+    // As in a real file: each text starts at a multiple of four bytes.
+    at += bytes.write(`${key}\0`, at, "utf16le");
+    at += at % 4;
+    at += bytes.write(`${text}\0`, at, "utf16le");
+    at += at % 4;
   }
   return { bytes, tables, section };
 }

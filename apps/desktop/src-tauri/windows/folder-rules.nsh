@@ -13,14 +13,43 @@
 ; - A folder is deleted by walking it with the exact names that Windows lists. A link (junction, symbolic
 ;   link, mounted drive) inside it is removed as a link and is never followed (CWE-59). NSIS' own
 ;   "RMDir /r" is not used anywhere, because it does not promise that.
+; - The installer and the uninstaller both check that the user's data does not lie in a folder that they delete.
 ; - Outside the user's own profile, where Windows often lets every account write, the folder gets rights for
-;   this user, Windows and administrators only (CWE-732, NIST AC-6). A drive that cannot do that is refused.
+;   this user, Windows and administrators only, and belongs to this user (CWE-732, CWE-282, NIST AC-6). A drive
+;   that cannot do that is refused.
 ; - Everything that cannot be found out is an error, never a pass (NIST SI-17).
 ; Dependencies: NSIS 3 with LogicLib and FileFunc, and its System plug-in for calls into Windows.
 
 ; The longest folder for the program. The longest path in the package has 140 characters
 ; (scripts/windows-payload.mjs), and Windows allows 259 in all.
 !define LONGEST_FOLDER 100
+
+; Refuses $R1 (a resolved folder) when it is the folder `path`, inside it or around it. Jumps to `refused`
+; with the reason in $R0. The program's files and the user's data must never share a folder: an update and the
+; uninstaller delete the first, and deleting the data must not delete the program.
+!macro KEEP_APART un path
+  Push "${path}"
+  Call ${un}ResolveFolder
+  Pop $R2
+  ${If} $R2 == ""
+    ; SECURITY: a data folder that cannot be checked cannot be kept apart either.
+    StrCpy $R0 "$(folderDataUnknown)"
+    Goto refused
+  ${EndIf}
+  Push $R1
+  Push $R2
+  Call ${un}SameOrInside
+  Pop $R3
+  Push $R2
+  Push $R1
+  Call ${un}SameOrInside
+  Pop $R4
+  ${If} $R3 = 1
+  ${OrIf} $R4 = 1
+    StrCpy $R0 "$(folderTouchesData)"
+    Goto refused
+  ${EndIf}
+!macroend
 
 ; Once for the installer and once for the uninstaller (`un` is "" or "un."): NSIS keeps their functions apart.
 !macro FOLDER_RULES un
@@ -248,6 +277,25 @@
     Pop $1
     Exch $0
   FunctionEnd
+
+  ; In: $R1, a folder from ResolveFolder that an update or the uninstaller deletes in. Out: "", or why the
+  ; user's data is not safe from that. Changes $R0 and $R2 to $R4.
+  ; The data is in the usual folder, or in the one that KAIROS_SUPPORT names instead. The services take
+  ; %LOCALAPPDATA% from the environment, which can differ from what Windows says.
+  Function ${un}CheckDataIsApart
+    StrCpy $R0 ""
+    !insertmacro KEEP_APART "${un}" "$LOCALAPPDATA\${SUPPORT_FOLDER}"
+    ReadEnvStr $R2 LOCALAPPDATA
+    ${If} $R2 != ""
+      !insertmacro KEEP_APART "${un}" "$R2\${SUPPORT_FOLDER}"
+    ${EndIf}
+    ReadEnvStr $R2 KAIROS_SUPPORT
+    ${If} $R2 != ""
+      !insertmacro KEEP_APART "${un}" "$R2"
+    ${EndIf}
+    refused:
+    Push $R0
+  FunctionEnd
 !macroend
 
 !insertmacro FOLDER_RULES ""
@@ -290,33 +338,6 @@ Function FolderIsEmpty
   Exch $0
 FunctionEnd
 
-; Refuses $R1 (a resolved folder) when it is the folder `path`, inside it or around it. Jumps to `refused`
-; with the reason in $R0. The program's files and the user's data must never share a folder: an update
-; deletes the first, and deleting the data must not delete the program.
-!macro KEEP_APART path
-  Push "${path}"
-  Call ResolveFolder
-  Pop $R2
-  ${If} $R2 == ""
-    ; SECURITY: a data folder that cannot be checked cannot be kept apart either.
-    StrCpy $R0 "$(folderDataUnknown)"
-    Goto refused
-  ${EndIf}
-  Push $R1
-  Push $R2
-  Call SameOrInside
-  Pop $R3
-  Push $R2
-  Push $R1
-  Call SameOrInside
-  Pop $R4
-  ${If} $R3 = 1
-  ${OrIf} $R4 = 1
-    StrCpy $R0 "$(folderTouchesData)"
-    Goto refused
-  ${EndIf}
-!macroend
-
 ; Checks $INSTDIR. Out: "" and $INSTDIR as a full, real path, or the reason for the refusal.
 ; $EarlierInstall must be set (FindEarlierInstall). Changes $R0 to $R4.
 Function CheckInstallFolder
@@ -348,18 +369,13 @@ Function CheckInstallFolder
     Goto refused
   ${EndIf}
 
-  ; The data folder, the folder that KAIROS_SUPPORT names instead of it, and the web view's folder. The
-  ; services take %LOCALAPPDATA% from the environment, which can differ from what Windows says.
-  !insertmacro KEEP_APART "$LOCALAPPDATA\${SUPPORT_FOLDER}"
-  !insertmacro KEEP_APART "$LOCALAPPDATA\${BUNDLEID}"
-  ReadEnvStr $R2 LOCALAPPDATA
-  ${If} $R2 != ""
-    !insertmacro KEEP_APART "$R2\${SUPPORT_FOLDER}"
+  Call CheckDataIsApart
+  Pop $R0
+  ${If} $R0 != ""
+    Goto refused
   ${EndIf}
-  ReadEnvStr $R2 KAIROS_SUPPORT
-  ${If} $R2 != ""
-    !insertmacro KEEP_APART "$R2"
-  ${EndIf}
+  ; The web view's folder, which the uninstaller deletes as a whole.
+  !insertmacro KEEP_APART "" "$LOCALAPPDATA\${BUNDLEID}"
 
   ${If} $EarlierInstall != ""
     ; An update goes where the program already is. A second copy would leave the first one behind without an uninstaller.
@@ -421,9 +437,10 @@ Function FindEarlierInstall
 FunctionEnd
 
 ; Creates $INSTDIR. Outside the user's profile only this user, Windows and administrators get access to it.
-; Out: "", or the reason why that failed. Changes $R0 to $R7.
+; Out: "", or the reason why that failed. $EarlierInstall must be set. Changes $R0 to $R7.
 ; SECURITY: a new folder in the root of a second drive is often writable for every account of the PC. Another
-; account could then change a program that this user starts (CWE-732, CWE-427).
+; account could then change a program that this user starts (CWE-732, CWE-427). The rights of the folders
+; around it stay as they are: who may rename those can still put another folder in its place.
 Function CreatePrivateFolder
   ClearErrors
   CreateDirectory "$INSTDIR"
@@ -467,7 +484,7 @@ Function CreatePrivateFolder
       System::Call '*$R3(p .R4)'
       System::Call 'advapi32::ConvertSidToStringSidW(p R4, *p .R6) i .R2'
       ${If} $R2 <> 0
-        System::Call '*$R6(&w200 .R5)'
+        System::Call 'kernel32::lstrcpynW(w .R5, p R6, i 200) p' ; Up to its end, never past the buffer.
         System::Call 'kernel32::LocalFree(p R6)'
       ${EndIf}
     ${EndIf}
@@ -476,16 +493,31 @@ Function CreatePrivateFolder
   ${EndIf}
   ${If} $R5 != ""
     ; Full access for Windows (SY), administrators (BA) and the user, for the folder and what comes into it. "P"
-    ; stops the rights of the folder above. The folder is still empty here, or it got these rights before.
-    StrCpy $R5 "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;$R5)"
+    ; stops the rights of the folder above. "O" makes the user the owner: somebody else can have made the empty
+    ; folder that was chosen, and an owner may always change the rights again (CWE-282).
+    StrCpy $R5 "O:$R5D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;$R5)"
     System::Call 'advapi32::ConvertStringSecurityDescriptorToSecurityDescriptorW(w R5, i 1, *p .R6, p 0) i .R2'
     ${If} $R2 <> 0
       StrCpy $R7 $INSTDIR
-      System::Call 'advapi32::SetFileSecurityW(w R7, i 4, p R6) i .R2' ; 4: only the list of who may do what.
+      ; 4 sets the list of who may do what, 1 the owner. In this order, because the first allows the second.
+      System::Call 'advapi32::SetFileSecurityW(w R7, i 4, p R6) i .R2'
+      ${If} $R2 <> 0
+        System::Call 'advapi32::SetFileSecurityW(w R7, i 1, p R6) i .R2'
+      ${EndIf}
       ${If} $R2 <> 0
         StrCpy $R0 ""
       ${EndIf}
       System::Call 'kernel32::LocalFree(p R6)'
+    ${EndIf}
+  ${EndIf}
+  ${If} $R0 == ""
+  ${AndIf} $EarlierInstall == ""
+    ; SECURITY: until now somebody else could have put a file there, for example a DLL that the program would load (CWE-367).
+    Push $INSTDIR
+    Call FolderIsEmpty
+    Pop $R2
+    ${If} $R2 <> 1
+      StrCpy $R0 "$(folderNotEmpty)"
     ${EndIf}
   ${EndIf}
   Push $R0

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkPrograms, foreignDlls, readProgram, WINDOWS_DLLS, windowsProgramsUnder } from "../scripts/pe-imports.mjs";
+import { checkPrograms, foreignDlls, readProgram, versionText, WINDOWS_DLLS, windowsProgramsUnder } from "../scripts/pe-imports.mjs";
 import { program, RAW, SECTION } from "./fake-program.mjs";
 
 test("both forms of a program file give their DLLs", () => {
@@ -14,6 +14,14 @@ test("both forms of a program file give their DLLs", () => {
     assert.deepEqual(readProgram(bytes), { machine: wide ? "x64" : "x86", imports: ["KERNEL32.dll", "USER32.dll"], delayed: ["node.exe"] });
   }
   assert.deepEqual(readProgram(program().bytes), { machine: "x64", imports: [], delayed: [] });
+});
+
+test("the version details of a program are read, and a file without them says nothing", () => {
+  const { bytes } = program({ details: { FileDescription: "F", ProductName: "Kairos Fork Drill two", ProductVersion: "0.0.1-drill.1", Empty: "" } });
+  assert.equal(versionText(bytes, "ProductName"), "Kairos Fork Drill two");
+  assert.equal(versionText(bytes, "ProductVersion"), "0.0.1-drill.1");
+  for (const name of ["Empty", "CompanyName"]) assert.equal(versionText(bytes, name), null, name);
+  assert.equal(versionText(Buffer.from("ProductName\0", "utf16le"), "ProductName"), null, "cut off");
 });
 
 test("only DLLs that Windows brings are accepted", () => {

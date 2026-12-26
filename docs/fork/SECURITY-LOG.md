@@ -2,6 +2,46 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — A failed update puts the old version back, and the uninstaller checks where your data is (KWB-11, KWB-14, review)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-73, CWE-367, CWE-282, CWE-20, NIST SI-17, CP-10
+- **Severity:** not scored, found in a review before any release
+- **Affected:** `apps/desktop/src-tauri/windows/installer.nsi`, `folder-rules.nsh`, `English.nsh`
+- **What changed:** the old program files are set aside and come back when an update fails or is cut off. Before, such an update left no working program. The uninstaller stops when your data lies in a folder that it deletes, for example after a later change of `KAIROS_SUPPORT`. Before, it could delete that data. Outside your profile you become the owner of the program folder, and the folder is checked again for being empty. A quoted `/D=` ends at its quote. The uninstaller answers 5 when something of the program is left
+- **Why it is secure now:** a failure no longer leaves half a program, a changed variable cannot cost you your data, and nobody else keeps control over the program folder
+- **Verification:** `node --test apps/desktop/test/windows-installer.test.mjs`, 25 pass and none skipped, with Wine and stand-in programs. Not yet run on Windows
+
+## 2026-12-26 — The Windows package holds only what its source says (KWB-09, KWB-10, review)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-345, CWE-362, CWE-22
+- **Severity:** not scored, found in a review before any release
+- **Affected:** `apps/desktop/scripts/package-windows.mjs`, `package-shared.mjs`, `assemble-daemon-payload.mjs`, `windows-tools.mjs`, `pe-imports.mjs`, `scripts/cli-runtime.mjs`, `scripts/install-cli.mjs`, `scripts/install.ps1`
+- **What changed:** old results of TypeScript are deleted before a build, and only folders from a fixed list. A lock keeps a second build out. The state of the source is asked again after the build. The app program must name this package and this version. The build record says when the terminal host was given from outside. A start through a linked folder no longer ends without a word and with exit code 0
+- **Why it is secure now:** a package that names a commit holds the result of that commit, except for a change by hand in `node_modules`, which the page names as a limit
+- **Verification:** 90 tests passed and 1 was skipped on Linux, and one check build of a throwaway package. Not yet run on Windows
+
+## 2026-12-26 — The package test cannot reach a real installation (KWB-19, review)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-15, CWE-22, CWE-59, CWE-73, CWE-200, CWE-367, CWE-532
+- **Severity:** not scored, found in a review before the first run
+- **Affected:** `conformance/packaging/drill-windows.mjs`
+- **What changed:** variables of a real Kairos no longer reach the test. Version numbers from a build record are checked before they become part of a path. Only names of the test are deleted. A window is closed by its process id and its program file together. The result hides account ids and the short names of user folders. A test that was cut off can be cleaned up with `--clean`
+- **Why it is secure now:** by reading and with stand-ins, the test ends and deletes only what has its own throwaway names
+- **Verification:** `node --test conformance/test/packaging/drill-windows.test.mjs`, 21 pass on Linux and 1 skipped; 20 of 22 with Node for Windows in Wine. Not yet run on Windows
+
+## 2026-12-26 — Sign-in windows no longer start in the program folder (KWB-28, second part)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-427, NIST AC-6
+- **Severity:** not scored, no known attack
+- **Affected:** `apps/desktop/src-tauri/src/accounts_windows.rs`
+- **What changed:** the window started an agent's sign-in in its own current folder, which is the program folder. It now starts in your user folder. The window also looks for agent programs in the folders where the services look, after the normal search path
+- **Why it is secure now:** an agent does not get the program folder as its workspace by accident, and a file in one of the added folders never replaces a program that Windows finds itself
+- **Verification:** built for Windows, and run in Wine with a stand-in program. Not yet run on Windows
+
 ## 2026-12-26 — The Windows installer deletes only its own folder and follows no link (KWB-11, KWB-14, KWB-15)
 
 - **Type:** hardening

@@ -89,7 +89,7 @@ Some special cases:
 
 - **Services of an install from the source code** (`scripts/install-cli.mjs`). When the task of kairosd runs a program copy named `cli-...`, both services stay and keep running, and so does the data, also with `--purge-data`. Only program copies of the app that nobody uses are deleted. The exit code is 0.
 - **A second run** changes nothing and ends with 0. **A run that was cut off** is finished by the next one.
-- **An upgrade** never calls `uninstall`. The installer replaces the program files, and the app puts the new program copy into place at its next start.
+- **An upgrade** never calls `uninstall`. The installer replaces the program files. The app copies the new services only at a start that does not find the old ones running.
 
 ## How it is secure
 
@@ -110,6 +110,8 @@ The data folder is not trusted: agents, tools and other programs of the same use
 Dependencies: none besides Node, which the app brings, and Windows' own `schtasks.exe` and PowerShell.
 
 ## Examples
+
+Type these lines in the Command Prompt (cmd), not in PowerShell.
 
 Basic, look at the services:
 ```
@@ -136,11 +138,11 @@ For the uninstaller of the app there is no need to type any of this: "Installed 
 - An open Kairos window can install the services again. Close it first. The uninstaller does that; when you run the command yourself, it only tells you.
 - Started from a program copy in the data folder it cannot delete that copy, because it runs from it. It says so and ends with 1. Use the copy in the program folder.
 - With `KAIROS_SUPPORT` set to a folder that you also use for other things, `--purge-data` deletes everything there with a name that Kairos uses, for example `projects`, `data` and `logs`. Give Kairos a folder of its own.
-- These things stay, because they are not in the data folder: entries that Kairos made in the settings of Claude and other agent programs, the build files of a source install in `%LOCALAPPDATA%\kairos-fork`, and its `kairos` command in `%USERPROFILE%\.local\bin`. The web view's folder is removed by the app's uninstaller.
+- These things stay, because they are not in the data folder: entries that Kairos made in the settings of Claude and other agent programs, the build files of a source install in `%LOCALAPPDATA%\kairos-fork`, its `kairos` command in `%USERPROFILE%\.local\bin`, and in each repository the worktrees of agents in the folder `.worktrees`, their branches and one line in `.git\info\exclude`. The web view's folder is removed by the app's uninstaller.
 - An agent that starts in the few seconds between the question and the stop of kairosd is ended with the terminal host.
 - `remove` does not end chat answers and does not delete tokens. It is meant for people who install from the source code. For the app use `uninstall`.
 - A program that a finished agent left running outside the terminal host is not found, unless it runs from the data folder.
-- Moving the services to the new version after an upgrade is `activate`. Nothing calls it by itself yet (KWB-25), so an upgrade takes effect for the services only after that.
+- Moving the services to the new version after an upgrade is `activate`. Nothing calls it by itself yet (KWB-25), so an upgrade takes effect for the services only after that. `activate` needs the new program copy in `runtime`, and the app makes that copy only when no services run at its start. Without it, uninstall without the tick and install again.
 
 ## Troubleshooting
 

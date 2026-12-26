@@ -7,7 +7,7 @@
 | macOS 15 or later, Apple silicon | From source. A fresh install on another Mac is untested |
 | macOS on Intel | Untested |
 | Linux (Ubuntu, Debian, Fedora) | Untested. The script exists, and has only run in Ubuntu 24.04 arm64 containers. The desktop app needs Ubuntu 24.04, Debian 13 or newer; elsewhere you get the [services only](#linux-untested) |
-| Windows 11 | Experimental. Contributors have installed the services and command on x64 computers; the maintainer has not. There is no desktop app package |
+| Windows 11 | Experimental. Contributors have installed the services and command on x64 computers; the maintainer has not. You can build an installer for the desktop app yourself. None is published, and it has not run on a real Windows PC yet |
 
 ## What you need
 
@@ -93,7 +93,7 @@ In PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-This installs the background services and the `kairos` command. Its last step builds the installer of the desktop app and does not start it, so the script ends with exit code 3. The installer is not signed and has not run on a real Windows PC yet. Read [what it does and what it does not protect against](fork/features/windows-installer.md) first. The author of the original reported runs of the other steps on Windows 11 x64; they are not tested regularly.
+This installs the background services and the `kairos` command. Its last step builds the installer of the desktop app and does not start it, so the script ends with exit code 3. The last lines name the installer's file. The installer is not signed and has not run on a real Windows PC yet. Read [what it does and what it does not protect against](fork/features/windows-installer.md) first. The author of the original reported runs of the other steps on Windows 11 x64; they are not tested regularly.
 
 ### What the script does
 
