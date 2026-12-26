@@ -5,7 +5,6 @@ import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import {
   CODEX_HOOK_CLIENT_SHA256,
   HOOK_TOKEN_PLACEHOLDER,

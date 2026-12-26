@@ -12,7 +12,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { EXIT, Journal, resolveEndpoint, run, runMutation } from "@kairos/cli";
 import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
-import { replaceFile } from "../dist/journal.js";
 import { cli, startFake } from "./fake-kairosd.mjs";
 
 const create = (fake, extra = [], env = {}) => cli(run, ["session", "create", "--support", fake.support, "--task", "t1", "--agent", "a1", "--cwd", "/tmp", "--json", ...extra, "--", "/bin/cat"], { env });
@@ -253,25 +252,4 @@ test("a journal file that another program is reading is still replaced (Windows 
   assert.equal(journal.read(entry.command_id).status, "done");
   assert.deepEqual(readdirSync(dir), [`${entry.command_id}.json`], "no temporary file is left");
   await ended;
-});
-
-test("replaceFile tries again only on Windows, only for a file in use, and not for ever", () => {
-  const failing = (code, times) => {
-    const rename = () => { rename.calls += 1; if (rename.calls <= times) throw Object.assign(new Error(code), { code }); };
-    rename.calls = 0;
-    return rename;
-  };
-  for (const code of ["EPERM", "EACCES", "EBUSY"]) {
-    const rename = failing(code, 2);
-    replaceFile("a", "b", rename, "win32");
-    assert.equal(rename.calls, 3, code);
-  }
-  for (const [code, platform] of [["EPERM", "darwin"], ["EPERM", "linux"], ["ENOENT", "win32"]]) {
-    const rename = failing(code, 1);
-    assert.throws(() => replaceFile("a", "b", rename, platform), { code });
-    assert.equal(rename.calls, 1, `${code} on ${platform}`);
-  }
-  const never = failing("EPERM", Infinity);
-  assert.throws(() => replaceFile("a", "b", never, "win32"), { code: "EPERM" });
-  assert.equal(never.calls, 8);
 });

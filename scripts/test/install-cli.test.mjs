@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { activateUnits, waitUnloaded, assertManagedLink, assertNoLiveHost, InUse, openTasks, openTerminals, parseArgs, placeOf, probeHostEndpoint, probeProblem, readinessArgs, rustArtifact, verifySource, writeAtomic, terminalsInUse } from "../install-cli.mjs";

@@ -5,9 +5,10 @@
 
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { leavesRoot, openNoFollow } from "../open-no-follow.js";
+import { replaceFile } from "../replace-file.js";
 import { appendedContent, characters, checkFactText, containsLine, isScope, storedLine, TARGET_ID_PATTERN } from "./rules.js";
 import type {
   BudgetedFact,
@@ -279,7 +280,7 @@ export function createWriteStage(hooks: WriteHooks = {}): PlacementStages["write
             temp = null;
             continue;
           }
-          await rename(temp, target);
+          await replaceFile(temp, target, async () => sha256(await readIfPresent(target)) === beforeHash);
           temp = null;
           return { ok: true, value: { ...f, file_bytes_after: bytes, added: true, sha256_after: sha256(next) } };
         } catch (error) {

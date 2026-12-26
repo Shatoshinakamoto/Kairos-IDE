@@ -2,8 +2,9 @@
 // API, the file sink writes `<root>/<yyyy-mm-dd>/<run-id>.md` and `.json` with a temporary file,
 // fsync, and rename, so a crash never leaves a partial artifact under the final name.
 import { createHash } from "node:crypto";
-import { mkdir, open, rename, rm } from "node:fs/promises";
+import { mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { replaceFile } from "@kairos/domain";
 import { localDay } from "./schedule.js";
 
 export interface WrittenArtifact {
@@ -30,7 +31,7 @@ async function writeAtomic(path: string, data: string): Promise<void> {
     await handle.close();
   }
   try {
-    await rename(temp, path);
+    await replaceFile(temp, path);
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

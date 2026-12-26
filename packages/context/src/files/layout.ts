@@ -4,9 +4,10 @@
 
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, lstat, mkdir, open, rename, rm } from "node:fs/promises";
+import { link, lstat, mkdir, open, rm } from "node:fs/promises";
 import { basename, dirname, join, posix } from "node:path";
 import { openNoFollow } from "../open-no-follow.js";
+import { replaceFile } from "../replace-file.js";
 import { checkPath, MAX_WRITE_ATTEMPTS, withPathLock } from "../placement/pipeline.js";
 import { renderContextJson, renderDashboardJson } from "./generated.js";
 
@@ -348,7 +349,7 @@ export async function fillTaskPlan(support: string, taskId: string, content: str
           }
         }
         if ((await readPlan(target)) !== before) continue;
-        await rename(temp, target);
+        await replaceFile(temp, target, async () => (await readPlan(target)) === before);
         return "replaced_seed";
       } catch (error) {
         throw error instanceof LayoutError ? error : new LayoutError("E_IO", `cannot write ${target}: ${(error as Error).message}`);

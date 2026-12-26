@@ -4,9 +4,10 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { constants, watch, type FSWatcher } from "node:fs";
-import { lstat, open, readFile, rename, rm } from "node:fs/promises";
+import { lstat, open, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { openNoFollow } from "../open-no-follow.js";
+import { replaceFile } from "../replace-file.js";
 import type { FileIndex, ScopeFacts } from "./file-index.js";
 import { classifyPath, ensureLayout, expectedEntries, renderGenerated, type EnsureResult, type LayoutEntry, type LayoutInput } from "./layout.js";
 import { reconcile, type RescanReport } from "./reconcile.js";
@@ -292,7 +293,7 @@ export class ContextFiles {
         await rm(temp, { force: true });
         return "kept-disk";
       }
-      await rename(temp, absolute);
+      await replaceFile(temp, absolute, async () => sha256(await readFile(absolute)) === current);
       outcome = "replaced";
     }
     this.#written.set(path, sha256(content));

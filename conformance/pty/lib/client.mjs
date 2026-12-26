@@ -28,6 +28,7 @@ export function keyOf(key) {
  * own and sends on what it drew: the text, and between it colours, cursor moves, the window title and the
  * ends of full lines. GATES.md G21 therefore compares the text on Windows, not the bytes.
  */
+// eslint-disable-next-line no-control-regex -- control characters are what this looks for
 const DRAWN = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-Z\\^-~]|\r\n/g;
 
 /** Per-key stream state as the driver observed it. */

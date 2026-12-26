@@ -3,8 +3,9 @@
 // ~/.kairos-node/jobs/. Every remote script is POSIX sh, given to /bin/sh as one quoted word with its
 // values as arguments, so the node's login shell never reads a job name, a path or a command.
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { replaceFileSync } from "@kairos/domain";
 import { NodeError, type NodeErrorKind } from "../errors.js";
 import type { Runner, Spawn } from "../runner.js";
 import { SSH, controlDir, isNodeName, runOnNode, sshCommand } from "./ssh.js";
@@ -71,7 +72,7 @@ export function writeNodeConfig(support: string, node: string, config: NodeConfi
   const path = nodeConfigPath(support);
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, `${JSON.stringify({ nodes }, null, 2)}\n`, { mode: 0o600 });
-  renameSync(temporary, path);
+  replaceFileSync(temporary, path, { longest: 80 });
 }
 
 // ---- remote scripts

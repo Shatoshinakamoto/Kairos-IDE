@@ -5,9 +5,10 @@
 // adds ancestor deduplication against `project/data.md` and every parent scope file.
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { leavesRoot, openNoFollow } from "../open-no-follow.js";
+import { replaceFile } from "../replace-file.js";
 import { checkPath, MAX_WRITE_ATTEMPTS, PROJECT_ID_PATTERN, withPathLock } from "../placement/pipeline.js";
 import { appendedContent, checkFactText, containsLine, storedLine } from "../placement/rules.js";
 import type { ReceiptCode, ReceiptOutcome, ReceiptStage } from "../placement/types.js";
@@ -207,7 +208,7 @@ export async function placeScopeFact(root: string, request: PlaceScopeFactReques
           await rm(temp, { force: true });
           continue;
         }
-        await rename(temp, target);
+        await replaceFile(temp, target, async () => sha256(await readIfPresent(target)) === beforeHash);
         return makeScopeReceipt(placerId, request.item_id, request.project_id, request.scope_id, "write", "placed", {
           path: relPath,
           added: true,
