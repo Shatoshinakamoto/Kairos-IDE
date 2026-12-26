@@ -10,6 +10,18 @@ import { assertExpectedRuntime } from "../../../scripts/expect-runtime.mjs";
 const isWindows = process.platform === "win32";
 const MARKER = "kairos-pty-smoke";
 
+/**
+ * On Windows node-pty reads the output in a thread of its own, and leaves that thread and the input pipe open after the child ended. Both
+ * keep this process alive, so without this the file never ends although every test passed. The public way, kill(), is not used here: it starts
+ * a helper process and then ends the child's old process number, which may belong to another program by now. The version of node-pty is pinned.
+ */
+function release(pty) {
+  if (!isWindows) return;
+  const agent = pty._agent;
+  agent._conoutSocketWorker.dispose();
+  agent.inSocket.destroy();
+}
+
 function run(file, args, input) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`timed out: ${output}`)), 20_000);
@@ -20,6 +32,7 @@ function run(file, args, input) {
     });
     pty.onExit(({ exitCode }) => {
       clearTimeout(timer);
+      release(pty);
       resolve({ exitCode, output });
     });
     if (input) {

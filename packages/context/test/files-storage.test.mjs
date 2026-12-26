@@ -6,11 +6,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { pathToFileURL } from "node:url";
 import { ContextFiles, StorageFileIndex, runReconciliationDrill } from "@kairos/context";
 import { openStorage } from "../../storage/dist/index.js";
 
-const HANDLER_MODULE = pathToFileURL(new URL("../dist/files/storage-index.js", import.meta.url).pathname).href;
+const HANDLER_MODULE = new URL("../dist/files/storage-index.js", import.meta.url).href;
 const INPUT = {
   projects: [{ projectId: "alpha" }],
   tasks: [

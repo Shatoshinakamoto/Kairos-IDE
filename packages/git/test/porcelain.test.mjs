@@ -5,9 +5,14 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseStatusV2, parseWorktreeList } from "@kairos/git";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { git, makeRepo, scratch, testGit } from "./helpers.mjs";
 
-const AWKWARD = ["with space", "with\ttab", "with\nnewline", "ünïcödé", "-leading-dash", "mixed \t\n ü-"];
+// Windows allows no control characters in a file name, so its awkward names hold what cmd.exe would read as its own.
+const AWKWARD = IS_WINDOWS
+  ? ["with space", "with%percent^caret", "with;semicolon&and", "ünïcödé", "-leading-dash", "mixed ;% ü-"]
+  : ["with space", "with\ttab", "with\nnewline", "ünïcödé", "-leading-dash", "mixed \t\n ü-"];
+const [, SECOND] = AWKWARD, UNTRACKED = IS_WINDOWS ? "un;tracked" : "un\ntracked";
 
 test("M9-C8: worktree list -z parses awkward paths, detached, locked, and prunable entries from real Git", async (t) => {
   const s = scratch();
@@ -56,11 +61,11 @@ test("M9-C8: status --porcelain=v2 -z counts staged, unstaged, untracked, rename
   git(repo.primary, "add", "-A");
   git(repo.primary, "commit", "-q", "-m", "awkward");
   writeFileSync(join(repo.primary, "t-with space"), "changed\n"); // unstaged
-  writeFileSync(join(repo.primary, "t-with\ttab"), "staged\n");
-  git(repo.primary, "add", "t-with\ttab"); // staged
+  writeFileSync(join(repo.primary, `t-${SECOND}`), "staged\n");
+  git(repo.primary, "add", `t-${SECOND}`); // staged
   git(repo.primary, "mv", "t-ünïcödé", "renamed ü"); // staged rename (a "2" entry with an original path)
   mkdirSync(join(repo.primary, "new dir"));
-  writeFileSync(join(repo.primary, "new dir", "un\ntracked"), "u\n"); // untracked, in a new directory
+  writeFileSync(join(repo.primary, "new dir", UNTRACKED), "u\n"); // untracked, in a new directory
   writeFileSync(join(repo.primary, "-dash-untracked"), "u\n");
   let status = await g.status(repo.primary);
   assert.equal(status.head, "main");
@@ -70,7 +75,7 @@ test("M9-C8: status --porcelain=v2 -z counts staged, unstaged, untracked, rename
   assert.equal(status.untracked, 2);
   assert.equal(status.conflicted, 0);
   assert.ok(status.paths.includes("renamed ü"));
-  assert.ok(status.paths.includes("new dir/un\ntracked"));
+  assert.ok(status.paths.includes(`new dir/${UNTRACKED}`));
   assert.ok(status.paths.includes("t-with space"));
 
   // A conflict: two branches change one line.

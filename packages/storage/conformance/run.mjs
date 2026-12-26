@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { storagePaths } from "@kairos/storage";
-import { forkHost, runHost, SHIPPED_VERSION, versionsThrough, writeUpgradeMigrations } from "../test/helpers.mjs";
+import { forkHost, killedAtFault, runHost, SHIPPED_VERSION, versionsThrough, writeUpgradeMigrations } from "../test/helpers.mjs";
 
 const args = process.argv.slice(2);
 const mode = args[0] ?? "all";
@@ -250,7 +250,7 @@ async function pointTrials(point, trials) {
       }
     }
     const exit = await host.exited;
-    if (exit.signal !== "SIGKILL") {
+    if (!killedAtFault(exit)) {
       throw new Error(`${point}:${nth} never fired (exit ${exit.code})`);
     }
     summary.killed += 1;
@@ -300,7 +300,7 @@ async function migrationTrials(point, trials) {
     db.close();
     const nth = point === "F7" ? 1 : randomInt(1, 3);
     const run = await runHost({ supportDir, migrationsDir: upgrade, faultPoints: true }, { KAIROS_FAULT: `${point}:${nth}` });
-    if (run.signal !== "SIGKILL") throw new Error(`${point}:${nth} never fired (${run.code})`);
+    if (!killedAtFault(run)) throw new Error(`${point}:${nth} never fired (${run.code})`);
     summary.killed += 1;
     const check = new Database(storagePaths(supportDir).dbPath, { readonly: true });
     const versions = check.prepare("SELECT version FROM schema_migrations ORDER BY version").pluck().all();
