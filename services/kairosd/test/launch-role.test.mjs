@@ -64,8 +64,14 @@ test("every launch leads with the Kairos brief; an orchestrator ends with the bu
   assert.ok(Buffer.byteLength(lines[3]) <= 450, `${Buffer.byteLength(lines[3])} bytes`);
   // KAI-156: launch options, launch windows, command schedules, notify, and agent get.
   assert.match(lines[4], /^Launch options \(session create and schedule add\): `--role`, `-- <provider args>`, `--exit-when-idle <min>`\./);
-  assert.match(lines[4], /`--window-end <time> --on-late skip\|next-day`, or `--command -- <argv>`/);
-  assert.match(lines[4], /`--command -- <argv>` to run a command, not an agent\. `kairos agent get <id>` shows the revision `agent update` needs\.$/);
+  if (process.platform === "win32") {
+    // Scheduled commands are switched off on Windows (KWB-18), so agents there are not taught them.
+    assert.match(lines[4], /`--permissions <mode>` or `--window-end <time> --on-late skip\|next-day`\. `kairos agent get <id>` shows the revision `agent update` needs\.$/);
+    assert.doesNotMatch(engineer.text, /`--command/);
+  } else {
+    assert.match(lines[4], /`--window-end <time> --on-late skip\|next-day`, or `--command -- <argv>`/);
+    assert.match(lines[4], /`--command -- <argv>` to run a command, not an agent\. `kairos agent get <id>` shows the revision `agent update` needs\.$/);
+  }
   assert.ok(Buffer.byteLength(lines[4]) <= 450, `${Buffer.byteLength(lines[4])} bytes`);
   // KAI-155: notify has its own line: the command, where it goes, and when to use it.
   assert.match(lines[5], /^Notify: `kairos notify --title <t> --body <text> \[--file <md>\]` alerts the user now/);
