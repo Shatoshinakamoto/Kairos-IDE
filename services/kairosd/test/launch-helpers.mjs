@@ -1,7 +1,7 @@
 // Fixtures for the outline 1.7 launch suites (KAI-040): real storage workers with M8's and the
 // launch handler modules on the shipped plus pending migrations, real Git in scratch repositories
 // (packages/git's helpers), and a scripted PTY host that records every pty.spawn it receives.
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOMAIN_HANDLER_MODULE } from "@kairos/domain";
@@ -14,6 +14,7 @@ import { RuntimeTokenCache } from "../dist/launch/tokens.js";
 import { MACHINE, TEST_MODULE, meta } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { makeRepo, scratch, testGit } from "../../../packages/git/test/helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 export { makeRepo, scratch, testGit, migrationsWithPending };
 
@@ -42,7 +43,7 @@ export async function openLaunchStore() {
     sql: (sql, ...params) => storage.apply("test.sql", { sql, params }),
     async close() {
       await storage.close();
-      rmSync(dir, { recursive: true, force: true });
+      removeFolder(dir);
       migrations.cleanup();
     },
   };

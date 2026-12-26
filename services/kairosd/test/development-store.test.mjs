@@ -4,15 +4,16 @@
 // skipped no-op writes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addModule, link, setStepStatus } from "@kairos/domain/development";
 import { createDevelopmentStore, DevelopmentStorageRedirected } from "../dist/development/store.js";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 
 function fixture(t) {
   const support = mkdtempSync(join(tmpdir(), "kd-dev-"));
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   const writes = [];
   const store = createDevelopmentStore({ support, written: (w) => writes.push(w) });
   return { support, store, writes, id: "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708101" };
@@ -24,8 +25,8 @@ test("ensureCreatesFile: mutate creates development.json beside plan.md, 0600 in
   const process = await store.mutate(id, () => {});
   assert.ok(process.enabled && process.currentPhase === "planning");
   const file = join(support, "projects", id, "development.json");
-  assert.equal(statSync(file).mode & 0o777, 0o600);
-  assert.equal(statSync(join(support, "projects", id)).mode & 0o777, 0o700);
+  if (!IS_WINDOWS) assert.equal(statSync(file).mode & 0o777, 0o600); // Windows has no file modes: the support folder's access list keeps other accounts out (windows-acl.ts).
+  if (!IS_WINDOWS) assert.equal(statSync(join(support, "projects", id)).mode & 0o777, 0o700);
   assert.equal(store.projectDir(id), join(support, "projects", id));
   assert.equal(writes.length, 1);
   assert.equal(writes[0].created, true);
@@ -62,7 +63,7 @@ test("a malformed file throws and is never overwritten", async (t) => {
 test("a symlinked project folder or file is refused", async (t) => {
   const { support, store, id } = fixture(t);
   const elsewhere = mkdtempSync(join(tmpdir(), "kd-dev-elsewhere-"));
-  t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
+  t.after(() => removeFolder(elsewhere));
   mkdirSync(join(support, "projects"), { recursive: true });
   symlinkSync(elsewhere, join(support, "projects", id));
   await assert.rejects(store.mutate(id, () => {}), DevelopmentStorageRedirected);

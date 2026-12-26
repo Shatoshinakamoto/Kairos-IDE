@@ -6,12 +6,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { evaluateCompletion } from "@kairos/domain";
 import { openIdentityStore, seed, toRunning } from "./identity-helpers.mjs";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 
 const base = mkdtempSync(join(tmpdir(), "kairos-completion-"));
 const workspace = join(base, "workspace");
@@ -23,9 +24,11 @@ const put = (path, body = `content of ${path}`) => {
   return createHash("sha256").update(body).digest("hex");
 };
 put(join(outside, "secret.txt"));
-symlinkSync(outside, join(workspace, "linked-dir"));
+symlinkSync(outside, join(workspace, "linked-dir"), "junction"); // On Windows the link that needs no administrator rights; other systems ignore the word.
 symlinkSync(join(outside, "secret.txt"), join(workspace, "evidence", "link.txt"));
-assert.equal(spawnSync("mkfifo", [join(workspace, "evidence", "pipe")]).status, 0, "mkfifo");
+// No program can put a pipe into a folder on Windows. There a device name stands for a path that is no regular file.
+const PIPE = IS_WINDOWS ? "evidence/NUL" : "evidence/pipe";
+if (!IS_WINDOWS) assert.equal(spawnSync("mkfifo", [join(workspace, "evidence", "pipe")]).status, 0, "mkfifo");
 const roots = { workspace, task: taskRoot };
 
 let store;
@@ -36,7 +39,7 @@ before(async () => {
 });
 after(async () => {
   await store?.close();
-  rmSync(base, { recursive: true, force: true });
+  removeFolder(base);
 });
 
 async function report(artifact) {
@@ -67,7 +70,7 @@ test("M8-C16 (completion path): 20 of 20 hostile artifact paths leave the report
     { path: "evidence" },
     { path: "evidence/deep" },
     { path: join(taskRoot, "evidence") },
-    { path: "evidence/pipe" },
+    { path: PIPE },
     { path: "." },
     { path: workspace },
     { path: "" },

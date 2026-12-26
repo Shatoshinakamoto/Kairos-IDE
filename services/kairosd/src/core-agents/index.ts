@@ -15,7 +15,7 @@
 // failure is traced and never fails a launch, a prompt, or a report. Prompt text is never traced.
 import { createHash } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fillTaskPlan, placeScopeFact } from "@kairos/context";
 import type { AgentView, TaskView } from "@kairos/domain";
@@ -173,7 +173,7 @@ export function createCoreAgents(options: CoreAgentsOptions): CoreAgents {
       renameSync(temp, path);
     } catch (error) {
       rmSync(temp, { force: true });
-      trace("core.state_write_failed", { file: path.slice(path.lastIndexOf("/") + 1), message: (error as Error).message });
+      trace("core.state_write_failed", { file: basename(path), message: (error as Error).message });
     }
   }
   const saveOverrides = () => saveJson(overridesPath, overrides);

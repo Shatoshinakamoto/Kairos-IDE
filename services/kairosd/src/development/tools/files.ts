@@ -4,7 +4,7 @@
 // guidelines (DevelopmentGuidelines.install) under `<support>/development-guidelines/`.
 import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import {
   fileOutline,
   GUIDELINE_DIRECTORY_NAME,
@@ -78,9 +78,19 @@ export const isRegularFile = (path: string): boolean => {
   }
 };
 
+/**
+ * Whether a file name from the development record leaves the folder it is joined to, by name only.
+ * SECURITY: the record can come from an agent or another project's import. Windows also takes "\" between
+ * folders and a drive or a server in front, so "..\..\x" must not get out there either (CWE-22).
+ */
+export function leavesFolder(name: string, platform: NodeJS.Platform = process.platform): boolean {
+  const windows = platform === "win32";
+  return (windows ? win32 : posix).isAbsolute(name) || name.split(windows ? /[\\/]/ : "/").includes("..");
+}
+
 /** A project file named by `fileNameForArtifact`, which may hold subfolders but never leaves the project. */
 export function projectFileExists(projectDir: string, file: string): boolean {
-  if (file.startsWith("/") || file.split("/").includes("..")) return false;
+  if (leavesFolder(file)) return false;
   return isRegularFile(join(projectDir, file));
 }
 

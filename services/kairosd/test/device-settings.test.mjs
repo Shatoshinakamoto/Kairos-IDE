@@ -2,7 +2,7 @@
 // the later-change-wins rule, removal on revoke and on the idle sweep), then through a real gateway
 // in one in-process kairosd (who may call what, and which phone hears about it).
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { DEVICE_SETTING_KEYS, deviceSettingProblem, pickDeviceSettings, sameSettingValue } from "@kairos/domain/device-settings";
@@ -13,6 +13,7 @@ import { RemoteStore } from "../dist/remote/store.js";
 import { client, socketPath } from "./helpers.mjs";
 import { seedIdentityStore } from "./identity-store.mjs";
 import { ENVIRONMENT_ID, ORIGIN, cmd, fakeAdapter, http, ownSupport, pairDevice, remoteSocket, remoteStorage, webDevice, webDir } from "./remote-helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const OWN = { "terminal.line_breaks": "wrap", "terminal.text_size": 13, "terminal.gpu": true, "appearance.separate": false };
 const failsWith = (code) => (e) => e.error?.code === code;
@@ -176,9 +177,10 @@ async function boot(t) {
     desk.close();
     daemon.stop();
     await daemon.stopped;
-    rmSync(dirname(support), { recursive: true, force: true });
+    removeFolder(dirname(support));
   });
-  assert.equal((await desk.request("remote.configure", cmd({ enabled: true }))).ok, true);
+  const turned = await desk.request("remote.configure", cmd({ enabled: true }));
+  assert.equal(turned.ok, true, JSON.stringify(turned.error));
   while ((await desk.request("remote.status", {})).body.phase !== "on") await new Promise((r) => setTimeout(r, 25));
   return { desk, port: parts.service.gatewayPort, store: parts.store };
 }

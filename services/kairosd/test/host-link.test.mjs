@@ -8,7 +8,8 @@ import { readFileSync, rmSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { client, socketPath, startReady, tempSupport, trackHost } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
+import { client, socketPath, startedHostPid, startReady, tempSupport, trackHost } from "./helpers.mjs";
 
 const HOST_BIN = process.env.KAIROS_PTY_BIN;
 const skip = HOST_BIN ? false : "needs a PTY host binary in KAIROS_PTY_BIN (build services/kairos-pty and point KAIROS_PTY_BIN at it)";
@@ -25,7 +26,7 @@ async function waitFor(what, predicate, ms = 5_000) {
   }
 }
 
-const hostPidFrom = (proc) => proc.trace().find((l) => l.event === "host.start")?.pid;
+const hostPidFrom = (proc) => startedHostPid(proc.support, proc.trace().find((l) => l.event === "host.start"));
 
 // helpers.mjs stops the host after kairosd has exited and before the folder goes.
 const stopHostAfter = trackHost;
@@ -551,7 +552,7 @@ test("KAI-012 review of e4296ab: a host that owes refusals and never sends them 
   const support = tempSupport(t);
   const host = {};
   stopHostAfter(t, host);
-  const fake = new URL("./fixtures/coalescing-host.mjs", import.meta.url).pathname;
+  const fake = fileURLToPath(new URL("./fixtures/coalescing-host.mjs", import.meta.url));
   const proc = await startReady(t, support, [], { hostBin: fake });
   t.after(() => proc.child.kill("SIGTERM"));
   const a = await open(support, proc.token);
@@ -724,7 +725,7 @@ test("E_IDEMPOTENCY_CONFLICT without a real host (fake M2 host): create and term
   const support = tempSupport(t);
   const host = {};
   stopHostAfter(t, host);
-  const proc = await startReady(t, support, [], { hostBin: new URL("./fixtures/coalescing-host.mjs", import.meta.url).pathname });
+  const proc = await startReady(t, support, [], { hostBin: fileURLToPath(new URL("./fixtures/coalescing-host.mjs", import.meta.url)) });
   t.after(() => proc.child.kill("SIGTERM"));
   const a = await open(support, proc.token);
   const created = await a.request("session.create", createBody("fake-idem"));

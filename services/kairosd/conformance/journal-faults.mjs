@@ -16,11 +16,12 @@
 // without a committed applying operation, none after the restart, and no worktree without a row.
 // Volume: 100 trials per point (400, M5-C12/C13); --quick runs every (point, kind, nth) once.
 import { execFileSync, spawnSync } from "node:child_process";
-import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeRepo } from "../../../packages/git/test/helpers.mjs";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 import { migrationsWithPending } from "../test/migrations-pending.mjs";
 
 const HOST = fileURLToPath(new URL("./journal-host.mjs", import.meta.url));
@@ -90,7 +91,10 @@ function trial(n, point, kind, nth) {
   const target = armed.lines.find((l) => l.type === "target");
   if (target === undefined) throw new Error(`trial ${n} setup failed (status ${armed.status}, ${armed.signal}): ${armed.stderr.slice(-2000)}`);
   record(n, armed.lines);
-  const killed = armed.signal === "SIGKILL";
+  // Windows tells no signal: a process that ends itself this way just has code 1. An error would have
+  // printed something, and a child that came past its fault point has said how often it reached it.
+  const killed = armed.signal === "SIGKILL"
+    || (IS_WINDOWS && armed.status === 1 && armed.stderr === "" && !armed.lines.some((l) => l.type === "hits"));
   if (!killed && armed.status !== 0) throw new Error(`trial ${n} armed run exited ${armed.status}: ${armed.stderr.slice(-2000)}`);
   const restart = child({ ...base, stage: "restart", body: target.body });
   if (restart.status !== 0) throw new Error(`trial ${n} restart exited ${restart.status} ${restart.signal}: ${restart.stderr.slice(-2000)}`);
@@ -98,7 +102,7 @@ function trial(n, point, kind, nth) {
   const audit = restart.lines.find((l) => l.type === "audit");
   const retry = restart.lines.filter((l) => l.type === "answer").at(-1);
   const spawns = existsSync(join(hostDir, "spawns.jsonl")) ? readFileSync(join(hostDir, "spawns.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
-  const worktrees = execFileSync("git", ["-C", repo.primary, "worktree", "list", "--porcelain"], { encoding: "utf8" }).split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9)).filter((p) => p !== repo.primary);
+  const worktrees = execFileSync("git", ["-C", repo.primary, "worktree", "list", "--porcelain"], { encoding: "utf8" }).split("\n").filter((l) => l.startsWith("worktree ")).map((l) => normalize(l.slice(9))).filter((p) => p !== repo.primary);
   const acked = readFileSync(acks, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((a) => a.trial === n);
 
   const violations = [];
@@ -144,7 +148,7 @@ function trial(n, point, kind, nth) {
   if (retry === undefined || (!retry.ok && retry.code === "E_HOST_LOST") || (!retry.ok && retry.code === "E_IN_PROGRESS" && audit.review.length === 0)) violations.push(`retry did not learn an outcome: ${JSON.stringify(retry)}`);
 
   const hits = armed.lines.find((l) => l.type === "hits")?.hits ?? null;
-  rmSync(dir, { recursive: true, force: true });
+  removeFolder(dir);
   return {
     n, point, kind, nth, killed, hits,
     outcome: retry?.ok ? "applied" : retry?.code ?? "none",
@@ -209,5 +213,5 @@ const text = JSON.stringify(summary, null, 2);
 if (out) writeFileSync(out, `${text}\n`);
 process.stdout.write(`${text}\n`);
 migrations.cleanup();
-rmSync(work, { recursive: true, force: true });
+removeFolder(work);
 process.exit(summary.violations.length === 0 && summary.killed === summary.trials ? 0 : 1);
