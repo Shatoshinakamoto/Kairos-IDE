@@ -21,8 +21,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, globSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { killTree } from "./ci-guard.mjs";
 import { junitSkipLines, skipLines, tapCount } from "./tap.mjs";
 import { testBudget } from "./ci-test-budget.mjs";
 
@@ -50,7 +51,8 @@ const pooled = workspaces.filter((workspace) => workspace !== EXCLUSIVE);
 const budget = testBudget(process.env.KAIROS_TEST_CONCURRENCY, pooled.length);
 
 function testFiles(workspace) {
-  return globSync(TEST_GLOB, { cwd: join(root, workspace) }).sort();
+  // Written with "/" on every system, as the lane prints them; node --test takes that on Windows too.
+  return globSync(TEST_GLOB, { cwd: join(root, workspace) }).map((file) => file.replaceAll(sep, "/")).sort();
 }
 
 const split = new Set(pooled.filter((workspace) => existsSync(join(root, workspace, "test")) && testFiles(workspace).length >= SPLIT_MIN_FILES));
@@ -68,19 +70,11 @@ function stateOf(workspace) {
   return states.get(workspace);
 }
 
-function kill(child) {
-  try {
-    process.kill(process.platform === "win32" ? child.pid : -child.pid, "SIGKILL");
-  } catch {
-    child.kill("SIGKILL");
-  }
-}
-
 function startCap(state) {
   state.started = performance.now();
   state.timer = setTimeout(() => {
     state.capped = true;
-    for (const child of state.live) kill(child);
+    for (const child of state.live) killTree(child);
   }, WORKSPACE_TIMEOUT_MS);
 }
 

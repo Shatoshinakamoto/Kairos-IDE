@@ -8,7 +8,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { EVENTS, WORKLOADS, resultRecord, runRow, table } from "../../survival/kill-matrix.mjs";
+import { IS_WINDOWS } from "../../lib/system.mjs";
+import { EVENTS, WORKLOADS, resultRecord, runRow, startedProcesses, table } from "../../survival/kill-matrix.mjs";
 
 const validate = await import(new URL("../../../benchmarks/result-schema/validate.mjs", import.meta.url).href);
 const timing = { warmupMs: 800, settleMs: 1_500 };
@@ -62,9 +63,14 @@ test("a coordinator restart row checks the new coordinator reached ready at epoc
 // so it outlived its row and held the test process open.
 test("a restarted coordinator that never reaches ready is still stopped when the row ends", { timeout: 120_000 }, async (t) => {
   const dir = root(t);
+  const before = startedProcesses().count;
   const row = await rowFor(t, { event: "coordinator-restart", workload: "flood", root: dir, ...timing, restartReadyDeadlineMs: 1 });
   assert.equal(row.result, "ERROR", JSON.stringify(row, null, 2));
-  const left = spawnSync("/usr/bin/pgrep", ["-f", dir], { encoding: "utf8" }).stdout.trim();
+  // Windows has no pgrep. There the harness's own list of everything it started, tracked or not, takes its place.
+  const started = startedProcesses();
+  assert.equal(started.count - before, 4, "the list holds this row's two coordinators, its host and its UI");
+  const left = IS_WINDOWS ? started.running.join(" ")
+    : spawnSync("/usr/bin/pgrep", ["-f", dir], { encoding: "utf8" }).stdout.trim();
   assert.equal(left, "", `processes still running under ${dir}: ${left}`);
 });
 

@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { findProgram, IS_WINDOWS } from "../../conformance/lib/system.mjs";
 import { appendHistory, previousRun, readHistory, recordRun } from "../ci-history.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -111,9 +112,11 @@ test("real CLI override executes, records reason in result and shared history, t
   const history = join(cache, "ci-local-history.jsonl");
   appendHistory(history, row());
   // A deterministic failure before verify: git is available but cargo is absent.
+  // Git for Windows keeps nothing but Git's own programs in the folder of git.exe, so there that folder serves as it is.
   const bin = join(cache, "bin"); mkdirSync(bin);
-  symlinkSync("/usr/bin/git", join(bin, "git"));
-  const child = run(cache, out, ["--rerun", "load-bound timeout on untouched code"], { PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, KAIROS_CI_MAX_LOAD: "100000" });
+  if (!IS_WINDOWS) symlinkSync("/usr/bin/git", join(bin, "git"));
+  const PATH = IS_WINDOWS ? dirname(findProgram("git")) : `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`;
+  const child = run(cache, out, ["--rerun", "load-bound timeout on untouched code"], { PATH, KAIROS_CI_MAX_LOAD: "100000" });
   assert.equal(child.status, 1, child.stdout + child.stderr);
   assert.match(child.stdout, /failed step: rust-host/);
   const rows = readHistory(history);

@@ -36,7 +36,7 @@ function world(t) {
     now: () => Date.now(),
     sleep: async () => {},
     run(command, args) {
-      sys.calls.push([command.split("/").pop(), ...args].join(" "));
+      sys.calls.push([command.split(/[\\/]/).pop(), ...args].join(" "));
       if (args[0] === "scripts/install-cli.mjs") {
         const sha = args[2];
         if (sys.installCli === 0) writeFileSync(join(support, `cli-install-${sha}-${Date.now()}.json`), JSON.stringify({ status: "installed" }));
@@ -47,7 +47,7 @@ function world(t) {
     git(dir, args) { const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env: ENV }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; },
     loaded: (label) => !sys.calls.includes(`bootout ${label}`) || sys.calls.includes(`bootstrap ${label}`),
     async bootout(label) { sys.calls.push(`bootout ${label}`); return true; },
-    bootstrap(plist) { sys.calls.push(`bootstrap ${plist.split("/").pop().replace(/\.plist$/, "")}`); return 0; },
+    bootstrap(plist) { sys.calls.push(`bootstrap ${plist.split(/[\\/]/).pop().replace(/\.plist$/, "")}`); return 0; },
     sqlite(_db, sql) {
       if (sql.startsWith(".backup")) { sys.calls.push("backup"); writeFileSync(/'(.*)'/.exec(sql)[1], "copy"); return { code: 0, stdout: "", stderr: "" }; }
       if (sql.includes("id||' '||epoch")) return { code: 0, stdout: sys.live.map((s) => `${s} 1\n`).join(""), stderr: "" };

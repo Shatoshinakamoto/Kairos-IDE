@@ -158,7 +158,7 @@ test("ensure writes the install-cli plists once, bootstraps both, and never rewr
   r.units.get(r.labels.coordinator).pid = null;
   const second = r.svc.ensure();
   assert.deepEqual(second.actions, { host: "unchanged", coordinator: "kickstarted" });
-  assert.equal(rtNamedBy(readFileSync(r.plist("coordinator"), "utf8")), "/other/runtime/9", "ensure left the existing unit alone");
+  assert.equal(rtNamedBy(readFileSync(r.plist("coordinator"), "utf8")), join("/other/runtime/9"), "ensure left the existing unit alone");
 });
 
 test("activation restarts only kairosd and defers the host while it runs (U4, U5)", async (t) => {
@@ -285,7 +285,7 @@ test("ensure repairs and switches on what an interrupted stop left, where the ma
 
 test("versions sort numerically and the plist runtime reads back for both units", () => {
   assert.deepEqual(["0.10.0+x", "0.9.0+y", "0.3.1+a"].sort(compareVersions), ["0.3.1+a", "0.9.0+y", "0.10.0+x"]);
-  const rt = "/a & <b>/runtime/0.3.0+abc";
+  const rt = join("/a & <b>/runtime/0.3.0+abc"); // As this system writes it.
   assert.equal(rtNamedBy(servicePlist("coordinator", rt, "/a & <b>")), rt);
   assert.equal(rtNamedBy(servicePlist("host", rt, "/a & <b>")), rt);
   // KAI-113: install-cli's units run stable programs from <support>/exec.

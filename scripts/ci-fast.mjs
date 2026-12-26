@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { runCapped } from "./ci-guard.mjs";
+import { killTree, pnpmProgram, runCapped } from "./ci-guard.mjs";
 import { changedFiles } from "./ci-selection.mjs";
 import { tapCount } from "./tap.mjs";
 
@@ -175,15 +175,11 @@ async function main() {
     return result;
   };
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => {
-    for (const child of live) {
-      try { process.kill(-child.pid, "SIGKILL"); } catch { /* Already exited. */ }
-    }
+    for (const child of live) killTree(child);
     console.error(`ci:fast: stopped by ${signal}`);
     process.exit(1);
   });
-  // Windows has no `pnpm` program to spawn, only shims that need a shell (pnpm.cmd, pnpm.ps1). There
-  // pnpm's own script runs under this Node instead: `pnpm run` names it in npm_execpath.
-  const [pnpmCommand, ...pnpmPrefix] = process.platform === "win32" && process.env.npm_execpath ? [process.execPath, process.env.npm_execpath] : ["pnpm"];
+  const [pnpmCommand, ...pnpmPrefix] = pnpmProgram();
   const pnpmJob = (label, args) => job(label, pnpmCommand, [...pnpmPrefix, "--config.verify-deps-before-run=false", ...args]);
   const pnpm = (label, script) => pnpmJob(label, ["run", "-s", script]);
 

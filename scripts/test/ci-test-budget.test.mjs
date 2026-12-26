@@ -7,6 +7,18 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { testBudget } from "../ci-test-budget.mjs";
 
+// The lane also runs one Python suite. A Windows PC often has no Python, and nothing can stand in for it there.
+// Then the lane must fail for that one suite, and for nothing else.
+const PYTHON = process.platform !== "win32" || spawnSync("python3", ["--version"]).status === 0;
+/** Checks the exit code and that exactly the named lines failed, besides the Python suite where there is no Python. */
+function checkLane(run, failed = []) {
+  const expected = [...failed, ...(PYTHON ? [] : [/^FAIL benchmarks\/preflight: 0\/0$/])];
+  const lines = run.stdout.match(/^FAIL .*$/gm) ?? [];
+  assert.equal(lines.length, expected.length, run.stdout + run.stderr);
+  expected.forEach((pattern, index) => assert.match(lines[index], pattern));
+  assert.equal(run.status, expected.length ? 1 : 0, run.stdout + run.stderr);
+}
+
 test("workspace and file fanout share one finite budget", () => {
   for (const total of [1, 2, 3, 4, 8]) for (const count of [0, 1, 2, 3, 17]) {
     const budget = testBudget(String(total), count);
@@ -38,7 +50,7 @@ test("actual runner bounds file workers across workspaces and keeps conformance 
   const root = mkdtempSync(join(tmpdir(), "kairos-budget-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const put = (path, value) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), value); };
-  for (const file of ["run-tests.mjs", "ci-test-budget.mjs", "tap.mjs"]) {
+  for (const file of ["run-tests.mjs", "ci-guard.mjs", "ci-test-budget.mjs", "fork-identity.mjs", "tap.mjs"]) {
     mkdirSync(join(root, "scripts"), { recursive: true });
     copyFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), join(root, "scripts", file));
   }
@@ -62,10 +74,10 @@ test('file worker executes', async () => {
     encoding: "utf8", timeout: 60_000,
     env,
   });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
+  checkLane(run);
   assert.match(run.stdout, /pool 3 workspaces x 1 files/);
   assert.match(run.stdout, /conformance: 4\/4/);
-  assert.match(run.stdout, /benchmarks\/preflight: 1\/1/);
+  if (PYTHON) assert.match(run.stdout, /benchmarks\/preflight: 1\/1/);
   const rows = readFileSync(events, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(rows.length, 32, "all 16 test files ran");
   const active = new Set();
@@ -90,7 +102,7 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const put = (path, value) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), value); };
   mkdirSync(join(root, "scripts"), { recursive: true });
-  for (const file of ["run-tests.mjs", "ci-test-budget.mjs", "tap.mjs"]) copyFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), join(root, "scripts", file));
+  for (const file of ["run-tests.mjs", "ci-guard.mjs", "ci-test-budget.mjs", "fork-identity.mjs", "tap.mjs"]) copyFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), join(root, "scripts", file));
   for (const group of ["apps", "services", "packages"]) mkdirSync(join(root, group));
   put("benchmarks/preflight/test_fixture.py", "import unittest\nclass Fixture(unittest.TestCase):\n    def test_runs(self): self.assertTrue(True)\n");
   return { root, put, events: join(root, "events.jsonl") };
@@ -119,12 +131,12 @@ test("a workspace of 32 or more files splits into file runs that use idle pool w
   put("services/big/test/skipped.test.mjs", "import { test } from 'node:test';\ntest('needs a host', { skip: 'no host' }, () => {});\n");
   put("packages/small/test/0.test.mjs", source());
   const result = run(root, events);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
+  checkLane(result);
   assert.match(result.stdout, /pool 3 workspaces x 1 files/);
   assert.match(result.stdout, /services\/big splits into 33 file runs/);
   assert.doesNotMatch(result.stdout, /packages\/fixture splits/);
   assert.match(result.stdout, /pass services\/big: 32\/33 \(1 skipped; /);
-  assert.match(result.stdout, /skip services\/big: needs a host — no host \(.*\/services\/big\/test\/skipped\.test\.mjs\)$/m);
+  assert.match(result.stdout, /skip services\/big: needs a host — no host \(.*[\\/]services[\\/]big[\\/]test[\\/]skipped\.test\.mjs\)$/m);
   assert.match(result.stdout, /pass packages\/fixture: 4\/4 \(0 skipped; /);
   const rows = readFileSync(events, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(rows.length, 2 * (4 * 4 + 32 + 1), "every counted file ran once");
@@ -150,8 +162,7 @@ test("a failing file in a split workspace fails the lane and prints that file's 
   for (const workspace of ["conformance", "benchmarks", "scripts"]) put(`${workspace}/test/0.test.mjs`, source());
   for (let i = 0; i < 32; i += 1) put(`services/big/test/${i}.test.mjs`, source(i === 7 ? "throw new Error('split file 7 broke');" : ""));
   const result = run(root, events);
-  assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(result.stdout, /FAIL services\/big: 31\/32 /);
+  checkLane(result, [/^FAIL services\/big: 31\/32 /]);
   assert.match(result.stderr, /--- services\/big\/test\/7\.test\.mjs \(exit 1\)/);
   assert.match(result.stderr, /split file 7 broke/);
   assert.doesNotMatch(result.stderr, /test\/8\.test\.mjs \(exit/, "passing split files stay out of the failure dump");

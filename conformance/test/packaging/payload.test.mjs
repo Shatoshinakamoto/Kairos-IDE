@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { copyStubs, hardenedFor, nodeArchiveFromLockfile, NODE_VERSION } from "../../../apps/desktop/scripts/assemble-daemon-payload.mjs";
@@ -34,9 +34,16 @@ test("ad hoc signing skips hardened runtime; any real identity turns it on", () 
   assert.equal(hardenedFor("Developer ID Application: Example (ABCDE12345)"), true);
 });
 
-const stubs = (() => {
+const stubs = (async () => {
   copyStubs(out);
-  return import(pathToFileURL(join(out, "bin", "kairos-services.js")).href);
+  const { plistFor, rtNamedBy, ...rest } = await import(pathToFileURL(join(out, "bin", "kairos-services.js")).href);
+  // A plist is only ever written on macOS. This check of its text also runs on Windows, where node:path joins with
+  // "\\" (KWB-08): read it with "/" there. On macOS and Linux nothing is replaced.
+  return {
+    ...rest,
+    plistFor: (...args) => plistFor(...args).replaceAll(sep, "/"),
+    rtNamedBy: (plist) => rtNamedBy(plist.replace(/(?<=<string>)[^<]*/g, (value) => value.replaceAll("/", sep))).replaceAll(sep, "/"),
+  };
 })();
 
 test("the LaunchAgent plists carry the M13 section 6.1 keys and parse", async () => {

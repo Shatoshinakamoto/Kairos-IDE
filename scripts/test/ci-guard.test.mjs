@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { acquireWhenReady, backgroundRelaunch, DEFAULT_MAX_LOAD, defaultCacheDir, loadReady, maxLoadFrom, tryLock, waitUntil } from "../ci-guard.mjs";
+import { acquireWhenReady, backgroundRelaunch, DEFAULT_MAX_LOAD, defaultCacheDir, loadReady, maxLoadFrom, pnpmProgram, tryLock, waitUntil } from "../ci-guard.mjs";
 import { IDENTITY } from "../fork-identity.mjs";
 
 const script = fileURLToPath(new URL("../ci-local.mjs", import.meta.url));
@@ -95,8 +95,9 @@ test("macOS relaunches under taskpolicy -b once; other platforms do not", () => 
 });
 
 test("the cache directory is per user and overridable", () => {
-  assert.equal(defaultCacheDir({ platform: "darwin", env: {}, home: "/Users/u" }), `/Users/u/Library/Caches/${IDENTITY.unixFolder}`);
-  assert.equal(defaultCacheDir({ platform: "linux", env: {}, home: "/home/u" }), `/home/u/.cache/${IDENTITY.unixFolder}`);
+  assert.equal(defaultCacheDir({ platform: "darwin", env: {}, home: "/Users/u" }), join("/Users/u", "Library", "Caches", IDENTITY.unixFolder));
+  assert.equal(defaultCacheDir({ platform: "linux", env: {}, home: "/home/u" }), join("/home/u", ".cache", IDENTITY.unixFolder));
+  assert.equal(defaultCacheDir({ platform: "win32", env: { LOCALAPPDATA: "/local" }, home: "/u" }), join("/local", IDENTITY.unixFolder, "Cache"));
   assert.equal(defaultCacheDir({ platform: "linux", env: { KAIROS_CI_CACHE: "/c" }, home: "/home/u" }), "/c");
 });
 
@@ -111,7 +112,13 @@ test("ci:local refuses to start while another run holds the lock", (t) => {
   assert.equal(readdirSync(join(dir, "out")).filter((file) => file.endsWith(".json")).length, 0, "a refusal records no result");
 });
 
-test("ci:local refuses to start while the load is above the limit", (t) => {
+test("the lanes start pnpm by name, and on Windows by its own script, because the shims there need a shell", () => {
+  assert.deepEqual(pnpmProgram({ platform: "darwin", env: { npm_execpath: "/pnpm.cjs" }, execPath: "/node" }), ["pnpm"]);
+  assert.deepEqual(pnpmProgram({ platform: "win32", env: { npm_execpath: "C:\\pnpm.cjs" }, execPath: "C:\\node.exe" }), ["C:\\node.exe", "C:\\pnpm.cjs"]);
+});
+
+// The gate itself is tested above with loads of its own; only the machine's real load is missing on Windows.
+test("ci:local refuses to start while the load is above the limit", { skip: process.platform === "win32" && "Windows keeps no load average: os.loadavg() is always 0 there" }, (t) => {
   const dir = scratch(t);
   const run = ciLocal(dir, join(dir, "out"), ["--no-wait"], { KAIROS_CI_MAX_LOAD: "0" });
   assert.equal(run.status, 1, run.stdout + run.stderr);

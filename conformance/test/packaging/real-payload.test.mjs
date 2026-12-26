@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { hoistRuntime, placeKairosServices, pruneForeignPrebuilds, rewriteEntries, runtimeVersion } from "../../../apps/desktop/scripts/assemble-daemon-payload.mjs";
-import { stageRuntime } from "../../../scripts/cli-runtime.mjs";
+import { executableName, stageRuntime } from "../../../scripts/cli-runtime.mjs";
+import { IS_WINDOWS } from "../../lib/system.mjs";
 
 function put(path, body) {
   mkdirSync(dirname(path), { recursive: true });
@@ -38,9 +39,16 @@ function fixture(t) {
   put(join(repo, "node_modules/@fixture/dep/index.js"), 'import leaf from "leaf"; export default leaf;\n');
   put(join(repo, "node_modules/leaf/package.json"), '{"name":"leaf","version":"1.0.0","type":"module","exports":"./index.js"}');
   put(join(repo, "node_modules/leaf/index.js"), 'export default "dependency:";\n');
-  put(join(repo, "target/release/kairos-pty"), "host fixture");
+  put(join(repo, "target/release", executableName("kairos-pty")), "host fixture");
   return { root, repo, out: join(root, "payload"), commit: "b".repeat(40) };
 }
+
+/** Runs the runtime's own `kairos` command: on Windows bin/kairos.cmd, which only cmd can start (KWB-08). The arguments are this file's own words. */
+const kairos = (rt, ...args) =>
+  (IS_WINDOWS
+    ? execFileSync([join(rt, "bin", "kairos.cmd"), ...args].map((word) => `"${word}"`).join(" "), { encoding: "utf8", shell: true })
+    : execFileSync(join(rt, "bin/kairos"), args, { encoding: "utf8" })
+  ).trim();
 
 const symlinks = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -62,8 +70,8 @@ test("the hoisted runtime has no symlink, loads each package once, and runs with
   // M12 (KAI-094): the phone PWA moves with kairosd's package, where the gateway looks first.
   assert.equal(readFileSync(join(f.out, "node_modules/@kairos/kairosd/remote-web/index.html"), "utf8"), "<!doctype html><title>Kairos</title>\n");
   rmSync(f.repo, { recursive: true });
-  const node = join(f.out, "node/bin/node");
-  assert.equal(execFileSync(join(f.out, "bin/kairos"), ["a b", "$(false)"], { encoding: "utf8" }).trim(), "migration:dependency:1 a b|$(false)");
+  const node = join(f.out, executableName("node/bin/node"));
+  assert.equal(kairos(f.out, "a b", "$(false)"), "migration:dependency:1 a b|$(false)");
   assert.equal(execFileSync(node, [join(f.out, "kairosd/main.js")], { encoding: "utf8" }).trim(), "kairosd migration:dependency:");
   assert.equal(execFileSync(node, [join(f.out, "kairos-term/main.js")], { encoding: "utf8" }).trim(), "term migration:");
   assert.match(readFileSync(join(f.out, "bin/kairos-services"), "utf8"), /bin\/kairos-services\.js/);
