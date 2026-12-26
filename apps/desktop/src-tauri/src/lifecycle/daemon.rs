@@ -366,7 +366,7 @@ fn start_steps(
     if let Some(status) = recovering {
         return status;
     }
-    let locked = crash_lock(endpoint).filter(|now| Some(*now) != locked_before).is_some();
+    let locked = crash_lock(endpoint).is_some_and(|now| Some(now) != locked_before);
     desktop_log::record(logs, "start.no_answer", json!({ "reason": last, "crash_lock": locked, "ms": asked.elapsed().as_millis() as u64 }));
     let why = logs.join("kairosd.log");
     let text = if locked {
