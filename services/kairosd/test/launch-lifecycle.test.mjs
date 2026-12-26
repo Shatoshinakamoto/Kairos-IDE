@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
@@ -13,6 +13,7 @@ import { DurableTerminator } from "../dist/launch/terminate.js";
 import { LaunchRuntime } from "../dist/launch/runtime.js";
 import { inputHash } from "../dist/state.js";
 import { connectHost } from "../dist/host-link.js";
+import { fakeProgram } from "./fake-cli.mjs";
 import { createBody, fakeHost, kspCode, makePipeline, makeRepo, migrationsWithPending, openLaunchStore, scratch, seedRepo } from "./launch-helpers.mjs";
 
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
@@ -21,15 +22,13 @@ const resumeBody = (created) => ({ command_id: uuidv7(), session_id: created.ses
 const terminateBody = (created) => ({ command_id: uuidv7(), session_id: created.session_id, runtime_epoch: created.runtime_epoch, grace_ms: 237 });
 const commandMeta = (type, body) => ({ command_id: body.command_id, command_type: type, input_hash: inputHash(body), client_role: "cli" });
 
-async function fixture(t, { host = fakeHost(), waitMs, store: supplied, script } = {}) {
+async function fixture(t, { host = fakeHost(), waitMs, store: supplied, script = "process.exit(7);" } = {}) {
   const store = supplied ?? await openLaunchStore();
   if (!supplied) t.after(() => store.close());
   const repo = scratch("kairos-lifecycle-");
   t.after(repo.cleanup);
   const seeded = await seedRepo(store, makeRepo(repo.dir));
-  const binary = join(repo.dir, "scripted-codex");
-  writeFileSync(binary, script ?? '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex-cli 0.165.0"; exit 0; fi\nexit 7\n');
-  chmodSync(binary, 0o755);
+  const binary = fakeProgram(join(repo.dir, "scripted-codex"), `if (process.argv.includes("--version")) { console.log("codex-cli 0.165.0"); process.exit(0); }\n${script}`);
   const home = join(repo.dir, "codex-home");
   mkdirSync(home);
   const providers = { codex: codexBinding({ supportDir: store.dir, socketPath: join(store.dir, "run", "ksp.sock"), env: process.env }) };
@@ -404,7 +403,7 @@ test("native provider child resumes only its observed conversation in the same w
     terminate: (body) => connection.request("pty.terminate", body),
   } };
   const conversation = uuidv7();
-  const script = `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex-cli 0.165.0"; exit 0; fi\nif [ "$1" = "resume" ]; then printf 'RESUMED:%s:%s:%s\\n' "$2" "$KAIROS_RUNTIME_EPOCH" "$PWD"; else echo 'CONVERSATION:${conversation}'; fi\nexec /bin/cat\n`;
+  const script = `console.log(process.argv[2] === "resume" ? ["RESUMED", process.argv[3], process.env.KAIROS_RUNTIME_EPOCH, process.env.PWD].join(":") : "CONVERSATION:${conversation}");\nprocess.stdin.pipe(process.stdout);`;
   const f = await fixture(t, { host, store, script });
   const subscribe = async (ref) => {
     const result = await connection.request("stream.subscribe", { session_id: ref.session_id, runtime_epoch: ref.runtime_epoch, mode: "lossy", from_seq: "oldest", priority: "focused" });

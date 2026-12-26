@@ -7,7 +7,7 @@
 // read storage and the blob store. Every refusal names rule IDs and paths, never secret text.
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import type { DevelopmentProcess } from "@kairos/domain/development";
 import { kspError } from "@kairos/ksp/ksp";
 import {
@@ -102,6 +102,11 @@ export type LibraryOptions = {
 
 const invalid = (message: string, details?: Record<string, unknown>): never => failWith(kspError("E_INVALID_ARGUMENT", message, details));
 const notFound = (message: string, details?: Record<string, unknown>): never => failWith(kspError("E_NOT_FOUND", message, details));
+/** True for a path below `root`. Windows writes a backslash between folders, so looking for "root/" at its start finds nothing there. */
+const under = (root: string, path: string): boolean => {
+  const rel = relative(root, path);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -245,9 +250,10 @@ export function createLibraryService(options: LibraryOptions): LibraryService {
       if (module === undefined) continue;
       const path = await resolveModuleFile(module.file, projectDir, brief.repository_path);
       if (path === null) continue;
-      const repo = brief.repository_path === null ? null : `${brief.repository_path.replace(/\/+$/, "")}/`;
-      const inRepo = repo !== null && path.startsWith(repo);
-      out.push({ module_id: moduleId, name: module.name, path, location: inRepo ? "repository" : "project", relative_path: inRepo ? path.slice(repo.length) : path.slice(projectDir.length + 1) });
+      const inRepo = brief.repository_path !== null && under(brief.repository_path, path);
+      // A viewer opens the file by this path below its folder, and such a path has "/" on every system.
+      const below = relative(inRepo ? brief.repository_path! : projectDir, path).split(sep).join("/");
+      out.push({ module_id: moduleId, name: module.name, path, location: inRepo ? "repository" : "project", relative_path: below });
     }
     return out;
   }

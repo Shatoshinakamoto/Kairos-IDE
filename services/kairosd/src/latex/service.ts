@@ -178,7 +178,7 @@ export function magicRoot(head: string): string | null {
  *
  * Tectonic 0.17 does not escape spaces in these names (a task folder lives under
  * "Application Support"), and every name it writes is absolute. So a whitespace-separated piece
- * that does not start with `/` continues the name before it, joined by one space. An escaped
+ * that is not absolute (Windows: `C:\...`) continues the name before it, joined by one space. An escaped
  * space (`\ `, as make writes it) is kept too.
  */
 export function parseDepsFile(text: string, outDir: string, mainDir: string): string[] {
@@ -203,7 +203,7 @@ export function parseDepsFile(text: string, outDir: string, mainDir: string): st
   if (current !== "") pieces.push(current);
   const names: string[] = [];
   for (const piece of pieces) {
-    if (names.length > 0 && !piece.startsWith("/")) names[names.length - 1] += ` ${piece}`;
+    if (names.length > 0 && !isAbsolute(piece)) names[names.length - 1] += ` ${piece}`;
     else names.push(piece);
   }
   const out: string[] = [];

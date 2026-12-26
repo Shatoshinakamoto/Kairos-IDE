@@ -2,7 +2,7 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { isAbsolute, join, posix, resolve, win32 } from "node:path";
 import { homedir } from "node:os";
-import { copilotAdapter } from "@kairos/providers";
+import { copilotAdapter, within } from "@kairos/providers";
 import { probeRun } from "./codex.js";
 import type { ProviderBinding } from "./pipeline.js";
 import { providerBinary } from "./resolve-binary.js";
@@ -34,7 +34,8 @@ export function copilotFolderTrusted(providerHome: string, cwd: string): boolean
   const folders = (config as Record<string, unknown>)["trustedFolders"];
   if (folders === undefined) return false;
   if (!Array.isArray(folders)) return null;
-  return folders.some((f) => typeof f === "string" && isAbsolute(f) && (cwd === f.replace(/\/+$/, "") || cwd.startsWith(`${f.replace(/\/+$/, "")}/`)));
+  // `within` knows both slashes and the missing case of Windows, where a comparison with "/" covered nothing below the folder.
+  return folders.some((f) => typeof f === "string" && isAbsolute(f) && within(cwd, f));
 }
 
 /**

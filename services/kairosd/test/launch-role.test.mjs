@@ -3,11 +3,13 @@
 // first prompt asks for, else engineering. Every launch gets the Kairos brief (task, agent, CLI,
 // sub-agent command); an orchestrator also gets Kairos's built-in orchestrator rules.
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { KAIROS_ORCHESTRATOR_RULES, STRUCTURED_OUTPUT_RULES, kairosCliLines, launchRoleFromPrompt } from "@kairos/domain/development";
 import { launchRole, withDevelopmentContract } from "../dist/development/tools/launch.js";
 
 const input = { task_id: "t", task_key: "KAI-7", agent_id: "01a2", project_id: null };
+const FOLDER = join("/S", "tasks", "KAI-7"); // With this system's slashes.
 const base = async () => ({ text: "## Kairos context\n\n### User\n- likes tests\n", characters: 40, estimated_tokens: 10, metadata_kind: "selector" });
 
 test("launchRoleFromPrompt: asks for other agents are orchestrator; agents as a topic are not", () => {
@@ -48,7 +50,7 @@ test("every launch leads with the Kairos brief; an orchestrator ends with the bu
   const source = withDevelopmentContract(base, () => null, { support: "/S", recordedRole: () => null, trace: (event, fields) => traced.push([event, fields]) });
   const engineer = await source({ ...input, prompt: "fix a bug" });
   const lines = engineer.text.split("\n");
-  assert.equal(lines[0], "Kairos task KAI-7, agent 01a2. Task folder /S/tasks/KAI-7: plan.md, agent-log.md, data.md, evidence/.");
+  assert.equal(lines[0], `Kairos task KAI-7, agent 01a2. Task folder ${FOLDER}: plan.md, agent-log.md, data.md, evidence/.`);
   assert.match(lines[1], /`kairos --help` lists every command/);
   assert.equal(lines[2], 'Sub-agents are Kairos agents: `kairos session create --task KAI-7 --provider claude --prompt "<brief>"`, not your CLI\'s in-process subagents.');
   // KAI-128: the scheduling line teaches the schedule CLI to every agent (Focus Queue's global instructions, line 4).
@@ -109,6 +111,6 @@ test("KAI-255: an owner's signed CLI lines replace Kairos's; structured output f
   cli = "- Mine.";
   text = "Engineering contract: x";
   const own = (await source({ ...input })).text;
-  assert.ok(own.startsWith("Kairos task KAI-7, agent 01a2. Task folder /S/tasks/KAI-7: plan.md, agent-log.md, data.md, evidence/.\n- Mine.\n\n"));
+  assert.ok(own.startsWith(`Kairos task KAI-7, agent 01a2. Task folder ${FOLDER}: plan.md, agent-log.md, data.md, evidence/.\n- Mine.\n\n`));
   assert.ok(!own.includes("kairos schedule add") && own.endsWith("Engineering contract: x"));
 });

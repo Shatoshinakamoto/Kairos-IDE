@@ -13,10 +13,11 @@ test("naming the default support folder keeps the Linux endpoint a CLI without f
   const env = { XDG_RUNTIME_DIR: "/run/user/7" };
   const own = layoutFor(defaultSupport("linux", env));
   const at = (layout, supportOverridden) => kspEndpoint(layout, "id", { platform: "linux", env, supportOverridden }).path;
-  assert.equal(at(own, true), `/run/user/7/${UNIX_FOLDER}/ksp.sock`);
+  // `join` writes the slashes of the system the test runs on, as the program does.
+  assert.equal(at(own, true), join(`/run/user/7/${UNIX_FOLDER}/ksp.sock`));
   assert.equal(at(own, true), at(own, false));
-  assert.equal(ptyEndpoint(own, "id", { platform: "linux", env, supportOverridden: true }), `/run/user/7/${UNIX_FOLDER}/pty.sock`);
-  assert.equal(at(layoutFor("/srv/drill"), true), "/srv/drill/run/ksp.sock", "a drill stays under its own folder");
+  assert.equal(ptyEndpoint(own, "id", { platform: "linux", env, supportOverridden: true }), join(`/run/user/7/${UNIX_FOLDER}/pty.sock`));
+  assert.equal(at(layoutFor("/srv/drill"), true), join("/srv/drill/run/ksp.sock"), "a drill stays under its own folder");
   const mac = layoutFor(defaultSupport("darwin", {}));
   assert.equal(kspEndpoint(mac, "id", { platform: "darwin", env, supportOverridden: true }).path, join(homedir(), `Library/Application Support/${SUPPORT_FOLDER}/run/ksp.sock`));
 });
