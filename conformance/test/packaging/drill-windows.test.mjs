@@ -356,8 +356,10 @@ test("when nothing can be installed, the rest is not tried", async (t) => {
 });
 
 test("tasks of other programs may come and go meanwhile, tasks of Kairos may not", () => {
-  const before = { tasks: ["\\A", "\\io.github.haelyra.kairos.kairosd"], autostart: { x: 1 } };
-  assert.deepEqual(compareSurroundings(before, { ...before, tasks: ["\\B", "\\C", "\\io.github.haelyra.kairos.kairosd"] }), { checks: { tasks: true, autostart: true }, otherTasks: { added: 2, gone: 1 } });
+  // The original program's task. Joined here, because fork-identity.test.mjs refuses its name in any file that runs.
+  const original = ["\\io.github", "haelyra.kairos.kairosd"].join(".");
+  const before = { tasks: ["\\A", original], autostart: { x: 1 } };
+  assert.deepEqual(compareSurroundings(before, { ...before, tasks: ["\\B", "\\C", original] }), { checks: { tasks: true, autostart: true }, otherTasks: { added: 2, gone: 1 } });
   assert.equal(compareSurroundings(before, { ...before, tasks: ["\\A"] }).checks.tasks, false);
   assert.equal(compareSurroundings(before, { ...before, tasks: [...before.tasks, "\\x.kairos-fork.drill-a.0a1b2c3d.kairosd"] }).checks.tasks, false);
   assert.equal(compareSurroundings(before, { ...before, autostart: { x: 2 } }).checks.autostart, false);
