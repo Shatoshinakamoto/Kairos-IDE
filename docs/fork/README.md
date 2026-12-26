@@ -13,6 +13,7 @@ This repository is an **unofficial, modified fork** of [haelyra/Kairos-IDE](http
 |---|---|
 | [windows-desktop-plan.md](windows-desktop-plan.md) | The plan for a Windows desktop build: what is Mac-only, the effort, the risks, and the commands other programs can call. The KWB numbers below are its rows |
 | [features/fork-identity.md](features/fork-identity.md) | The fork's own name, folders, icon and version numbers, and how to change them |
+| [commands/run-test-files.md](commands/run-test-files.md) | Running every test file on its own and comparing two runs |
 | [SECURITY-LOG.md](SECURITY-LOG.md) | Security fixes, hardening and accepted risks of this fork |
 
 Pages about this fork live in `docs/fork/`, so that merges from the original stay simple. The pages in `docs/` itself belong to the original project.
@@ -23,6 +24,7 @@ This list is the dated change notice that section 5a of the licence asks for. Ne
 
 | Date | Change | Files |
 |---|---|---|
+| 2026-12-26 | **A test runner for systems without a known result (first part of KWB-08).** Runs every test file on its own, away from your settings, and compares two runs | `scripts/run-test-files.mjs` |
 | 2026-12-22 | **Windows checks (KWB-07).** `pnpm run rust:lint:windows` lints the Windows code from any system. Fixed the 13 places it found, without changing what the program does. The Rust workflow now covers the desktop app on Windows and Linux too | `scripts/rust-checks.mjs`, `.github/workflows/rust.yml`, `apps/desktop/src-tauri/src/` |
 | 2026-12-22 | **Version numbers of the fork (KWB-06).** Counted from its own tags, `fork-v…` | `scripts/version.mjs` |
 | 2026-12-22 | **No reports and no releases to the original (KWB-03).** Failure reports are switched off, feedback links and texts name this fork, and workflow steps that publish run only in the original repository | `scripts/report-failure.mjs`, `.github/`, `README.md`, `CONTRIBUTING.md`, `docs/install.md` |
