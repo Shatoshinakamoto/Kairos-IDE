@@ -11,7 +11,7 @@ import {STORAGE_CODES} from '@kairos/storage';
 import {TranscriptDriver} from '../dist/ksp/status-drivers.js';
 import {copilotBinding,copilotFolderTrusted} from '../dist/launch/copilot.js';
 import {IS_WINDOWS} from '../../../conformance/lib/system.mjs';
-import {fakeProgram} from './fake-program.mjs';
+import {fakeProgram} from './fake-cli.mjs';
 const entry=loadManifest().find(e=>e.provider==='copilot');
 test('native Copilot managed pipeline selects role/context, keeps owned files out of checkout, and resumes exact ID once',async t=>{
   const store=await openLaunchStore();t.after(()=>store.close());

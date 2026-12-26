@@ -8,7 +8,7 @@ import { test } from "node:test";
 import * as ksp from "@kairos/ksp/ksp";
 import { startDaemon } from "../dist/daemon.js";
 import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
-import { fakeProgram } from "./fake-program.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 import { socketPath } from "./helpers.mjs";
 import { providerPath } from "../dist/launch/copilot.js";
 import { CATALOG_FLOOR_MS, ModelCatalog, ask, catalogSources, parseAntigravityModels, parseClaudeModels, parseCodexModels, parseCopilotModels, parseKimiModels, registerModelCatalog } from "../dist/model-catalog.js";

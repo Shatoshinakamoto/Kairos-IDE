@@ -12,7 +12,7 @@ import { TranscriptDriver } from "../dist/ksp/status-drivers.js";
 import { antigravityBinding } from "../dist/launch/antigravity.js";
 import { providerBinary } from "../dist/launch/resolve-binary.js";
 import { antigravityTurnState, transcriptPathFor } from "../dist/launch/restart.js";
-import { fakeProgram } from "./fake-program.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 
 const entry = loadManifest().find((e) => e.provider === "antigravity");
 const id = "512d7d63-e859-4442-a954-30b77cfd8f75";

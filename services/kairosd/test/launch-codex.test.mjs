@@ -20,7 +20,7 @@ import { createBody, fakeHost, makePipeline, openLaunchStore, scratch, seedRepo 
 import { makeRepo } from "../../../packages/git/test/helpers.mjs";
 import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { directCommand } from "../dist/windows-command.js";
-import { fakeCli, fakeProgram } from "./fake-program.mjs";
+import { fakeCli, fakeProgram } from "./fake-cli.mjs";
 
 const EXCLUDE_TMP = ["-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true"];
 const E1_STDERR = fileURLToPath(new URL("../../../packages/providers/test/fixtures/codex-e1-dotted-state.stderr", import.meta.url));

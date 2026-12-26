@@ -12,7 +12,7 @@ import {TranscriptDriver} from '../dist/ksp/status-drivers.js';
 import {geminiBinding,geminiContextFileNames,stripJsonComments} from '../dist/launch/gemini.js';
 import {geminiTurnState,transcriptPathFor} from '../dist/launch/restart.js';
 import {IS_WINDOWS} from '../../../conformance/lib/system.mjs';
-import {fakeProgram} from './fake-program.mjs';
+import {fakeProgram} from './fake-cli.mjs';
 const entry=loadManifest().find(e=>e.provider==='gemini');
 const includeDir=argv=>argv.filter(a=>a.startsWith('--include-directories=')).map(a=>a.slice('--include-directories='.length));
 

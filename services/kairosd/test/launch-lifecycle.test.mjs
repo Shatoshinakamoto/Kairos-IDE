@@ -13,7 +13,7 @@ import { DurableTerminator } from "../dist/launch/terminate.js";
 import { LaunchRuntime } from "../dist/launch/runtime.js";
 import { inputHash } from "../dist/state.js";
 import { connectHost } from "../dist/host-link.js";
-import { fakeProgram } from "./fake-program.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 import { createBody, fakeHost, kspCode, makePipeline, makeRepo, migrationsWithPending, openLaunchStore, scratch, seedRepo } from "./launch-helpers.mjs";
 
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };

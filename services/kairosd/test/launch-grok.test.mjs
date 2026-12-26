@@ -12,7 +12,7 @@ import { GROK_CLAUDE_ALLOW_NOTICE, GROK_CLAUDE_BYPASS_NOTICE, GROK_SIGNED_OUT_NO
 import { providerBinary } from "../dist/launch/resolve-binary.js";
 import { grokTurnState } from "@kairos/providers";
 import { transcriptPathFor } from "../dist/launch/restart.js";
-import { fakeProgram } from "./fake-program.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 
 const entry = loadManifest().find((e) => e.provider === "grok");
 const lines = (...r) => r.map((x) => `${JSON.stringify(x)}\n`).join("");

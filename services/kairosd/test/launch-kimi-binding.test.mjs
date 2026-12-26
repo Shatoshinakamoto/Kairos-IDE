@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { kimiBinding } from "../dist/launch/kimi.js";
-import { fakeProgram } from "./fake-program.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 
 function fakeKimi(version) {
   const dir = mkdtempSync(join(tmpdir(), "fake-kimi-"));
