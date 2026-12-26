@@ -221,7 +221,7 @@ The tests that build and run an installer need NSIS. On Windows they find it aft
 
 On 2026-12-26 all of them passed on Linux. The sixteen that run an installer ran in Wine, a program that imitates Windows, and with NSIS 3.09, not with the pinned 3.13. Wine does not show everything: it cannot delete links to folders, and it knows neither SmartScreen nor Defender. The window of a failed update, the question about running agents and the first page of the uninstaller were also looked at in Wine.
 
-On the same day the whole build ran on Linux with `--cross`, as a normal package and as a drill. After that the installer script was changed once more (the old version is put back after a failure, and what goes with it). These numbers are from before that change:
+On the same day the whole build ran on Linux with `--cross` from a clean copy of commit `f45a2e619608`, as a normal package and as two drills:
 
 | | |
 |---|---|
@@ -230,7 +230,20 @@ On the same day the whole build ran on Linux with `--cross`, as a normal package
 | Longest path in the payload | 73 characters |
 | Parts in the licence notices | 348, all with a licence text |
 
-The finished files were then unpacked with a separate reader. Every payload file, the manifest and the licence files were in them with the right SHA-256, and besides them only the app, Microsoft's WebView2 loader, NSIS' own plug-ins and pictures, and the uninstaller. These packages were never installed.
+The packages of an earlier commit were unpacked with a separate reader. Every payload file, the manifest and the licence files were in them with the right SHA-256, and besides them only the app, Microsoft's WebView2 loader, NSIS' own plug-ins and pictures, and the uninstaller.
+
+The two drills were installed in Wine, for checks only:
+
+| Step | Result |
+|---|---|
+| Install the first drill | Exit code 0 after 5 seconds. All 1,280 payload files have the right SHA-256, and nothing else is there |
+| Start the second drill over it | Exit code 0, again all files right and none left over from the first |
+| Start the first drill once more | Refused with exit code 2, because it is older |
+| Start the installed Node and `kairosd --version` | Both answer, with the version of the second drill |
+| Uninstall | Refused with exit code 1, and all files stay. Wine has no PowerShell, so the list of processes cannot be read, and that counts as "agents may be running". This is the intended answer |
+| Uninstall with `/UPDATE` | Every file that the installer lists is gone |
+
+The app itself was not started there, and no background task was made.
 
 ### Checks that need a real Windows PC
 

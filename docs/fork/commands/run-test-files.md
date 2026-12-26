@@ -16,7 +16,7 @@ It needs no administrator rights. Install and build first: `pnpm install --froze
 
 | Option | Value | Default | What it does |
 |---|---|---|---|
-| `--out` | folder, required | none | Where the results and the tests' own home folder go. It must be new or empty, so an older run is never overwritten |
+| `--out` | folder, required | none | Where the results and the tests' own home folder go. It must be new or empty, so an older run is never overwritten. On Linux and macOS take a short path, such as `/tmp/kt/o`: the services' sockets lie below it, and their paths may have about 100 characters |
 | `--jobs` | 1 to 32 | half of the processors, at least 1 | How many files run at the same time. Too many make slow tests fail for lack of time |
 | `--timeout` | 10 to 3600 seconds | 300 | How long one file may take. Then it is ended with everything it started and counts as failed |
 | `--list` | file | all test files | Runs only the files named there, one per line, for example the failing ones of the last run. An unknown name stops the script |
