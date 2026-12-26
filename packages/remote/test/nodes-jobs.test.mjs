@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { NodeError, listJobs, nodeConfigPath, readNodeConfig, writeNodeConfig } from "@kairos/remote";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { fakeNode, needs } from "./node-helpers.mjs";
 
 const result = (name, exit, started, ended) => `{"job":"${name}","lane":"x","role":"check","node":"N","user":"u","exit":${exit},"started":${started},"ended":${ended},"head":""}\n`;
@@ -15,7 +16,8 @@ test("the configuration is kept per node; a broken file is an error, never 'no q
   writeNodeConfig(dir, "build-2", { queue: "/Users/Shared/jobs" });
   writeNodeConfig(dir, "build-3", { queue: "/srv/my jobs" });
   assert.deepEqual(readNodeConfig(dir, "build-2"), { queue: "/Users/Shared/jobs" });
-  assert.equal(statSync(nodeConfigPath(dir)).mode & 0o777, 0o600);
+  // Windows has no file modes: there the file lies in the user's profile, which other accounts cannot read.
+  if (!IS_WINDOWS) assert.equal(statSync(nodeConfigPath(dir)).mode & 0o777, 0o600);
   writeNodeConfig(dir, "build-2", {});
   assert.deepEqual(readNodeConfig(dir, "build-2"), {});
   assert.deepEqual(readNodeConfig(dir, "build-3"), { queue: "/srv/my jobs" });
