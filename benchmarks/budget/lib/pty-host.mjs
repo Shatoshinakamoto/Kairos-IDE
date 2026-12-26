@@ -17,7 +17,7 @@ export function hostBinary(env = process.env) {
   if ((env.KAIROS_PTY_HOST ?? "rust") !== "rust") {
     throw new Error(`budget suites measure the Rust host only; KAIROS_PTY_HOST is ${env.KAIROS_PTY_HOST}`);
   }
-  return env.KAIROS_PTY_BIN || join(REPO_ROOT, "target/release/kairos-pty");
+  return env.KAIROS_PTY_BIN || join(REPO_ROOT, "target", "release", process.platform === "win32" ? "kairos-pty.exe" : "kairos-pty");
 }
 
 export function encodeControl(message) {

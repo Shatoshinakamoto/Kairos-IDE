@@ -5,8 +5,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PRODUCT, SUPPORT_FOLDER } from "@kairos/domain/fork-identity";
-import { KAIROSD_LOG_PATH, KAIROS_RELEASE_VERSION, KAIROS_SOURCE_VERSION, SETTINGS_FILE_PATH, aboutRows, appVersionLabel, releaseVersion, shortcutGroups } from "../dist/renderer/settings/general-model.js";
+import { PRODUCT, SUPPORT_FOLDER, UNIX_FOLDER } from "@kairos/domain/fork-identity";
+import { LOCAL_HOST } from "@kairos/domain/host";
+import { KAIROS_RELEASE_VERSION, KAIROS_SOURCE_VERSION, aboutRows, appVersionLabel, kairosdLogPath, releaseVersion, settingsFilePath, shortcutGroups } from "../dist/renderer/settings/general-model.js";
 import { RESERVED_SHORTCUTS } from "../dist/renderer/commands/keyboard.js";
 import { GeneralTab } from "../dist/renderer/settings/sections/GeneralTab.js";
 import { ListModel } from "../dist/renderer/load.js";
@@ -67,8 +68,13 @@ test("every reserved shortcut is listed once, grouped, with a detail line", () =
 });
 
 test("Diagnostics points at kairosd's settings.json and log", () => {
-  assert.equal(SETTINGS_FILE_PATH, `~/Library/Application Support/${SUPPORT_FOLDER}/settings.json`);
-  assert.equal(KAIROSD_LOG_PATH, `~/Library/Application Support/${SUPPORT_FOLDER}/logs/kairosd.log`);
+  assert.equal(settingsFilePath("macos"), `~/Library/Application Support/${SUPPORT_FOLDER}/settings.json`);
+  assert.equal(kairosdLogPath("macos"), `~/Library/Application Support/${SUPPORT_FOLDER}/logs/kairosd.log`);
+  // KWB-08: Copy path must give a path that opens on this system, not the Mac's.
+  assert.equal(settingsFilePath("windows"), `%LOCALAPPDATA%\\${SUPPORT_FOLDER}\\settings.json`);
+  assert.equal(kairosdLogPath("windows"), `%LOCALAPPDATA%\\${SUPPORT_FOLDER}\\logs\\kairosd.log`);
+  assert.equal(kairosdLogPath("linux"), `~/.local/share/${UNIX_FOLDER}/logs/kairosd.log`);
+  assert.equal(settingsFilePath(), settingsFilePath(LOCAL_HOST), "by default the system the services run on");
 });
 
 function fakeCtx(overrides = {}) {

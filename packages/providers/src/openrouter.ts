@@ -9,6 +9,7 @@
 import { createHash } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import { PROBE_TIMEOUT_MS, reportEnvironment, startArgsProblem, type ArgPart, type EnvValue, type LaunchRequest, type LaunchSpec, type ProviderAdapter, type Refusal, type ResumeRequest } from "./adapter.js";
+import { within } from "./codex-hooks.js";
 import { gatedValue, loadManifest, reviewedVersions, selectEntry, stateMapFor, unknownEntry, type ManifestEntry } from "./manifest.js";
 import { permissionArgs } from "./permissions.js";
 import { openrouterTranscriptSource, ORI_CONVERSATION_ID } from "./openrouter-transcript.js";
@@ -150,7 +151,8 @@ function check(req: OpenRouterLaunchRequest, m: ManifestEntry, fresh: boolean): 
   if (m.adapter !== "full" || gatedValue(m.launch.supported) !== true) return refuse("E_LAUNCH_UNSUPPORTED", unsupported(req.runtime_version ?? null));
   if (!absolute(req.binary) || !absolute(req.cwd) || !SESSION.test(req.session_id) || !Number.isSafeInteger(req.runtime_epoch) || req.runtime_epoch < 1) return refuse("E_INVALID_ARGUMENT", "Ori needs an absolute binary/cwd and a valid runtime identity");
   if (!absolute(req.runtime_dir) || !absolute(req.ori_node) || !absolute(req.ori_store_root)) return refuse("E_INVALID_ARGUMENT", "Ori needs an owned runtime folder, Kairos's Node and a store folder");
-  for (const dir of [req.runtime_dir, req.ori_store_root]) if (dir === req.cwd || dir.startsWith(`${req.cwd}/`) || req.cwd.startsWith(`${dir}/`)) return refuse("E_INVALID_ARGUMENT", "Ori's Kairos folders must be outside the worktree");
+  // SECURITY: compared with within(), which knows the separators and the case rules of this system, so the check holds on Windows too (CWE-22).
+  for (const dir of [req.runtime_dir, req.ori_store_root]) if (within(dir, req.cwd) || within(req.cwd, dir)) return refuse("E_INVALID_ARGUMENT", "Ori's Kairos folders must be outside the worktree");
   if (req.context && typeof req.context.text !== "string") return refuse("E_INVALID_ARGUMENT", "Ori context must be text");
   // Absent means "ask", as everywhere: launching anyway would widen what the user picked.
   if (permissionArgs(m, req.permissions ?? "ask") === null) return refuse("E_LAUNCH_UNSUPPORTED", ORI_NO_APPROVALS);

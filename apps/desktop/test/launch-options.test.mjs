@@ -10,7 +10,9 @@ import { launchOptions, rememberedField, splitCommand, LAUNCH_DEFAULTS } from ".
 import { LaunchButton } from "../dist/renderer/Sidebar.js";
 import { FakeBridge, taskView } from "./fake-bridge.mjs";
 
-test("splitCommand splits on whitespace, groups double quotes, honors backslash, and runs no shell", () => {
+test("splitCommand splits on whitespace, groups double quotes, honors backslash, and runs no shell", (t) => {
+  // The rules of a Mac or Linux host; Windows has its own below.
+  setRemoteHost("darwin"); t.after(() => setRemoteHost(LOCAL_HOST));
   assert.deepEqual(splitCommand("/bin/zsh -f"), ["/bin/zsh", "-f"]);
   assert.deepEqual(splitCommand("  /bin/sh   -c  \"echo hi there\"  "), ["/bin/sh", "-c", "echo hi there"]);
   assert.deepEqual(splitCommand("printf a\\ b $HOME *"), ["printf", "a b", "$HOME", "*"]);
@@ -27,12 +29,27 @@ test("generic sends { argv } and refuses an empty or unbalanced command without 
   assert.equal(launchOptions("generic", '"" -x').ok, false, "an empty program name is refused");
 });
 
-test("codex: blank means the installed CLI (kairosd resolves it, KAI-099); a typed binary must be absolute", () => {
+test("codex: blank means the installed CLI (kairosd resolves it, KAI-099); a typed binary must be absolute", (t) => {
+  setRemoteHost("darwin"); t.after(() => setRemoteHost(LOCAL_HOST));
   assert.equal(LAUNCH_DEFAULTS.codex, "", "no hard-coded codex path");
   assert.deepEqual(launchOptions("codex", " /some/where/codex "), { ok: true, options: { binary: "/some/where/codex", argv: [] } });
   assert.deepEqual(launchOptions("codex", ""), { ok: true, options: { argv: [] } }, "no binary sent: kairosd finds the installed codex");
   assert.equal(launchOptions("codex", "codex").ok, false, "a command name could be a shell function wrapper");
   assert.equal(launchOptions("codex", "bin/codex").ok, false);
+});
+
+test("KWB-08: with the services on Windows a typed command keeps its backslashes and a program is named with its drive", () => {
+  setRemoteHost("win32");
+  try {
+    assert.deepEqual(splitCommand('C:\\Tools\\run.exe "C:\\My Files\\a b.txt" -x'), ["C:\\Tools\\run.exe", "C:\\My Files\\a b.txt", "-x"]);
+    assert.deepEqual(splitCommand('say \\"hi\\"'), ["say", '"hi"'], "a quote can still be typed");
+    assert.deepEqual(splitCommand("\\\\server\\share\\run.exe"), ["\\\\server\\share\\run.exe"]);
+    for (const path of ["C:\\Tools\\codex.exe", "c:/Tools/codex.exe", "\\\\server\\share\\codex.exe"]) assert.deepEqual(launchOptions("codex", path), { ok: true, options: { binary: path, argv: [] } }, path);
+    for (const path of ["codex", "codex.exe", "/tools/codex", "\\tools\\codex.exe", "C:codex.exe", "bin\\codex.exe"]) assert.equal(launchOptions("codex", path).ok, false, path);
+  } finally { setRemoteHost(LOCAL_HOST); }
+  // Elsewhere nothing changed.
+  setRemoteHost("darwin");
+  try { assert.equal(launchOptions("codex", "C:\\Tools\\codex.exe").ok, false); assert.deepEqual(splitCommand("a\\ b"), ["a b"]); } finally { setRemoteHost(LOCAL_HOST); }
 });
 
 test("Launch shows no binary or command field (KAI-099): model and effort are dropdowns", () => {

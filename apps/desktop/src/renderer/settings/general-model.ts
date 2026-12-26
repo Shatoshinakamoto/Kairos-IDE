@@ -1,7 +1,8 @@
 // KAI-127 lane 2: the pure parts of Settings › General (Focus Queue's generalTab in
 // QueueSettingsView.swift): the About Kairos rows, the keyboard shortcut rows, and the paths the
 // Diagnostics card shows. No DOM and no React, so node tests drive it.
-import { PRODUCT, SUPPORT_FOLDER } from "@kairos/domain/fork-identity";
+import { PRODUCT, SUPPORT_FOLDER, UNIX_FOLDER } from "@kairos/domain/fork-identity";
+import { remoteHostOs, type HostOs } from "@kairos/domain/host";
 import type { DaemonStatus } from "../bridge.js";
 import { appCommands, type AppActions } from "../commands/app-commands.js";
 import { formatShortcut, type Platform } from "../commands/keyboard.js";
@@ -30,12 +31,19 @@ export function appVersionLabel(release: string | null = KAIROS_RELEASE_VERSION)
   return release ?? `${KAIROS_SOURCE_VERSION}, development build`;
 }
 
-/** kairosd's support folder on macOS (services/kairosd/src/paths.ts defaultSupport). */
-export const SUPPORT_DIR = `~/Library/Application Support/${SUPPORT_FOLDER}`;
+/**
+ * A file in kairosd's support folder, written as a person can paste it on the computer the services run on
+ * (services/kairosd/src/paths.ts defaultSupport). The Mac's folder does not exist anywhere else, so each
+ * system gets its own: Windows expands %LOCALAPPDATA% in Explorer, the Run box and cmd (KWB-08).
+ */
+function supportFile(os: HostOs, ...parts: string[]): string {
+  if (os === "windows") return ["%LOCALAPPDATA%", SUPPORT_FOLDER, ...parts].join("\\");
+  return [...(os === "macos" ? ["~/Library/Application Support", SUPPORT_FOLDER] : ["~/.local/share", UNIX_FOLDER]), ...parts].join("/");
+}
 /** kairosd's settings (core-agents/settings.ts SETTINGS_FILE). */
-export const SETTINGS_FILE_PATH = `${SUPPORT_DIR}/settings.json`;
+export const settingsFilePath = (os: HostOs = remoteHostOs()): string => supportFile(os, "settings.json");
 /** kairosd's log (paths.ts layoutFor log). */
-export const KAIROSD_LOG_PATH = `${SUPPORT_DIR}/logs/kairosd.log`;
+export const kairosdLogPath = (os: HostOs = remoteHostOs()): string => supportFile(os, "logs", "kairosd.log");
 
 export type InfoRow = { label: string; value: string };
 

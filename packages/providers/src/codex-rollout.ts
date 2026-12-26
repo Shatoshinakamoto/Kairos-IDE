@@ -6,6 +6,7 @@ import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from 
 import { join } from "node:path";
 import { UUID_V7_PATTERN, makeObservation, type Observation, type StatusPolicy } from "@kairos/domain";
 import type { TranscriptReader } from "./adapter.js";
+import { samePath } from "./codex-hooks.js";
 import { gatedValue, gates, statusPolicyFor, type ManifestEntry } from "./manifest.js";
 
 /** A rollout file name ends in its thread id (`rollout_file_name.rs:62-67`). */
@@ -159,7 +160,7 @@ export function locateRollout(opts: { codexHome: string; cwd: string; spawnedAt:
       try {
         if (statSync(path).mtimeMs < opts.spawnedAt - 2_000) continue;
         const meta = JSON.parse(firstLine(path)) as { type?: string; payload?: { id?: string; cwd?: string } };
-        if (meta.type === "session_meta" && meta.payload?.cwd === opts.cwd && meta.payload.id === id) matches.push({ path, thread_id: id });
+        if (meta.type === "session_meta" && typeof meta.payload?.cwd === "string" && samePath(meta.payload.cwd, opts.cwd) && meta.payload.id === id) matches.push({ path, thread_id: id });
       } catch {
         // An unreadable or half-written file is not this runtime's rollout yet.
       }

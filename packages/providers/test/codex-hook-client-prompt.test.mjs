@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { CODEX_HOOK_CLIENT_SOURCE } from "@kairos/providers";
+import { socketAddress } from "../../../conformance/lib/system.mjs";
 
 const BODY_CAP = 64 * 1024;
 const PROMPT_CAP = 60 * 1024;
@@ -30,7 +31,7 @@ function frame(message) {
 async function report(t, payload) {
   const dir = mkdtempSync(join(tmpdir(), "k88-hc-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const socketPath = join(dir, "ksp.sock");
+  const socketPath = socketAddress(join(dir, "ksp.sock"));
   let reportBody = null;
   const server = createServer((socket) => {
     let buffer = Buffer.alloc(0);

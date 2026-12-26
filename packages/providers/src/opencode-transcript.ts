@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { makeObservation } from "@kairos/domain";
 import type { TranscriptContext, TranscriptSource } from "./adapter.js";
+import { samePath, within } from "./codex-hooks.js";
 import { statusPolicyFor, type ManifestEntry } from "./manifest.js";
 
 export const OPENCODE_SESSION_ID = /^ses_[A-Za-z0-9]{20,64}$/;
@@ -18,7 +19,8 @@ const dbPath = (ctx: TranscriptContext): string => join(ctx.provider_home, "open
 function read<T>(path: string, ctx: TranscriptContext, fn: (db: DatabaseSync) => T): T {
   if (resolve(path) !== resolve(dbPath(ctx))) throw new Error("path");
   const home = realpathSync(ctx.provider_home), cwd = realpathSync(ctx.cwd);
-  if (home === cwd || home.startsWith(cwd + "/")) throw new Error("worktree");
+  // SECURITY: within() knows the separators and the case rules of this system: the agent must not own this database (CWE-22).
+  if (within(home, cwd)) throw new Error("worktree");
   const before = lstatSync(path);
   if (!before.isFile() || before.isSymbolicLink() || realpathSync(path) !== join(home, "opencode.db")) throw new Error("file");
   const db = new DatabaseSync(path, { readOnly: true, enableForeignKeyConstraints: false, enableDoubleQuotedStringLiterals: false, allowExtension: false });
@@ -34,7 +36,7 @@ function bound(db: DatabaseSync, ctx: TranscriptContext): boolean {
   if (!OPENCODE_SESSION_ID.test(id)) return false;
   const row = db.prepare("SELECT directory, parent_id FROM session_v2 WHERE id = ?").get(id);
   if (!row || row["parent_id"] !== null || typeof row["directory"] !== "string") return false;
-  return realpathSync(row["directory"]) === realpathSync(ctx.cwd);
+  return samePath(realpathSync(row["directory"]), realpathSync(ctx.cwd));
 }
 
 export function opencodeTranscriptSource(m: ManifestEntry): TranscriptSource {

@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { ControlConnection } from "../dist/renderer/bridge/control.js";
 import { nodeOpener } from "./node-link.mjs";
+import { socketAddress } from "../../../conformance/lib/system.mjs";
 
 const LIMITS = { max_control_body: 262144, max_binary_body: 1048576, client_window: 1048576, max_requests_in_flight: 64, max_list_limit: 1000, max_subscriptions: 64, max_input_payload: 65536 };
 const SESSION = {
@@ -29,7 +30,7 @@ const SESSION = {
 
 /** A minimal KSP server: hello ok, event.subscribe per mode, everything else ok. */
 function serve(t, { epoch = 1, subscribeMode = "ok", together = false } = {}) {
-  const path = join(tmpdir(), `kairos-control-${process.pid}-${Math.random().toString(36).slice(2, 10)}.sock`);
+  const path = socketAddress(join(tmpdir(), `kairos-control-${process.pid}-${Math.random().toString(36).slice(2, 10)}.sock`));
   const sockets = new Set();
   const server = createServer((socket) => {
     sockets.add(socket);
@@ -64,7 +65,7 @@ function serve(t, { epoch = 1, subscribeMode = "ok", together = false } = {}) {
     });
   });
   t.after(() => new Promise((done) => { for (const s of sockets) s.destroy(); server.close(done); }));
-  t.after(() => rmSync(path, { force: true }));
+  t.after(() => rmSync(path, { force: true })); // On Windows the pipe is gone with its server, and nothing is left to remove.
   const push = (type, body) => {
     for (const socket of sockets) socket.write(ksp.encodeControl({ v: 1, kind: "evt", type, body }));
   };

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { validateResult } from "../result-schema/validate.mjs";
@@ -145,7 +145,9 @@ test("local-store mode joins launches to transcripts read-only and labels them l
   insert.run("e3", 1, now - 1000, "agent_launch", "run-2", 400); // a resume of the same provider session
   insert.run("e4", 1, now - 900, "agent_launch", "run-3", 80); // no provider session bound
   db.close();
-  const local = await runR1({ repeats: 2, store, transcripts: home, sinceDays: 30 });
+  // The fixtures' turns are from 2026-11-20. A fixed window of 30 days left them out from 2026-12-20 on, on every system.
+  const sinceDays = Math.ceil((now - Date.parse("2026-11-19T00:00:00Z")) / 86_400_000);
+  const local = await runR1({ repeats: 2, store, transcripts: home, sinceDays });
   assert.deepEqual(validateResult(local), { valid: true, errors: [] });
   assert.equal(local.labels.source, "local-store");
   assert.equal(local.variance.method, "cv");
@@ -179,7 +181,7 @@ test("CLI: arguments and the committed-result path convention", () => {
   assert.throws(() => parseArgs(["--bogus", "1"]), /unknown flag/);
   assert.throws(() => parseArgs(["--out"]), /needs a value/);
   const path = committedResultPath({ platform: { lane: "local" }, commit: "0123456789abcdef0123456789abcdef01234567" }, new Date(2026, 11, 2, 23, 5, 9));
-  assert.match(path, /benchmarks\/results\/token-usage\/2026-12-02-local-0123456(-230509)?\.json$/);
+  assert.match(path.replaceAll(sep, "/"), /benchmarks\/results\/token-usage\/2026-12-02-local-0123456(-230509)?\.json$/);
 });
 
 test("CLI: prints a valid result to stdout by default", () => {

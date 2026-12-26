@@ -169,8 +169,9 @@ function QChatPosition() {
 export function QChatOrchestratorSection(props: { ctx: SettingsContext }) {
   const { ctx } = props;
   const s = ctx.settings;
-  const off = offHere("orchestrator_chat"); // KWB-18: only the panel's side is left to choose.
-  if (off !== null) return <SettingsSection title="QChat Orchestrator" detail={off}><QChatPosition /></SettingsSection>;
+  // KWB-18: only the panel's side is left to choose. It belongs to this window, so it is not shown with another device's settings (KWB-08).
+  const off = offHere("orchestrator_chat");
+  if (off !== null) return <SettingsSection title="QChat Orchestrator" detail={off}>{ctx.otherDevice === undefined ? <QChatPosition /> : undefined}</SettingsSection>;
   return (
     <SettingsSection title="QChat Orchestrator" detail={ORCHESTRATOR_SECTION_DETAIL}>
       {ctx.otherDevice === undefined ? <QChatPosition /> : null}

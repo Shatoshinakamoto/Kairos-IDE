@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { capital, remoteHost } from "@kairos/domain/host";
+import { offHere } from "@kairos/domain/platform-features";
 import { SettingsPage } from "../dist/renderer/settings/SettingsPage.js";
 import { styledSnapshot } from "../dist/renderer/settings/appearance-editor.js";
 import { DevicePicker } from "../dist/renderer/settings/device/DevicePicker.js";
@@ -210,7 +212,8 @@ test("another Mac's tabs: its saved settings are controls; what only its own app
   assert.deepEqual(titles(look), ["Appearance", "Task appearance", "Capacity and scheduling", "Terminal", "Set on Mini itself"]);
   assert.doesNotMatch(look, /Use GPU rendering/);
   const general = html(GeneralTab, { ctx });
-  assert.deepEqual(titles(general), ["Mac restarts", "Idle agents", "Notifications", "Set on Mini itself"]);
+  // The first card is named after the kind of computer; "Finished worktrees" is there only where a worktree does not go to a Trash (Windows, KWB-18).
+  assert.deepEqual(titles(general), [`${capital(remoteHost())} restarts`, ...(offHere("worktree_trash") === null ? [] : ["Finished worktrees"]), "Database backup", "Idle agents", "Notifications", "Set on Mini itself"]);
   assert.match(general, /<th scope="col">Mini<\/th>/, "the banner column names that Mac");
   assert.doesNotMatch(general.slice(0, general.indexOf("Set on Mini itself")), /[Tt]his (Mac|PC|computer)/);
   const harness = html(HarnessTab, { ctx });

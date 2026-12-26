@@ -30,7 +30,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { IDENTITY } from "../../../scripts/fork-identity.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -275,7 +275,8 @@ export async function runDrill(options) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compared as a URL made by Node: on Windows the text file://C:\... never matched, so the script ended without a word.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const result = await runDrill(parseArgs(process.argv.slice(2)));
   console.log(JSON.stringify(result, null, 2));
   process.exitCode = result.status === "passed" || result.status === "skipped" ? 0 : 1;

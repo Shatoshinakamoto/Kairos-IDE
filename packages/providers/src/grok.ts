@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import { PROBE_TIMEOUT_MS, reportEnvironment, startArgsProblem, type LaunchRequest, type LaunchSpec, type ProviderAdapter, type Refusal, type ResumeRequest } from "./adapter.js";
+import { within } from "./codex-hooks.js";
 import { gatedValue, loadManifest, reviewedVersions, selectEntry, stateMapFor, unknownEntry, type ManifestEntry } from "./manifest.js";
 import { permissionPlan } from "./permissions.js";
 import { GROK_SESSION_ID, grokTranscriptSource } from "./grok-transcript.js";
@@ -66,7 +67,8 @@ export function grokBasePrompt(saved: string | null | undefined): string | null 
 const unsupported = (version: string | null): string =>
   `Kairos supports Grok Build CLI ${reviewedVersions(loadManifest(), "grok", "macos")} on macOS; ${version === null ? "this binary's version could not be read" : `this one is ${version}`}.`;
 
-const outside = (dir: string, cwd: string): boolean => dir !== cwd && !dir.startsWith(`${cwd}/`) && !cwd.startsWith(`${dir}/`);
+// SECURITY: compared with within(), which knows the separators and the case rules of this system, so the check holds on Windows too (CWE-22).
+const outside = (dir: string, cwd: string): boolean => !within(dir, cwd) && !within(cwd, dir);
 
 function check(req: LaunchRequest, m: ManifestEntry, fresh: boolean): Refusal | null {
   if (m.adapter !== "full" || gatedValue(m.launch.supported) !== true) return refuse("E_LAUNCH_UNSUPPORTED", unsupported(req.runtime_version ?? null));

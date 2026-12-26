@@ -66,15 +66,18 @@ export const LAUNCH_FIELD_PLACEHOLDER: Record<LaunchProvider, string> = {
  * Splits a command line into argv: whitespace separates words, double quotes
  * group a word that contains spaces, and a backslash escapes the next
  * character. No shell runs, so there is no expansion or globbing.
+ * Where the services run on Windows a backslash separates folders, so there it
+ * escapes only a double quote: C:\Tools\run.exe must arrive as typed.
  */
 export function splitCommand(text: string): string[] | null {
+  const windows = remoteHostOs() === "windows";
   const words: string[] = [];
   let word = "";
   let inWord = false;
   let quoted = false;
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]!;
-    if (ch === "\\" && i + 1 < text.length) { word += text[++i]; inWord = true; continue; }
+    if (ch === "\\" && i + 1 < text.length && (!windows || text[i + 1] === '"')) { word += text[++i]; inWord = true; continue; }
     if (ch === '"') { quoted = !quoted; inWord = true; continue; }
     if (!quoted && /\s/.test(ch)) {
       if (inWord) { words.push(word); word = ""; inWord = false; }
@@ -106,6 +109,12 @@ export function fieldLabel(provider: string): string {
   return provider === "generic" ? LAUNCH_FIELD_LABEL.generic : `${provider === "codex" ? "Codex" : provider === "kimi" ? "Kimi" : provider === "claude" ? "Claude" : provider === "copilot" ? "Copilot" : provider === "gemini" ? "Gemini" : provider === "antigravity" ? "Antigravity" : provider === "openrouter" ? "OpenRouter" : provider === "grok" ? "Grok" : provider === "opencode" ? "OpenCode" : provider === "cursor" ? "Cursor" : provider} binary (absolute path)`;
 }
 
+/**
+ * A full path on the computer the services run on. SECURITY: on Windows `/tools/x` and `\tools\x` name a
+ * folder on whichever drive is current, so only a drive letter or a network path counts there (CWE-426).
+ */
+const isAbsoluteBinary = (path: string): boolean => (remoteHostOs() === "windows" ? /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/.test(path) : path.startsWith("/"));
+
 /** provider_options for one launch, or the message Launch shows instead of sending. */
 export function launchOptions(provider: LaunchProvider | string, field: string): LaunchOptions {
   if (provider === "generic") {
@@ -119,7 +128,7 @@ export function launchOptions(provider: LaunchProvider | string, field: string):
   const name = provider === "codex" ? "Codex" : provider === "kimi" ? "Kimi" : provider === "claude" ? "Claude" : provider === "copilot" ? "Copilot" : provider === "gemini" ? "Gemini" : provider === "antigravity" ? "Antigravity" : provider === "openrouter" ? "OpenRouter" : provider === "grok" ? "Grok" : provider === "opencode" ? "OpenCode" : provider === "cursor" ? "Cursor" : provider;
   // KAI-099: blank means the installed CLI, which kairosd finds itself.
   if (binary === "") return { ok: true, options: { argv: [] } };
-  if (!binary.startsWith("/")) return { ok: false, message: `The ${name} binary must be an absolute path, never a command name or shell function.` };
+  if (!isAbsoluteBinary(binary)) return { ok: false, message: `The ${name} binary must be an absolute path, never a command name or shell function.` };
   return { ok: true, options: { binary, argv: [] } };
 }
 

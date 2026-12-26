@@ -2,6 +2,7 @@
 // About shows the installed version instead of the source version (0.0.0).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { repoVersion } from "../../../scripts/version.mjs";
 import { parse, tauriBuildEnv } from "../scripts/package-mac.mjs";
 
@@ -19,7 +20,7 @@ test("signing variables are added and the base environment is not changed", () =
 });
 
 test("a typed version counts only for a drill; the Git tags give every other build its version (KAI-290)", () => {
-  const { version } = repoVersion(new URL("../../..", import.meta.url).pathname);
+  const { version } = repoVersion(fileURLToPath(new URL("../../..", import.meta.url)));
   assert.equal(parse([]).version, version);
   assert.equal(parse(["--version", "0.0.161"]).version, version);
   assert.equal(parse(["--drill", "--version", "0.3.1"]).version, "0.3.1");

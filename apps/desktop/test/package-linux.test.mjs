@@ -51,7 +51,8 @@ test("packaging refuses another system", { skip: process.platform === "linux" },
   await assert.rejects(packageLinux({ version: "1.2.3", out: "/nonexistent" }), /builds on Linux only/);
 });
 
-test("a checkout made under Ubuntu's umask gives the same manifest modes as any other (KAI-240)", async (t) => {
+// Windows has no file modes: Node reports 666 for every file there, and the build leaves standardModes out (assemble-daemon-payload.mjs).
+test("a checkout made under Ubuntu's umask gives the same manifest modes as any other (KAI-240)", { skip: process.platform === "win32" && "file modes do not exist on Windows" }, async (t) => {
   const out = mkdtempSync(join(tmpdir(), "kairos-modes-"));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   mkdirSync(join(out, "bin"));

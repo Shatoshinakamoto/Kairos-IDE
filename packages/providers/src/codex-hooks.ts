@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, resolve, sep } from "node:path";
+import { dirname, isAbsolute, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK_TOKEN_PLACEHOLDER } from "./placeholders.js";
 import { accessProblems, readWindowsAccess, type AccessReader, type WindowsAccess } from "./windows-access.js";
@@ -245,16 +245,41 @@ export function inspectHookClient(client: HookClientPaths, uid: number = process
 
 /**
  * The roots a workspace-write Codex sandbox may write by default: the worktree, `/tmp`, and `$TMPDIR`
- * (E6). Windows has no `/tmp`: its temp folder is the user's own, `%TEMP%`.
+ * (E6). Windows has no `/tmp`: its temp folder is the user's own, `%TEMP%`. Windows may hand that name over in
+ * its short form (`C:\Users\LONGNA~1\...`), which no comparison of paths matches, so the long form is here too.
  */
-export const DEFAULT_TMP_ROOTS = process.platform === "win32" ? [tmpdir()] : ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
+export const DEFAULT_TMP_ROOTS = process.platform === "win32" ? windowsTmpRoots() : ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
+
+/** `%TEMP%` as given and, when it exists, by its long name (only the native call expands a short one). */
+function windowsTmpRoots(): string[] {
+  const given = tmpdir();
+  try {
+    return [...new Set([given, realpathSync.native(given)])];
+  } catch {
+    return [given];
+  }
+}
 
 /** `child` is `root` or inside it, compared on resolved absolute paths. Windows compares without case, as its file systems do. */
 export function within(child: string, root: string, platform: NodeJS.Platform = process.platform): boolean {
+  // The path rules of `platform`, not of the system this runs on: the same here, and testable elsewhere.
+  const { resolve, sep } = platform === "win32" ? win32 : posix;
   const fold = (p: string): string => (platform === "win32" ? p.toLowerCase() : p);
   const c = fold(resolve(child));
   const r = fold(resolve(root));
   return c === r || c.startsWith(r.endsWith(sep) ? r : `${r}${sep}`);
+}
+
+/**
+ * Whether an agent program and Kairos name the same folder. On Mac and Linux only the same text does. Windows
+ * programs write one folder in several ways (`C:\Work`, `c:\work`, `C:/Work`, `\\?\C:\Work`), and a status
+ * reader that compared the text would never find its own agent's session there.
+ */
+export function samePath(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (a === b || platform !== "win32") return a === b;
+  // `\\?\C:\` is the long-path form of a drive path; the network form `\\?\UNC\` stands for `\\`.
+  const plain = (p: string): string => win32.resolve(p.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\(?=[a-z]:)/i, "")).toLowerCase();
+  return plain(a) === plain(b);
 }
 
 export interface WritableRoots {
