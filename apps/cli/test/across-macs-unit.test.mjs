@@ -18,6 +18,7 @@ import {
 import { HandlerRegistry, KspFailure, KspServer } from "@kairos/kairosd";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
+import { kspAddress, prepareAddresses } from "../../../conformance/lib/system.mjs";
 import { THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
 
 const NOW = Date.parse("2026-12-17T14:30:00Z");
@@ -188,6 +189,7 @@ const SESSION = "01a28600-0000-7000-8000-0000000000e1";
 async function relayEndpoint(t) {
   const support = mkdtempSync(join(tmpdir(), "kl6-"));
   mkdirSync(join(support, "run"), { mode: 0o700 });
+  prepareAddresses(support);
   const token = randomUUID();
   writeFileSync(join(support, "run/ksp.token"), token, { mode: 0o600 });
   let server;
@@ -204,7 +206,7 @@ async function relayEndpoint(t) {
   server = new KspServer({ registry: ksp.kspRegistry(), handlers, kspToken: token, daemonEpoch: 1, daemonState: () => "ready", hostLink: () => "attached", runtimeToken: () => null,
     onInput() {}, onEvent() {}, onClose() {}, trace() {}, strictSends: true });
   listener = createServer((socket) => server.accept(socket));
-  await new Promise((resolve, reject) => { listener.once("error", reject); listener.listen(join(support, "run/ksp.sock"), resolve); });
+  await new Promise((resolve, reject) => { listener.once("error", reject); listener.listen(kspAddress(support), resolve); });
   t.after(async () => {
     for (const c of server.connections) c.socket.destroy();
     await new Promise((resolve) => listener.close(() => resolve()));

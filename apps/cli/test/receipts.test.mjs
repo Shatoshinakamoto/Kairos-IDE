@@ -4,10 +4,15 @@
 // Development evidence for M4-C6, M4-C7 and M1-C12; the gate rows run
 // against real kairosd in cli-host.test.mjs.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { EXIT, Journal, resolveEndpoint, run, runMutation } from "@kairos/cli";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
+import { replaceFile } from "../dist/journal.js";
 import { cli, startFake } from "./fake-kairosd.mjs";
 
 const create = (fake, extra = [], env = {}) => cli(run, ["session", "create", "--support", fake.support, "--task", "t1", "--agent", "a1", "--cwd", "/tmp", "--json", ...extra, "--", "/bin/cat"], { env });
@@ -33,7 +38,8 @@ for (const servesReceipts of [false, true]) {
     const entry = journalOf(fake).read(result.command_id);
     assert.equal(entry.status, "done");
     assert.equal(entry.input_hash, result.input_hash);
-    assert.equal(journalOf(fake).modeOf(result.command_id), 0o600);
+    // Windows has no file modes: there the journal is private because the support folder is in the user's profile, which other accounts cannot read.
+    if (!IS_WINDOWS) assert.equal(journalOf(fake).modeOf(result.command_id), 0o600);
   });
 
   test(`a lost answer after the effect is retried with the same command_id and replays, one spawn (${label})`, async (t) => {
@@ -231,4 +237,41 @@ test("M4-C6 development run: 1,000 commands over create and terminate with one f
   const effects = [...fake.effects.spawns.values(), ...fake.effects.terminations.values()];
   assert.equal(effects.length, n, "every command had its effect");
   assert.equal(effects.filter((count) => count > 1).length, 0, "no command_id had a second effect");
+});
+
+test("a journal file that another program is reading is still replaced (Windows refuses that for as long as it is open)", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "kairos-journal-"));
+  t.after(() => removeFolder(dir));
+  const journal = new Journal(dir);
+  const entry = { version: 1, command_id: v7At(Date.now()), type: "task.create", input_hash: "0", body: {}, env_from_environment: [], created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status: "pending", attempts: [], response: null };
+  journal.write(entry);
+  // A virus scanner, or `kairos commands` in another terminal: the file is open for a moment.
+  const reader = spawn(process.execPath, ["-e", "require('node:fs').openSync(process.argv[1], 'r'); console.log('open'); setTimeout(() => {}, 300)", join(dir, `${entry.command_id}.json`)], { stdio: ["ignore", "pipe", "inherit"] });
+  const ended = once(reader, "exit");
+  await once(reader.stdout, "data");
+  journal.write({ ...entry, status: "done" });
+  assert.equal(journal.read(entry.command_id).status, "done");
+  assert.deepEqual(readdirSync(dir), [`${entry.command_id}.json`], "no temporary file is left");
+  await ended;
+});
+
+test("replaceFile tries again only on Windows, only for a file in use, and not for ever", () => {
+  const failing = (code, times) => {
+    const rename = () => { rename.calls += 1; if (rename.calls <= times) throw Object.assign(new Error(code), { code }); };
+    rename.calls = 0;
+    return rename;
+  };
+  for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+    const rename = failing(code, 2);
+    replaceFile("a", "b", rename, "win32");
+    assert.equal(rename.calls, 3, code);
+  }
+  for (const [code, platform] of [["EPERM", "darwin"], ["EPERM", "linux"], ["ENOENT", "win32"]]) {
+    const rename = failing(code, 1);
+    assert.throws(() => replaceFile("a", "b", rename, platform), { code });
+    assert.equal(rename.calls, 1, `${code} on ${platform}`);
+  }
+  const never = failing("EPERM", Infinity);
+  assert.throws(() => replaceFile("a", "b", never, "win32"), { code: "EPERM" });
+  assert.equal(never.calls, 8);
 });

@@ -3,6 +3,7 @@
 // placement; the real rule runs in services/kairosd/test/placement.test.mjs and end to end in
 // scripts/qa/placement-e2e.mjs.
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import { EXIT, run } from "@kairos/cli";
 import { cli, startFake } from "./fake-kairosd.mjs";
@@ -16,7 +17,7 @@ test("kairos placement sends cwd, prompt, create, task and provider session; pri
   assert.match(placed.out, /record {6}\/fake\/placements\//);
   const sent = fake.placementBodies[0];
   assert.deepEqual(Object.keys(sent).sort(), ["command_id", "create", "cwd", "prompt"]);
-  assert.equal(sent.cwd, "/tmp/work", "the CLI resolves --cwd to an absolute path");
+  assert.equal(sent.cwd, resolve("/tmp/work"), "the CLI resolves --cwd to an absolute path");
   assert.equal(sent.create, true);
 
   await cli(run, ["placement", "--support", fake.support, "--prompt", "", "--cwd", "/tmp", "--task", "KAI-7", "--provider-session", "thread-1", "--no-create"]);
@@ -82,7 +83,7 @@ test("KAI-124: session create --task <KEY> --provider claude --prompt starts a n
   assert.equal(fake.promptRecords.length, 1);
   // Usage errors: a prompt for Kimi, an empty prompt, a bad role, an unknown key.
   for (const [argv, pattern] of [
-    [["--task", TASK, "--provider", "kimi", "--binary", "/k", "--prompt", "x"], /claude, codex, copilot, gemini, or antigravity/],
+    [["--task", TASK, "--provider", "kimi", "--binary", "/k", "--prompt", "x"], /needs --provider claude, codex, copilot, gemini, antigravity, openrouter, grok, or opencode/],
     [["--task", TASK, "--provider", "claude", "--prompt", "  "], /must not be empty/],
     [["--task", TASK, "--provider", "claude", "--role", "boss"], /engineering or orchestrator/],
     [["--task", "KAI-404", "--provider", "claude"], /no task with key/],

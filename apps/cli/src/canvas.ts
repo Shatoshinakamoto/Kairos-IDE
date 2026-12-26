@@ -20,6 +20,7 @@ import type { Io } from "./render.js";
 import type { RunOptions, RunResult } from "./runner.js";
 import { runMutation } from "./runner.js";
 import { THIS_HOST } from "@kairos/domain/host";
+import { offReason } from "@kairos/domain/platform-features";
 
 export const CANVAS_USAGE = `  kairos canvas open <file.html> [--viewport mobile|desktop|custom|WxH] [--title <text>] [--reopen] [--task <KEY>]
   kairos canvas await <file.html> [--reply <message>] [--timeout-ms <n>] [--task <KEY>]
@@ -104,6 +105,9 @@ function delivered(io: Io, result: RunResult): Record<string, unknown> | ExitCod
 }
 
 export async function canvasCommand(verb: string | undefined, argv: readonly string[], io: Io, deps: CanvasDeps): Promise<ExitCode> {
+  // KWB-18: said here too, because kairosd checks a request's shape first and would only complain about "C:\" in the path.
+  const off = offReason("canvas", process.platform);
+  if (off !== null) { io.err(`kairos canvas: ${off}\n`); return EXIT.refused; }
   const auth = reportAuth(deps.env);
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   const now = deps.now ?? Date.now;
