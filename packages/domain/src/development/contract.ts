@@ -144,14 +144,23 @@ export function contractEssentials(source: string): string {
 const isRule = (line: string): boolean => line.startsWith("- ") || line.startsWith("* ");
 const rulesIn = (section: string): string[] => lines(section).filter(isRule);
 
-/** Lexical POSIX normalization (URL.standardizedFileURL for an absolute path). */
+/** The start of a Windows path that names its drive (`C:`) or network share, or "". A path of Mac or Linux starts with "/". */
+const windowsRoot = (path: string): string => /^(?:[A-Za-z]:(?=[\\/]|$)|\\\\[^\\/]+[\\/]+[^\\/]+)/.exec(path)?.[0] ?? "";
+const isAbsolutePath = (path: string): boolean => path.startsWith("/") || windowsRoot(path) !== "";
+
+/**
+ * Lexical POSIX normalization (URL.standardizedFileURL for an absolute path). A Windows path keeps its
+ * drive or share and gets "/", which Windows accepts and Markdown never reads as an escape.
+ */
 export function normalizePosix(path: string): string {
+  const root = windowsRoot(path);
+  const rest = root === "" ? path : path.slice(root.length).replaceAll("\\", "/");
   const out: string[] = [];
-  for (const part of path.split("/")) {
+  for (const part of rest.split("/")) {
     if (part === "" || part === ".") continue;
     if (part === "..") out.pop(); else out.push(part);
   }
-  return `/${out.join("/")}`;
+  return `${root.replaceAll("\\", "/")}/${out.join("/")}`;
 }
 
 const decode = (s: string): string => {
@@ -161,7 +170,7 @@ const decode = (s: string): string => {
 /** Relative links name files beside the contract; inlined into a brief they become absolute. */
 export function absolutizeContractLinks(text: string, directory: string): string {
   return text.replace(/\]\(([^)\s]+)\)/g, (whole, target: string) => {
-    if (target.startsWith("/") || target.startsWith("#") || target.includes("://") || target.startsWith("mailto:")) return whole;
+    if (isAbsolutePath(target) || target.startsWith("#") || target.includes("://") || target.startsWith("mailto:")) return whole;
     return `](${normalizePosix(`${directory}/${decode(target)}`)})`;
   });
 }
@@ -321,7 +330,7 @@ export function lintContract(text: string, role: AgentContractRole, directory: s
       const target = match[1]!;
       if (target.includes("://") || target.startsWith("mailto:") || target.startsWith("#")) continue;
       const path = decode(target.split("#")[0] ?? target);
-      const absolute = path.startsWith("/") ? path : normalizePosix(`${directory}/${path}`);
+      const absolute = isAbsolutePath(path) ? path : normalizePosix(`${directory}/${path}`);
       if (!exists(absolute)) issues.push({ line: index + 1, message: `link target does not exist: ${target}.` });
     }
   });
@@ -403,7 +412,7 @@ export function contractReview(files: readonly string[], lint: Partial<Record<Ag
   CONTRACT_ROLES_ORDER.forEach((role, i) => {
     const file = files[i];
     if (file === undefined) return;
-    const name = file.slice(file.lastIndexOf("/") + 1);
+    const name = file.slice(Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1);
     out.push(`### [${name}](${name})`);
     const issues = lint[role] ?? [];
     if (issues.length === 0) out.push("- No issues."); else for (const issue of issues) out.push(`- ${lintText(issue)}`);
