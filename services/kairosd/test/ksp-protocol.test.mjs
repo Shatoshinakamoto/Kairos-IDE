@@ -14,7 +14,8 @@ import { socketPath, startReady, tempSupport } from "./helpers.mjs";
 import { HandlerRegistry } from "../dist/ksp/handlers.js";
 import { KspServer } from "../dist/ksp/server.js";
 
-const opts = { timeout: 60_000 };
+// Every test starts kairosd, and Windows needs several times longer for that. None of them is about the start's time.
+const opts = { timeout: process.platform === "win32" ? 180_000 : 60_000 };
 const BOTH = ["terminal.stream", "event.push"];
 
 // strict: the client validates its own sends; tests that send invalid bodies on purpose pass strict: false.
@@ -161,6 +162,15 @@ test("M4-C2: every valid request fixture is accepted by kairosd's validator and 
       refused += 1;
       continue;
     }
+    // A row that only another computer's kairosd may send (KAI-193) has no local role, so the role is refused
+    // before the body is read. Its body's verdict comes from the same validator that kairosd uses.
+    if (registry.lookup(fixture.type, fixture.body)?.roles.length === 0) {
+      assert.equal((await loose.request(fixture.type, fixture.body)).error?.code, "E_ROLE_FORBIDDEN", fixture.file);
+      const { pointer, keyword } = registry.validateBody(fixture.type, "request", fixture.body) ?? {};
+      assert.deepEqual({ pointer, keyword }, { pointer: fixture.expect.pointer, keyword: fixture.expect.keyword }, fixture.file);
+      refused += 1;
+      continue;
+    }
     const sender = await clientFor(fixture, loose, false);
     const res = await sender.request(fixture.type, fixture.body);
     assert.equal(res.error?.code, "E_SCHEMA", `${fixture.file}: ${JSON.stringify(res)}`);
@@ -224,11 +234,12 @@ test("M4-C12: three unknown fields at random depths in every valid request get t
   const strip = (res) => (res.ok ? { ok: true, body: res.body } : { ok: false, code: res.error.code, details: res.error.details ?? null });
   const subscriptionIds = new Set();
   const comparable = async (type, body) => {
-    const clockField = { "schedule.list": "now", "install.status": "checked_at" }[type];
+    const clockField = { "schedule.list": "now", "install.status": "checked_at", "cleaner.run": "started_at", "launch.devices": "observed_at", "peer.list": "observed_at" }[type];
     if (clockField !== undefined) {
       // schedule.list stamps kairosd's clock in `now` (KAI-128), and install.status stamps when
-      // it read the install state in `checked_at` (KAI-195); the two calls differ by
-      // milliseconds, so compare the stamp's shape and the rest of the body.
+      // it read the install state in `checked_at` (KAI-195), cleaner.run stamps when the run
+      // began in `started_at`, and launch.devices and peer.list when they looked in `observed_at` (they
+      // keep an answer only where Tailscale is installed); the two calls differ by milliseconds, so compare the stamp's shape and the rest of the body.
       const res = strip(await c.request(type, body));
       if (!res.ok) return res;
       const { [clockField]: stamp, ...stable } = res.body;
