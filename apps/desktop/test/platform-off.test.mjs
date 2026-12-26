@@ -173,6 +173,9 @@ test("the Orchestrator's settings, the glass style and the restart text give way
   assert.match(orchestrator, /aria-label="Watch agents"/);
   assert.ok(noOrchestrator.includes(why("orchestrator_chat")));
   assert.doesNotMatch(noOrchestrator, /Watch agents|Orchestrator permissions/);
+  // The panel's side belongs to this window, so another device's settings never show it (KWB-08).
+  assert.match(noOrchestrator, /aria-label="QChat position"/);
+  for (const other of both(() => draw(QChatOrchestratorSection, { ctx: context({ otherDevice: "Mini" }) }))) assert.doesNotMatch(other, /QChat position/);
   const [glass, noGlass] = both(() => draw(StylePicker, {}));
   assert.match(glass, />Liquid Glass<\/span>/);
   assert.doesNotMatch(noGlass, />Liquid Glass<\/span>/);
