@@ -6,8 +6,11 @@ import { join } from "node:path";
 export const DIGEST = /^[0-9a-f]{64}$/;
 export const MAX_NAME_BYTES = 255;
 
+/** What Windows does not accept in a file name: its reserved characters, a dot or space at the end, and the names of devices. */
+const WINDOWS_REFUSES = /[<>:"|?*]|[. ]$|^(?:con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:\.|$)/i;
+
 /** The reason a name is unsafe, or null when it is safe. */
-export function unsafeName(name: unknown): string | null {
+export function unsafeName(name: unknown, platform: NodeJS.Platform = process.platform): string | null {
   if (typeof name !== "string" || name.length === 0) return "must be a nonempty string";
   if (Buffer.byteLength(name, "utf8") > MAX_NAME_BYTES) return `must be at most ${MAX_NAME_BYTES} bytes`;
   if (name.startsWith("/")) return "must be relative";
@@ -17,6 +20,9 @@ export function unsafeName(name: unknown): string | null {
   for (const segment of name.split("/")) {
     if (segment === "") return "must not contain empty segments";
     if (segment === "." || segment === "..") return "must not contain . or .. segments";
+    // SECURITY: an export writes a file of this name. On Windows "a:b" is a hidden stream of the file "a" and "nul"
+    // is a device, so the bundle would lose the file without a word (CWE-67, CWE-69). Refused when it is committed.
+    if (platform === "win32" && WINDOWS_REFUSES.test(segment)) return "must be a name that Windows accepts for a file";
   }
   return null;
 }

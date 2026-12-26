@@ -2,6 +2,7 @@
 // panel shows, nothing once the last panel goes, notes for an older kairosd), its commands'
 // bodies, the panel's FQ wording and layout, the rail's QChat tab, its left or right side, the
 // Settings section, and the palette command. Build first: pnpm exec tsc -b apps/desktop.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -26,7 +27,7 @@ import { FakeBridge, PROJECT, taskView } from "./fake-bridge.mjs";
 import { MemoryStore, settle } from "./workbench-fakes.mjs";
 import { AppShell } from "../dist/renderer/shell/AppShell.js";
 import { parseViewPrefs, viewPrefs, ViewPrefsStore } from "../dist/renderer/shell/view-prefs.js";
-import { THIS_HOST } from "@kairos/domain/host";
+import { remoteHost } from "@kairos/domain/host";
 
 const message = (id, role, text, extra = {}) => ({ message_id: id, role, text, at: "2026-12-05T10:00:00.000Z", ...extra });
 const tab = (id, title, extra = {}) => ({ tab_id: id, title, title_is_automatic: true, responding: false, has_user_message: false, last_activity_at: null, ...extra });
@@ -102,7 +103,7 @@ test("Show earlier pages merge with newer windows of the same conversation; anot
 test("an older kairosd or app stops with a note; a lost connection retries; E_BUSY names Stop", () => {
   assert.deepEqual(qchatNote(coded("E_UNKNOWN_TYPE")), { text: "This kairosd has no QChat. Update Kairos to use QChat.", stop: true });
   assert.equal(qchatNote(coded("E_IPC_DENIED")).stop, true);
-  assert.match(qchatNote(coded("E_ROLE_FORBIDDEN")).text, new RegExp(String.raw`only in the Kairos app on the ${THIS_HOST}`));
+  assert.match(qchatNote(coded("E_ROLE_FORBIDDEN")).text, new RegExp(String.raw`only in the Kairos app on the ${remoteHost()}`));
   assert.equal(qchatNote(new Error("socket closed")).stop, false);
   assert.equal(qchatCommandError(coded("E_BUSY")), "QChat is still answering in this conversation. Wait, or press Stop.");
   assert.equal(qchatCommandError(coded("E_NOT_FOUND", "No task KAI-9")), "No task KAI-9");

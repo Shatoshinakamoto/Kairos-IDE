@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { drain, parseDrainArgs, PAUSE_FAILED, RESUME_FAILED } from "../drain.mjs";
+import { fakeWindowsProgram } from "./fake-program.mjs";
 
 const script = fileURLToPath(new URL("../drain.mjs", import.meta.url));
 
@@ -18,6 +19,19 @@ function stub(t, { pauseExit = 0, resumeFails = 0 } = {}) {
   const log = join(dir, "calls.log");
   const fails = join(dir, "fails");
   writeFileSync(fails, String(resumeFails));
+  const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+  const command = (code) => [process.execPath, "-e", `require("node:fs").appendFileSync(${JSON.stringify(log)}, "command\\n"); process.exit(${code})`];
+  if (process.platform === "win32") {
+    // The same program as the script below, in the form Windows can start.
+    const kairos = fakeWindowsProgram(t, dir, "kairos", `const { appendFileSync, readFileSync, writeFileSync } = await import("node:fs");
+  appendFileSync(${JSON.stringify(log)}, "kairos " + args.join(" ") + "\\n");
+  if (args[1] === "pause-all") process.exit(${pauseExit});
+  if (args[1] !== "resume-paused") process.exit(9);
+  const n = Number(readFileSync(${JSON.stringify(fails)}, "utf8"));
+  if (n > 0) writeFileSync(${JSON.stringify(fails)}, String(n - 1));
+  process.exit(n > 0 ? 1 : 0);`);
+    return { dir, log, kairos, calls, command };
+  }
   const kairos = join(dir, "kairos");
   writeFileSync(kairos, `#!/bin/sh
 echo "kairos $*" >> "${log}"
@@ -31,8 +45,6 @@ esac
 exit 9
 `);
   chmodSync(kairos, 0o755);
-  const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
-  const command = (code) => ["/bin/sh", "-c", `echo command >> "${log}"; exit ${code}`];
   return { dir, log, kairos, calls, command };
 }
 
@@ -86,7 +98,9 @@ test("a resume that never succeeds turns the command's success into RESUME_FAILE
   assert.ok(s.calls().filter((c) => c === "kairos session resume-paused").length >= 2);
 });
 
-test("SIGTERM during the command ends the command, and the agents still resume", async (t) => {
+// Windows has no SIGTERM to handle: a process is ended there without a word. The pause's own hold (120 minutes at
+// first) then resumes the agents, as it does here when this script dies.
+test("SIGTERM during the command ends the command, and the agents still resume", { skip: process.platform === "win32" && "Windows has no SIGTERM that a program can handle" }, async (t) => {
   const s = stub(t);
   const child = spawn(process.execPath, [script, "--kairos", s.kairos, "--", "/bin/sh", "-c", `echo command >> "${s.log}"; exec sleep 30`], { stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";

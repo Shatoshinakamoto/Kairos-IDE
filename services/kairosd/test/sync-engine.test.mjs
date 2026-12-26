@@ -1,6 +1,7 @@
 // KAI-193 L1 (M21 sections 5.1 and 5.2): capture, apply, exchange between in-process hosts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 import { ALL, TestHost, linkPair } from "./sync-helpers.mjs";
 import { THIS_HOST } from "@kairos/domain/host";
 
@@ -362,7 +363,7 @@ test("rotateHostKey replaces the stored key, keeps host_id, and hostKey() answer
   }
 });
 
-test("R1 M6: only security's exit 44 makes a new host key; an error, a timeout or an empty answer fails the load and writes nothing", async () => {
+test("R1 M6: only security's exit 44 makes a new host key; an error, a timeout or an empty answer fails the load and writes nothing", { skip: IS_WINDOWS && "security and the Keychain exist on macOS only; its stand-in here is a shell script" }, async () => {
   const { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -393,7 +394,7 @@ test("R1 M6: only security's exit 44 makes a new host key; an error, a timeout o
     assert.equal(found.thumbprint(), made.thumbprint());
     assert.equal(existsSync(writes), false);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeFolder(dir);
   }
 });
 

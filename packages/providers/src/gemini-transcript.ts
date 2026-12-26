@@ -10,10 +10,10 @@
 // look like typed ones, so a user record counts only once `tmp/<slug>/logs.json`, Gemini's log of the
 // human's own input, holds the same text for this conversation.
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, readdirSync, readSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { makeObservation, type Observation } from "@kairos/domain";
+import { makeObservation, openReadNoFollowSync, type Observation } from "@kairos/domain";
 import type { TranscriptContext, TranscriptPrompt, TranscriptReader, TranscriptSource } from "./adapter.js";
 import { geminiSessionIdFor } from "./gemini.js";
 import { gatedValue, statusPolicyFor, type ManifestEntry } from "./manifest.js";
@@ -32,7 +32,7 @@ const chatName = (id: string) => new RegExp(`^session-\\d{4}-\\d{2}-\\d{2}T\\d{2
 function readBounded(path: string, max: number): string | null {
   let fd: number | undefined;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    fd = openReadNoFollowSync(path);
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > max) return null;
     const data = Buffer.alloc(stat.size);
@@ -51,11 +51,16 @@ function parse(text: string | null): unknown {
   try { return JSON.parse(text); } catch { return null; }
 }
 
-/** The project roots Gemini may have keyed `cwd` under: the path itself and its realpath. */
+/**
+ * The project roots Gemini may have keyed `cwd` under: the path itself and its realpath. On Windows Gemini writes
+ * the key of its project list, and `.project_root`, in lower case; its hash keeps the path as it was. So both
+ * spellings count there: they name the same folder.
+ */
 function rootsFor(cwd: string): string[] {
   let real: string | null = null;
   try { real = realpathSync(cwd); } catch { /* gone */ }
-  return [...new Set([cwd, ...(real ? [real] : [])])];
+  const roots = [cwd, ...(real ? [real] : [])];
+  return [...new Set(process.platform === "win32" ? [...roots, ...roots.map((r) => r.toLowerCase())] : roots)];
 }
 
 /** The `tmp/<slug>` folder Gemini registered for `cwd`, with the root it is keyed under, or null. Read-only. */
@@ -87,7 +92,7 @@ function headerPrefix(fd: number, size: number): Buffer {
 function firstLine(path: string): string {
   let fd: number | undefined;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    fd = openReadNoFollowSync(path);
     const stat = fstatSync(fd);
     return stat.isFile() ? headerPrefix(fd, stat.size).toString("utf8") : "";
   } catch {
@@ -114,7 +119,8 @@ export function geminiTranscriptPath(home: string, cwd: string, id: string): str
   const pattern = chatName(id);
   for (const name of names.filter((n) => pattern.test(n)).sort().slice(0, 16)) {
     const path = join(chats, name);
-    if (headerMatches(firstLine(path), id, [project.root])) return path;
+    // Windows: the list's key and the hash can hold different spellings of this one folder (rootsFor).
+    if (headerMatches(firstLine(path), id, process.platform === "win32" ? rootsFor(cwd) : [project.root])) return path;
   }
   return null;
 }
@@ -236,7 +242,7 @@ export function createGeminiTranscriptReader(path: string, ctx: TranscriptContex
       logsPath = join(dirname(dirname(real)), "logs.json");
       // NONBLOCK avoids hanging on a planted FIFO; NOFOLLOW and the descriptor checks fence
       // symlink/replacement races. A relocated provider home itself is resolved once above.
-      fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      fd = openReadNoFollowSync(path);
       const stat = fstatSync(fd); const named = lstatSync(path);
       if (!stat.isFile() || stat.dev !== named.dev || stat.ino !== named.ino || realpathSync(path) !== real) throw Object.assign(new Error("transcript replaced while opening"), { code: "E_JOURNAL_PATH" });
       const size = stat.size; const identityNow = `${stat.dev}:${stat.ino}`;

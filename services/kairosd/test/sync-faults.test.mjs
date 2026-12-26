@@ -4,7 +4,7 @@
 // it merged, S3 after the batch and vector are written but before commit.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -15,10 +15,17 @@ import { captureSpecs } from "../dist/sync/registry.js";
 import { SYNC_HANDLER_MODULE } from "../dist/sync/store.js";
 import { SyncEngineImpl } from "../dist/sync/engine.js";
 import { memoryKeyStore } from "../dist/sync/host-key.js";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 import { TestHost, meta } from "./sync-helpers.mjs";
 
 const CHILD = fileURLToPath(new URL("./fixtures/sync-fault-child.mjs", import.meta.url));
 const REACT_CHILD = fileURLToPath(new URL("./fixtures/sync-react-child.mjs", import.meta.url));
+
+/**
+ * The child was ended at its fault point, by SIGKILL to itself. Windows ends it as abruptly but knows no signals:
+ * there it is exit code 1, and nothing on stderr tells it from an error, which prints one.
+ */
+const killedAtFault = (run) => (IS_WINDOWS ? run.signal === null && run.status === 1 && run.stderr === "" : run.signal === "SIGKILL");
 
 const open = (support) =>
   openStorage({
@@ -84,7 +91,7 @@ test("M21-C2: a crash at any apply step loses no local write, applies nothing pa
         const dir = join(root, `${point}-${nth}`);
         cpSync(base, dir, { recursive: true });
         const run = spawnSync(process.execPath, [CHILD, dir, batchFile], { env: { ...process.env, KAIROS_FAULT: `${point}:${nth}` }, encoding: "utf8", timeout: 60_000 });
-        assert.equal(run.signal, "SIGKILL", `${point}:${nth} killed the process (status ${run.status}, ${run.stderr.slice(0, 300)})`);
+        assert.ok(killedAtFault(run), `${point}:${nth} killed the process (status ${run.status}, signal ${run.signal}, ${run.stderr.slice(0, 300)})`);
         const crashed = await state(dir, peer.hostId);
         // Nothing of the batch committed, and every acknowledged local write is intact.
         assert.equal(crashed.vector, 0, `${point}:${nth} vector`);
@@ -104,7 +111,7 @@ test("M21-C2: a crash at any apply step loses no local write, applies nothing pa
     }
   } finally {
     await peer.close();
-    rmSync(root, { recursive: true, force: true });
+    removeFolder(root);
   }
 });
 
@@ -124,7 +131,7 @@ test("M21-C2 S4 (R1 M1): a crash after the apply commits and before its reaction
     await base.close();
 
     const run = spawnSync(process.execPath, [REACT_CHILD, dir, batchFile], { env: { ...process.env, KAIROS_FAULT: "S4:1" }, encoding: "utf8", timeout: 60_000 });
-    assert.equal(run.signal, "SIGKILL", `S4 killed the process (status ${run.status}, ${run.stderr.slice(0, 300)})`);
+    assert.ok(killedAtFault(run), `S4 killed the process (status ${run.status}, signal ${run.signal}, ${run.stderr.slice(0, 300)})`);
 
     const storage = await open(dir);
     try {
@@ -147,6 +154,6 @@ test("M21-C2 S4 (R1 M1): a crash after the apply commits and before its reaction
     }
   } finally {
     await peer.close();
-    rmSync(root, { recursive: true, force: true });
+    removeFolder(root);
   }
 });

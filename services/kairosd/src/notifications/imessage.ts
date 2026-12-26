@@ -4,6 +4,7 @@
 // Messages; until the user allows it, sends fail with that message and the receipt says failed.
 import { execFile } from "node:child_process";
 import type { NotifySettings } from "@kairos/domain/notifications";
+import { offReason } from "@kairos/domain/platform-features";
 import type { ChannelSender, OutboundMessage } from "./dispatcher.js";
 
 export const OSASCRIPT = "/usr/bin/osascript";
@@ -43,7 +44,7 @@ export function imessageSender(run: ScriptRunner = runScript, platform: NodeJS.P
     async send(settings: NotifySettings, message: OutboundMessage): Promise<void> {
       const handle = settings["notify.imessage.to"];
       if (handle === null) throw new Error("iMessage is not configured");
-      if (platform !== "darwin") throw new Error("iMessage needs macOS");
+      if (platform !== "darwin") throw new Error(offReason("imessage", platform) ?? "iMessage needs macOS");
       await run(OSASCRIPT, imessageArgs(handle, message.text), IMESSAGE_TIMEOUT_MS);
     },
   };

@@ -3,12 +3,13 @@
 // `kairos retry` replays it; old keys keep working through findTask (task status, task.resolve);
 // refusals and usage errors.
 import assert from "node:assert/strict";
-import { lstatSync, mkdirSync, readlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, readlinkSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { EXIT, run } from "@kairos/cli";
 import { uuidv7 } from "@kairos/storage";
 import { setupEndpoint } from "../../../services/kairosd/test/setup-helpers.mjs";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 async function command(support, args) {
   let out = "", err = "";
@@ -40,7 +41,9 @@ test("project update --prefix --rekey: receipt, journal, renamed keys, folder li
   const body = result.response.body;
   assert.deepEqual([body.task_prefix, body.previous_prefix, body.next_key, body.rekeyed.length], ["ECX", "ECC", "ECX-007", 6]);
   assert.equal(body.folders.find((m) => m.from === "ECC-005").outcome, "moved");
-  assert.equal(readlinkSync(join(f.support, "tasks", "ECC-005")), "ECX-005");
+  // Windows without developer mode can only make a junction, which names the whole path: there, where it leads counts.
+  if (IS_WINDOWS) assert.equal(realpathSync(join(f.support, "tasks", "ECC-005")), realpathSync(join(f.support, "tasks", "ECX-005")));
+  else assert.equal(readlinkSync(join(f.support, "tasks", "ECC-005")), "ECX-005");
   assert.ok(lstatSync(join(f.support, "tasks", "ECX-005", "outputs")).isDirectory());
 
   // kairos retry replays the journaled command: same receipt, folders already done.

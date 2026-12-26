@@ -7,7 +7,7 @@
 // failure never leaves storage workers running (a stalled `node --test`). kairosd's own queries that
 // read former keys (canvas, Development, Focus Queue import, remote scope) are checked the same way.
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,6 +16,7 @@ import { CANVAS_HANDLER_MODULE } from "../dist/canvas/store.js";
 import { DEVELOPMENT_HANDLER_MODULE } from "../dist/development/storage.js";
 import { FQ_IMPORT_HANDLER_MODULE } from "../dist/development/fq-storage.js";
 import { REMOTE_STORE_MODULE } from "../dist/remote/store.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 
 // kairosd's own named queries that also read former keys; each must answer on an older store.
@@ -25,7 +26,7 @@ const shipped = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => /^\d{4}-.*\.sq
 
 function migrationsBefore(t, cut) {
   const dir = mkdtempSync(join(tmpdir(), `kairos-pre-${cut}-`));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeFolder(dir));
   for (const f of shipped.filter((name) => name < cut)) copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(dir, f));
   return dir;
 }

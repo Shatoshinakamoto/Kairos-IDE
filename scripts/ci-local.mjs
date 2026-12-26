@@ -11,7 +11,7 @@ import { delimiter, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectSystemInfo } from "../benchmarks/result-schema/system-info.mjs";
 import { validateResult } from "../benchmarks/result-schema/validate.mjs";
-import { acquireWhenReady, backgroundRelaunch, defaultCacheDir, maxLoadFrom, runCapped } from "./ci-guard.mjs";
+import { acquireWhenReady, backgroundRelaunch, defaultCacheDir, killTree, maxLoadFrom, pnpmProgram, runCapped } from "./ci-guard.mjs";
 import { previousRun, recordRun } from "./ci-history.mjs";
 
 const relaunch = backgroundRelaunch();
@@ -136,13 +136,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, () => {
     say(`\nci:local: stopped by ${signal}, deleting the clone\n`);
     lock?.release();
-    if (active) {
-      try {
-        process.kill(-active.pid, "SIGKILL");
-      } catch {
-        // The step already exited.
-      }
-    }
+    if (active) killTree(active);
     removeClone();
     process.exit(1);
   });
@@ -295,7 +289,8 @@ if (finished.every((step) => step.ok)) {
 }
 if (ptyBin) {
   // verify is the only definition of the gate, so this script cannot drift from it.
-  finished.push(await run("verify", "pnpm", ["run", "verify"], clone, { KAIROS_PTY_BIN: ptyBin }));
+  const [pnpm, ...pnpmPrefix] = pnpmProgram();
+  finished.push(await run("verify", pnpm, [...pnpmPrefix, "run", "verify"], clone, { KAIROS_PTY_BIN: ptyBin }));
 }
 
 const failed = finished.find((step) => !step.ok);

@@ -1,6 +1,6 @@
 // Shared fixtures for the Files group suites (KAI-091 lane 2, draft M17). Real storage on a
 // private support directory, rows seeded with SQL so every root points at a temp directory.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ksp } from "@kairos/ksp";
@@ -9,6 +9,7 @@ import { HandlerRegistry } from "../dist/ksp/handlers.js";
 import { registerFiles } from "../dist/files-api/register.js";
 import { createFilesService, FILES_HANDLER_MODULE, storageRootResolver } from "../dist/files-api/index.js";
 import { openIdentityStore } from "./identity-helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 export const MACHINE = "files-machine";
 export const registry = ksp.kspRegistry();
@@ -24,7 +25,7 @@ export async function filesFixture(t, { serviceOptions = {} } = {}) {
   const store = await openIdentityStore({ supportDir: support, modules: [FILES_HANDLER_MODULE] });
   t.after(async () => {
     await store.close({ keep: true });
-    rmSync(base, { recursive: true, force: true });
+    removeFolder(base);
   });
   const ids = { project: uuidv7(), repository: uuidv7(), task: uuidv7(), agent: uuidv7(), workspace: uuidv7(), bare: uuidv7(), trashedAgent: uuidv7(), trashedWorkspace: uuidv7(), otherProject: uuidv7() };
   const key = "FILES-1";

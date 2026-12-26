@@ -261,6 +261,8 @@ test("link refuses unknown steps and modules; artifact names validate and store 
   assert.deepEqual({ ...p.links["KAI-1"], updatedAt: "x" }, { phase: "implementation", step: "build", moduleID: "m1", source: "human", updatedAt: "x" });
   assert.throws(() => addModule(p, "auth"), (e) => e instanceof DevelopmentInputError && e.message === "A module named auth already exists.");
   assert.throws(() => addModule(p, "Sync", "../x.md"), (e) => e instanceof DevelopmentInputError && e.message === "Use a module file inside the project folder, such as modules/m2-sync.md.");
+  // Windows' own ways out of the folder, refused on every system because the file travels (KWB-08).
+  for (const file of ["..\\x.md", "modules\\..\\..\\x.md", "C:\\x.md", "C:x.md", "\\\\server\\share\\x.md"]) assert.throws(() => addModule(p, "Sync", file), DevelopmentInputError, file);
   assert.throws(() => setArtifactName(p, "agent-contract.md", "x.md"), (e) => e instanceof DevelopmentInputError && e.message === "agent-contract.md is not a Planning document that can be renamed. Use one of: concept.md, design.md, devplan.md, prd.md, research.md, technical-design.md.");
   assert.throws(() => setArtifactName(p, "prd.md", "/etc/prd.md"), (e) => e instanceof DevelopmentInputError && e.message === "Use a Markdown file name inside the project folder, such as architecture.md.");
   setArtifactName(p, "technical-design.md", "technical-design-master-plan.md");

@@ -9,12 +9,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import Database from "better-sqlite3";
 import { storagePaths } from "@kairos/storage";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { runHost, SHIPPED_VERSION, sha256File, tempSupport } from "./helpers.mjs";
 
 const require_ = createRequire(import.meta.url).resolve;
@@ -92,9 +93,17 @@ describe("M5-C2: each assertion can fail, with exit 22, the assertion named, and
     await expectRefusal(supportDir, "A1", { env: { HOME: home } });
   });
 
-  test("A2 real: the database file is mode 0644", async () => {
+  test("A2 real: the database file is mode 0644", { skip: IS_WINDOWS && "Windows has no file modes: the support folder's access list keeps other accounts out" }, async () => {
     const dir = await healthySupport();
     chmodSync(storagePaths(dir).dbPath, 0o644);
+    await expectRefusal(dir, "A2");
+  });
+
+  test("A2 real: the data folder is a link to another place", async () => {
+    const dir = await healthySupport();
+    const { dataDir } = storagePaths(dir);
+    renameSync(dataDir, `${dataDir}-moved`);
+    symlinkSync(`${dataDir}-moved`, dataDir, "junction"); // The kind of link that Windows lets every user make.
     await expectRefusal(dir, "A2");
   });
 

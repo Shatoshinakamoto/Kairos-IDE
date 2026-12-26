@@ -18,7 +18,8 @@
 import { isProviderErrorChannel, joinDisplayParts } from "./format-status.js";
 import { KAIROS_ORCHESTRATOR_RULES } from "./development/agent-rules.js";
 import { isAppProject } from "./project-rules.js";
-import { THIS_HOST } from "./host.js";
+import { LOCAL_HOST, remoteHostOs, THIS_HOST } from "./host.js";
+import { offReason, switchedOffNote } from "./platform-features.js";
 
 export const QCHAT_LIMITS = {
   /** Messages a conversation keeps; older ones drop (FQ's 500). */
@@ -405,6 +406,7 @@ export const QCHAT_SETTING_HELP: Readonly<Record<string, string>> = {
   "activity.enabled": "Live agent status: each prompt updates its agent's one-line status (Harness Configs).",
   "output.structured": "Structured output: newly launched agents report in a fixed format (stage, BLUF, decisions, QA, next steps); off by default (Harness Configs).",
   "backups.enabled": "Database backup: keep one daily copy of the Kairos database beside the live one; off by default (General).",
+  "cleanup.automatic": "Worktree clean-up: remove a finished task's worktrees without asking; on by default, off on Windows, where files Git ignores would be lost (General).",
   "scopes.enabled": "Scopes: organize durable facts and tasks into up to 3 dynamic tiers of modules, UI surfaces, and concerns per project (off by default).",
   "scopes.max_depth": "Scopes maximum tier depth: 1, 2, or 3 (default 3).",
   "scopes.auto_structure": "Scopes dynamic structure mode: off (route only), propose (queue proposals), or auto (apply safe non-human changes).",
@@ -663,10 +665,12 @@ export function qchatTurnPrompt(input: {
   watch?: boolean;
   /** KAI-227: the All Orchestrator sent the message. */
   fromAll?: boolean;
+  /** KWB-18: the system kairosd runs on; default this one. The prompt names what is switched off there. */
+  platform?: string;
 }): string {
   const mode = input.mode ?? "assistant";
   const scope: QChatTurnScope = mode === "assistant" ? { ...input.scope, contract: null } : input.scope;
-  const parts = [qchatScopeText(scope), ...(input.blocks ?? []), input.snapshot, input.recap].map((part) => part.trimEnd()).filter((part) => part !== "");
+  const parts = [switchedOffNote(input.platform ?? LOCAL_HOST), qchatScopeText(scope), ...(input.blocks ?? []), input.snapshot, input.recap].map((part) => part.trimEnd()).filter((part) => part !== "");
   const request = parts.join("\n\n") + (input.watch === true ? QCHAT_WATCH_EVENT_MARKER : input.fromAll === true ? QCHAT_ALL_REQUEST_MARKER : QCHAT_USER_REQUEST_MARKER) + input.message;
   const text = { providerLabel: QCHAT_PROVIDER_LABELS[input.provider], supportDir: input.supportDir, request };
   if (mode === "assistant") return qchatAssistantPromptText(text);
@@ -796,9 +800,12 @@ export function orchestratorHolds(record: { kind: string; reason?: string | null
   return settings.watch && settings.quiet && watchReason(record) !== null;
 }
 
-/** The two switches orchestratorHolds reads, from a raw settings object (defaults: watch off, quiet on). */
-export const orchestratorHoldSettings = (raw: Readonly<Record<string, unknown>> | null | undefined): { watch: boolean; quiet: boolean } => ({
-  watch: raw?.["qchat.orchestrator.watch"] === true,
+/**
+ * The two switches orchestratorHolds reads, from a raw settings object (defaults: watch off, quiet on).
+ * KWB-18: where the Orchestrator is switched off nobody watches, so a stored "on" must not hold a notice back.
+ */
+export const orchestratorHoldSettings = (raw: Readonly<Record<string, unknown>> | null | undefined, platform: string = remoteHostOs()): { watch: boolean; quiet: boolean } => ({
+  watch: raw?.["qchat.orchestrator.watch"] === true && offReason("orchestrator_chat", platform) === null,
   quiet: raw?.["qchat.orchestrator.quiet"] !== false,
 });
 

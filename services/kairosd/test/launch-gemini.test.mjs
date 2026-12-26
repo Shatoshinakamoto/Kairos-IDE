@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {geminiAdapter,geminiSessionIdFor,loadManifest} from '@kairos/providers';
 import {uuidv7,STORAGE_CODES} from '@kairos/storage';
-import {chmodSync,existsSync,mkdirSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {dirname,join} from 'node:path';
@@ -11,6 +11,8 @@ import {HookObservationSink} from '../dist/ksp/observations.js';
 import {TranscriptDriver} from '../dist/ksp/status-drivers.js';
 import {geminiBinding,geminiContextFileNames,stripJsonComments} from '../dist/launch/gemini.js';
 import {geminiTurnState,transcriptPathFor} from '../dist/launch/restart.js';
+import {IS_WINDOWS} from '../../../conformance/lib/system.mjs';
+import {fakeProgram} from './fake-cli.mjs';
 const entry=loadManifest().find(e=>e.provider==='gemini');
 const includeDir=argv=>argv.filter(a=>a.startsWith('--include-directories=')).map(a=>a.slice('--include-directories='.length));
 
@@ -101,8 +103,8 @@ test('Gemini restart turn state reads the newest status record',()=>{
 
 test('Gemini binding passes the same absolute custom home to the child and journal reader, and probes in a scratch home',async t=>{
   const files=scratch('gemini home binding ');t.after(files.cleanup);
-  const home=join(files.dir,'provider home');const binary=join(files.dir,'native gemini');const seen=join(files.dir,'probe-home');
-  writeFileSync(binary,`#!/bin/sh\nprintf '%s' "$GEMINI_CLI_HOME" > '${seen}'\nprintf "0.73.0\\n"\n`);chmodSync(binary,0o700);
+  const home=join(files.dir,'provider home');const seen=join(files.dir,'probe-home');
+  const binary=fakeProgram(join(files.dir,'native gemini'),`require("node:fs").writeFileSync(${JSON.stringify(seen)},process.env.GEMINI_CLI_HOME);console.log("0.73.0");`);
   const binding=geminiBinding({env:{HOME:files.dir,GEMINI_CLI_HOME:home,PATH:'/usr/bin:/bin'},resolveBinary:()=>binary});
   const prepared=await binding.prepare({session_id:uuidv7(),runtime_epoch:1,cwd:files.dir,options:{}});
   assert.equal(prepared.version,'0.73.0');assert.equal(prepared.entry.provider,'gemini');
@@ -136,10 +138,13 @@ test('Gemini context.fileName follows its settings precedence, read only, and ne
   writeFileSync(system,'{"context":{"fileName":"SYSTEM.md"}}');
   assert.deepEqual(geminiContextFileNames(home,cwd,env),['CONTEXT.md','GEMINI.md'],'a user-owned system file is skipped, as Gemini does');
   assert.equal(readFileSync(user,'utf8'),before,'never written');
-  rmSync(join(cwd,'.gemini','settings.json'));execFileSync('/usr/bin/mkfifo',[join(cwd,'.gemini','settings.json')]);
-  const start=Date.now();
-  assert.deepEqual(geminiContextFileNames(home,cwd,env),['AGENTS.md'],'a FIFO is not read');
-  assert.ok(Date.now()-start<2000);
+  rmSync(join(cwd,'.gemini','settings.json'));
+  if(!IS_WINDOWS){ // A folder on Windows holds no FIFO: named pipes live under \\.\pipe only.
+    execFileSync('/usr/bin/mkfifo',[join(cwd,'.gemini','settings.json')]);
+    const start=Date.now();
+    assert.deepEqual(geminiContextFileNames(home,cwd,env),['AGENTS.md'],'a FIFO is not read');
+    assert.ok(Date.now()-start<2000);
+  }
   assert.equal(stripJsonComments('{"a":"//x","b":"/*y*/"} // z'),'{"a":"//x","b":"/*y*/"} \n');
 });
 
@@ -154,14 +159,15 @@ test('the pipeline writes one plain generated subfolder and refuses nested, hidd
   name='gemini/GEMINI.md';
   await launch();assert.equal(host.spawns.length,1);
   const written=host.spawns[0];const [dir]=includeDir(written.argv);
-  assert.equal(statSync(dir).mode & 0o777,0o700);assert.equal(readFileSync(join(dir,'GEMINI.md'),'utf8'),'x');
+  if(!IS_WINDOWS)assert.equal(statSync(dir).mode & 0o777,0o700); // Windows has no modes: the folder is in the user's profile, which other accounts cannot read.
+  assert.equal(readFileSync(join(dir,'GEMINI.md'),'utf8'),'x');
   for (const bad of ['a/b/c','.hidden/x','gemini/.x','/abs','../up/x']) {
     name=bad;const before=host.spawns.length;
     await launch().catch(()=>null);
     assert.equal(host.spawns.length,before,`${bad} never reaches a spawn`);
   }
   name='gemini/GEMINI.md';await launch();assert.equal(host.spawns.length,2,'a plain name still launches after the refusals');
-  plant=runtime=>{mkdirSync(runtime,{recursive:true});symlinkSync(files.dir,join(runtime,'gemini'));};
+  plant=runtime=>{mkdirSync(runtime,{recursive:true});symlinkSync(files.dir,join(runtime,'gemini'),'junction');};
   const before=host.spawns.length;await launch().catch(()=>null);
   assert.equal(host.spawns.length,before,'a planted symlinked folder is refused');
 });

@@ -10,9 +10,10 @@
 // parent's status, but their approvals and questions do: the user must answer them in the same
 // TUI, and the main log records nothing while one waits (KAI-105 review, 2026-11-30).
 import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { makeObservation, type Observation, type RuntimeState, type StatusPolicy } from "@kairos/domain";
 import type { TranscriptContext, TranscriptLocation, TranscriptReader, TranscriptSource } from "./adapter.js";
+import { samePath, within } from "./codex-hooks.js";
 import { gatedValue, statusPolicyFor, type ManifestEntry } from "./manifest.js";
 
 /** Kimi's session id, as `session_index.jsonl` and `kimi -r` name it. */
@@ -261,7 +262,7 @@ const realOrSelf = (path: string): string => {
   }
 };
 
-const inside = (child: string, root: string): boolean => child.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
+const inside = (child: string, root: string): boolean => within(child, root) && !samePath(child, root);
 
 /**
  * Finds this generation's session. Kimi creates a session on the first prompt, not at start, and
@@ -302,7 +303,7 @@ export function locateKimiWire(ctx: Pick<TranscriptContext, "cwd" | "provider_ho
     if (ctx.provider_session_id && id !== ctx.provider_session_id) continue;
     const dir = row["sessionDir"];
     const workDir = row["workDir"];
-    if (typeof dir !== "string" || typeof workDir !== "string" || realOrSelf(workDir) !== cwd) continue;
+    if (typeof dir !== "string" || typeof workDir !== "string" || !samePath(realOrSelf(workDir), cwd)) continue;
     const real = realOrSelf(dir);
     if (!inside(real, sessions)) continue;
     candidates.set(id, real);

@@ -1,5 +1,6 @@
 // KAI-241 (the maintainer, 2026-12-16): Review with no task picked, or with the project picked, shows the
 // project's main branch, worktree and docs. The title's search switches between it and the tasks.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -16,7 +17,7 @@ import { ScopeList } from "../dist/renderer/shell/ScopePicker.js";
 import { ProjectHeader } from "../dist/renderer/queue/ProjectHeader.js";
 import { taskView } from "./fake-bridge.mjs";
 import { FakeSurface, FakeTimers, MemoryStore, settle } from "./workbench-fakes.mjs";
-import { THIS_HOST } from "@kairos/domain/host";
+import { remoteHost } from "@kairos/domain/host";
 
 const P = "p1";
 // KAI-298: the Vault tab is the group's fourth.
@@ -185,7 +186,7 @@ test("the headline says whether main matches origin", () => {
   assert.equal(fetchIsStale({ fetched_at_ms: null }, 0), true);
   assert.equal(fetchIsStale({ fetched_at_ms: 1_000 }, 30_000), false);
   assert.equal(fetchIsStale({ fetched_at_ms: 1_000 }, 70_000), true);
-  assert.match(describeRepoError({ code: "E_NOT_FOUND", details: { reason: "no_repository" } }), new RegExp(String.raw`no repository on this ${THIS_HOST}`));
+  assert.match(describeRepoError({ code: "E_NOT_FOUND", details: { reason: "no_repository" } }), new RegExp(String.raw`no repository on this ${remoteHost()}`));
   assert.match(describeRepoError({ code: "E_UNKNOWN_TYPE" }), /background service is older/);
 });
 

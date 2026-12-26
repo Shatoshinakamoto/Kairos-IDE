@@ -9,9 +9,9 @@
 // report and the kept tasks are in <support>/task-cleaner.json. Task text is never traced.
 import { randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { OPEN_TASK_STATUSES, type AgentView, type TaskView } from "@kairos/domain";
+import { replaceFileSync, OPEN_TASK_STATUSES, type AgentView, type TaskView } from "@kairos/domain";
 import { CLEANER_LIMITS, CLEANER_SCHEMA, CLEANER_SYSTEM_PROMPT, cleanerMessage, cleanerText, cleanerVerdicts, commitsNaming, type CleanerTask } from "@kairos/domain/task-cleaner";
 import { kspError } from "@kairos/ksp/ksp";
 import { failWith, KspFailure, type HandlerRegistry } from "../ksp/handlers.js";
@@ -128,7 +128,7 @@ export function createTaskCleaner(options: CleanerOptions): TaskCleaner {
     const temp = `${path}.${randomUUID()}.tmp`;
     try {
       writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-      renameSync(temp, path);
+      replaceFileSync(temp, path, { longest: 80 });
     } catch (error) {
       rmSync(temp, { force: true });
       trace("core.state_write_failed", { file: CLEANER_FILE, message: messageOf(error) });

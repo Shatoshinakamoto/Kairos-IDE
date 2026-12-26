@@ -2,6 +2,7 @@
 // Background color (Standard, Liquid Glass, plus blank selectable slots for Liquid Metal, Dark
 // Water, and future styles).
 import { useEffect, useSyncExternalStore } from "react";
+import { offHere } from "@kairos/domain/platform-features";
 import { glassOpacityOf, tokensFor } from "../../theme/background-theme.js";
 import { SURFACE_STYLES, surfaceStylePrefs, type SurfaceStyleId } from "../../theme/surface-style.js";
 import { useBackgroundChoice } from "../appearance-editor.js";
@@ -20,6 +21,8 @@ export function StylePicker() {
   const shown = useShownMode();
   const tokens = tokensFor(background, shown);
   const selected = SURFACE_STYLES.find((item) => item.id === style);
+  const noGlass = offHere("liquid_glass"); // KWB-18
+  const styles = SURFACE_STYLES.filter((item) => item.glass !== true || noGlass === null);
 
   useEffect(() => { surfaceStylePrefs.refresh(); }, []);
 
@@ -28,11 +31,11 @@ export function StylePicker() {
       <div className="bg-picker-heading">
         <span>Style</span>
         <SettingCaption>
-          Surface treatment over your chosen background color. Liquid Glass shows the apps behind on macOS; additional styles have blank previews ready to be filled in.
+          Surface treatment over your chosen background color. {noGlass ?? "Liquid Glass shows the apps behind on macOS;"} additional styles have blank previews ready to be filled in.
         </SettingCaption>
       </div>
       <div className="bg-grid" role="radiogroup" aria-label="Surface style">
-        {SURFACE_STYLES.map((item) => {
+        {styles.map((item) => {
           const on = style === item.id;
           return (
             <button key={item.id} type="button" role="radio" aria-checked={on}
@@ -46,7 +49,7 @@ export function StylePicker() {
           );
         })}
       </div>
-      {style === "glass" ? <GlassOpacity choice={background} /> : null}
+      {style === "glass" && noGlass === null ? <GlassOpacity choice={background} /> : null}
       {selected?.placeholder === true
         ? <SettingCaption>{selected.label} is a placeholder slot; its preview and surface rules can be filled in later.</SettingCaption>
         : null}

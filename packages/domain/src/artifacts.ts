@@ -7,10 +7,12 @@
 // opened with O_NOFOLLOW | O_NONBLOCK after the lstat walk, and the walk is repeated after the
 // open: every component must keep its dev/ino and stay a non-symlink, and the open fd must be
 // the file both walks ended on. A swap of any component between the walk and the open then
-// fails one of those checks. The hash streams from that same fd.
+// fails one of those checks. The hash streams from that same fd. Windows has no O_NOFOLLOW;
+// open-no-follow.ts gives the same refusal there (KWB-08).
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { closeSync, fstatSync, lstatSync, readSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { openReadNoFollowSync } from "./open-no-follow.js";
 import type { StageEvidence } from "./states.js";
 
 export type ArtifactRef = { path: string } | { command: string; output_path: string };
@@ -51,6 +53,28 @@ function within(root: string, target: string): boolean {
 
 type Walked = { identity: string[]; regular: boolean } | RefusedArtifact;
 
+/**
+ * True when `folder`, a path below `root` in which lstat found no link, really lies outside of `root`. Only Windows
+ * needs this: Node's lstat calls a junction a link only when its target starts with a drive letter, and one to
+ * `\\?\Volume{...}\...`, which every account may make, looks like a plain folder.
+ * SECURITY: CWE-59; `leavesRoot` in packages/context/src/open-no-follow.ts is the same check with the full reasons.
+ */
+function leavesRoot(root: string, folder: string): boolean {
+  if (process.platform !== "win32") return false;
+  let top: string;
+  try {
+    top = realpathSync.native(root);
+  } catch {
+    return false; // A volume without a drive letter or folder gives no real paths: nothing to compare with.
+  }
+  try {
+    const real = realpathSync.native(folder);
+    return relative(top, real) !== "" && !within(top, real);
+  } catch {
+    return true;
+  }
+}
+
 /** M6 section 4.3 step 2: lstat each component from the root; none may be a symlink. */
 function walk(root: string, target: string): Walked {
   const parts = relative(root, target).split(sep);
@@ -61,7 +85,7 @@ function walk(root: string, target: string): Walked {
     at = join(at, part);
     let stat;
     try {
-      stat = lstatSync(at);
+      stat = lstatSync(at, { bigint: true }); // File numbers on Windows are longer than a number holds exactly.
     } catch {
       return refused("missing", `${i === parts.length - 1 ? "the artifact" : "a path component"} does not exist`);
     }
@@ -69,6 +93,7 @@ function walk(root: string, target: string): Walked {
     identity.push(`${stat.dev}:${stat.ino}`);
     regular = stat.isFile();
   }
+  if (leavesRoot(root, dirname(target))) return refused("symlink", "a path component leads outside the root");
   return { identity, regular };
 }
 
@@ -133,13 +158,13 @@ export function resolveArtifact(ref: ArtifactRef | null | undefined, roots: Arti
   let fd: number;
   try {
     // O_NOFOLLOW refuses a final-component symlink; O_NONBLOCK keeps a FIFO swapped in from blocking the open.
-    fd = openSync(chosen.target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    fd = openReadNoFollowSync(chosen.target);
   } catch (error) {
     const code = (error as { code?: string }).code;
     return code === "ELOOP" || code === "EMLINK" ? refused("symlink", "the artifact became a symlink before it was opened") : refused("missing", "the artifact could not be opened");
   }
   try {
-    const opened = fstatSync(fd);
+    const opened = fstatSync(fd, { bigint: true });
     if (!opened.isFile()) return refused("not_regular", "the opened artifact is not a regular file");
     // The open resolved the path again. Walk it again: same components, still no symlink, and the
     // fd is the file both walks ended on. Any swap in between breaks one of these.

@@ -762,7 +762,8 @@ export class Host {
     }
     this.publishState(session);
     this.settleSpawn(session);
-    return this.spawnResult(session, true);
+    // The answer carries the child's process number, which node-pty learns a moment later on Windows.
+    return session.numbered === null ? this.spawnResult(session, true) : session.numbered.then(() => this.spawnResult(session, true));
   }
 
   private settleSpawn(session: Session): void {
@@ -1191,7 +1192,7 @@ export class Host {
     signalGroup(pid, "SIGHUP");
     signalGroup(pid, "SIGTERM");
     if (process.platform === "win32") {
-      signalAll([pid], "SIGTERM");
+      void (session.numbered ?? Promise.resolve()).then(() => signalAll([session.pid as number], "SIGTERM"));
     }
     void this.watchTerminate(session);
   }
@@ -1209,8 +1210,9 @@ export class Host {
 
   private async runTerminate(session: Session): Promise<void> {
     const state = session.terminate as NonNullable<Session["terminate"]>;
-    const pid = session.pid as number;
     const tty = await session.tty;
+    await session.numbered;
+    const pid = session.pid as number;
     const graceEnd = state.askedAt + state.graceMs;
     // Step 2: wait up to grace_ms, reading output throughout.
     while (performance.now() < graceEnd) {

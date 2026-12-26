@@ -5,9 +5,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { EXIT, LIBRARY_USAGE, artifactLine, run, USAGE } from "@kairos/cli";
+import { parseArgs } from "../dist/args.js";
+import { documentBody } from "../dist/library.js";
 import { startDaemon } from "../../../services/kairosd/dist/daemon.js";
 import { client, socketPath, tempSupport } from "../../../services/kairosd/test/helpers.mjs";
 import { seedIdentityStore } from "../../../services/kairosd/test/identity-store.mjs";
@@ -54,6 +57,10 @@ async function withKairosd(t, body) {
 test("usage lists the library verbs", () => {
   assert.ok(USAGE.includes(LIBRARY_USAGE));
   for (const verb of ["commit", "document", "list", "show", "link", "unlink", "export", "validate"]) assert.match(LIBRARY_USAGE, new RegExp(`kairos library ${verb}\\b`));
+  // A document is named after its file, without the folders, in the system's own spelling of a path.
+  const document = (args, cwd) => documentBody(parseArgs(args, { value: ["name", "role"], boolean: ["redact"] }), cwd, {});
+  assert.deepEqual([document([join("docs", "plan.md")], tmpdir()).relative_path, document([join("docs", "plan.md")], tmpdir()).path], ["plan.md", join(tmpdir(), "docs", "plan.md")]);
+  assert.equal(document([join(tmpdir(), "plan.md"), "--name", "design/plan.md"], "/").relative_path, "design/plan.md");
   assert.match(artifactLine({ relative_path: "a.txt", kind: "evidence", size: 2048, hash: "ab".repeat(32), retention_class: "task", id: "x", head: true, verification: "mismatch" }), /2\.0 KB {2}abababababab {2}task {3}x {2}!! MISMATCH$/);
 });
 
@@ -125,6 +132,21 @@ test("commit, document, list, show, link, unlink, export and validate through th
     assert.match(retry.out, /replayed    yes/);
     const wrong = await kairos(["retry", textId, "--text", "# Yesterday\n"]);
     assert.equal(wrong.code, EXIT.refused);
+  });
+});
+
+// Apart from the test above, whose --file, --dest and validate need Windows folders in the protocol (KWB-20).
+test("link: an absolute path is a file link, also with the drive letter of Windows; anything else is a URL", opts, async (t) => {
+  await withKairosd(t, async ({ support, seed, kairos }) => {
+    const target = join(support, "..", "design.md");
+    for (const [given, kind] of [[target, "file"], ["https://example.com/pr/9", "url"]]) {
+      const linked = await kairos(["library", "link", given, "--label", kind, "--task", seed.tasks[0].key, "--json"]);
+      assert.equal(linked.code, EXIT.ok, linked.err);
+      assert.deepEqual([linked.json().response.body.link.target_kind, linked.json().response.body.link.target], [kind, given]);
+    }
+    const relative = await kairos(["library", "link", "design.md", "--label", "x", "--task", seed.tasks[0].key]);
+    assert.equal(relative.code, EXIT.refused, relative.err);
+    assert.match(relative.err, /target is not a URL/);
   });
 });
 

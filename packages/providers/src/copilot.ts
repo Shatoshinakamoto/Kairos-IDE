@@ -4,6 +4,7 @@ import { dirname, isAbsolute } from "node:path";
 import { makeObservation } from "@kairos/domain";
 import { COPILOT_INSTRUCTIONS_FILE } from "@kairos/domain/builtin-agent-instructions";
 import { PROBE_TIMEOUT_MS, reportEnvironment, startArgsProblem, type LaunchRequest, type LaunchSpec, type ProviderAdapter, type Refusal, type ResumeRequest } from "./adapter.js";
+import { within } from "./codex-hooks.js";
 import { gatedValue, loadManifest, selectEntry, stateMapFor, statusPolicyFor, unknownEntry, type ManifestEntry } from "./manifest.js";
 import { permissionPlan } from "./permissions.js";
 import { copilotTranscriptSource } from "./copilot-transcript.js";
@@ -28,7 +29,8 @@ function check(req: LaunchRequest, m: ManifestEntry, fresh: boolean): Refusal | 
   if (req.permissions !== undefined && req.permissions !== "ask" && req.permissions !== "bypass") return refuse("E_INVALID_ARGUMENT", "Copilot interactive permissions must be ask or bypass");
   if (req.context && (typeof req.context.text !== "string" || typeof req.context.path !== "string" || !isAbsolute(req.context.path) || req.context.path.includes("\0"))) return refuse("E_INVALID_ARGUMENT", "Copilot context must name an absolute owned file and text");
   const dir = req.runtime_dir ?? (req.context ? dirname(req.context.path) : undefined);
-  if (dir !== undefined && (typeof dir !== "string" || !isAbsolute(dir) || dir.includes("\0") || dir.includes(",") || dir === req.cwd || dir.startsWith(`${req.cwd}/`))) return refuse("E_INVALID_ARGUMENT", "Copilot instructions need an owned absolute directory outside the worktree, without comma or NUL");
+  // SECURITY: compared with within(), which knows the separators and the case rules of this system, so the check holds on Windows too (CWE-22).
+  if (dir !== undefined && (typeof dir !== "string" || !isAbsolute(dir) || dir.includes("\0") || dir.includes(",") || within(dir, req.cwd))) return refuse("E_INVALID_ARGUMENT", "Copilot instructions need an owned absolute directory outside the worktree, without comma or NUL");
   const extra = req.argv ?? [];
   if (!Array.isArray(extra) || extra.some(a => typeof a !== "string" || a.includes("\0"))) return refuse("E_INVALID_ARGUMENT", "Copilot argv must be NUL-free strings");
   // Allow known value options only. Unknown flags and positional commands fail closed rather than

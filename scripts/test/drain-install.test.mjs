@@ -36,7 +36,7 @@ function world(t) {
     now: () => Date.now(),
     sleep: async () => {},
     run(command, args) {
-      sys.calls.push([command.split("/").pop(), ...args].join(" "));
+      sys.calls.push([command.split(/[\\/]/).pop(), ...args].join(" "));
       if (args[0] === "scripts/install-cli.mjs") {
         const sha = args[2];
         if (sys.installCli === 0) writeFileSync(join(support, `cli-install-${sha}-${Date.now()}.json`), JSON.stringify({ status: "installed" }));
@@ -47,7 +47,7 @@ function world(t) {
     git(dir, args) { const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env: ENV }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; },
     loaded: (label) => !sys.calls.includes(`bootout ${label}`) || sys.calls.includes(`bootstrap ${label}`),
     async bootout(label) { sys.calls.push(`bootout ${label}`); return true; },
-    bootstrap(plist) { sys.calls.push(`bootstrap ${plist.split("/").pop().replace(/\.plist$/, "")}`); return 0; },
+    bootstrap(plist) { sys.calls.push(`bootstrap ${plist.split(/[\\/]/).pop().replace(/\.plist$/, "")}`); return 0; },
     sqlite(_db, sql) {
       if (sql.startsWith(".backup")) { sys.calls.push("backup"); writeFileSync(/'(.*)'/.exec(sql)[1], "copy"); return { code: 0, stdout: "", stderr: "" }; }
       if (sql.includes("id||' '||epoch")) return { code: 0, stdout: sys.live.map((s) => `${s} 1\n`).join(""), stderr: "" };
@@ -72,7 +72,7 @@ test("a drain installs origin/main after the pause and lists the drain commits i
   w.sys.live = ["shell-1"];
   const code = await drainInstall({ ...w.options, expected: migration }, w.io);
   assert.equal(code, EXIT.ok);
-  const order = ["quit app", "session.suspend_for_restart", "bootout io.github.haelyra.kairos.kairosd", "bootout io.github.haelyra.kairos.kairos-pty"].map((c) => w.sys.calls.indexOf(c));
+  const order = ["quit app", "session.suspend_for_restart", "bootout io.github.shatoshinakamoto.kairos-fork.kairosd", "bootout io.github.shatoshinakamoto.kairos-fork.kairos-pty"].map((c) => w.sys.calls.indexOf(c));
   assert.deepEqual(order, [...order].sort((a, b) => a - b), "the app quits and sessions close before kairosd, which stops before the host");
   assert.ok(order[0] >= 0);
   assert.ok(w.sys.calls.includes(`node scripts/install-cli.mjs --commit ${late}`));
@@ -103,8 +103,8 @@ test("an install-cli failure before the runtime switch brings the old services b
   w.commit("services/kairos-pty/rust/src/a.rs", "host", "Install-Tier: drain");
   w.sys.installCli = 1;
   assert.equal(await drainInstall(w.options, w.io), EXIT.restored);
-  assert.ok(w.sys.calls.includes("bootstrap io.github.haelyra.kairos.kairos-pty"));
-  assert.ok(w.sys.calls.includes("bootstrap io.github.haelyra.kairos.kairosd"));
+  assert.ok(w.sys.calls.includes("bootstrap io.github.shatoshinakamoto.kairos-fork.kairos-pty"));
+  assert.ok(w.sys.calls.includes("bootstrap io.github.shatoshinakamoto.kairos-fork.kairosd"));
   assert.equal(w.receipt().exit, EXIT.restored);
   assert.deepEqual(readdirSync(w.options.state).filter((name) => name.endsWith(".db")).sort(), ["kairos-before.db", "kairos-stopped.db"], "a failed one keeps both");
 });

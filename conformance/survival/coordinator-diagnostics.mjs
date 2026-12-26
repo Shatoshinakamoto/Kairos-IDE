@@ -40,6 +40,8 @@ function safeMessage(value) {
     .replace(/(["'`]).*?\1/g, "[quoted]")
     .replace(/\b(token|authorization|password|secret)\s*[:=]\s*\S+/gi, "$1=[redacted]")
     .replace(/(?:\/[a-zA-Z0-9_.@%+~:-]+){2,}/g, "[path]")
+    // SECURITY: a Windows path carries the user's name just as well, also one with a blank in it (CWE-532).
+    .replace(/(?:[a-zA-Z]:)?\\(?:[^\\/:*?"<>|]+\\)*[^\\/:*?"<>|\s]*/g, "[path]")
     .replace(/[a-zA-Z0-9_+/=-]{32,}/g, "[value]").slice(0, 256);
 }
 
@@ -225,8 +227,10 @@ export function createCoordinatorDiagnostics({
         if (children.some((child) => !child.exited || !child.stdio_closed)) errors.add("child_exit_unobserved");
         if (children.some((child) => !child.stdout_ended || !child.stderr_ended)) errors.add("child_stdio_end_unobserved");
         const metadata = await io.lstat(directory);
-        if (!metadata.isDirectory() || metadata.isSymbolicLink() || metadata.uid !== process.getuid()
-          || (metadata.mode & 0o777) !== 0o700 || await io.realpath(directory) !== resolve(directory)) {
+        // Windows has neither an owner number nor modes; there the caller's folder is private by where it lies
+        // (the user's own profile). The checks against links hold on every system.
+        const foreign = process.platform !== "win32" && (metadata.uid !== process.getuid() || (metadata.mode & 0o777) !== 0o700);
+        if (!metadata.isDirectory() || metadata.isSymbolicLink() || foreign || await io.realpath(directory) !== resolve(directory)) {
           errors.add("unsafe_directory");
           return;
         }
@@ -244,7 +248,8 @@ export function createCoordinatorDiagnostics({
           errors.add("file_byte_limit");
           return;
         }
-        await io.writeFile(pending, bytes, { flag: constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+        // Windows has no O_NOFOLLOW; O_EXCL alone already refuses a name that exists, also when it is a link.
+        await io.writeFile(pending, bytes, { flag: constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
           mode: 0o600, signal: controller.signal });
         if (expired) return;
         await io.rename(pending, file);

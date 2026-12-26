@@ -583,7 +583,9 @@ export function unlink(process: DevelopmentProcess, taskKey: string): void {
   delete process.links[taskKey.toUpperCase()];
 }
 
-const pathEscapes = (file: string): boolean => file.startsWith("/") || file.split("/").includes("..");
+// SECURITY: on Windows "\" parts folders too, and "C:..." names another place, so "..\..\x" would leave the project folder (CWE-22).
+// The same on every system: this file travels between machines.
+const pathEscapes = (file: string): boolean => /^(?:[\\/]|[A-Za-z]:)/.test(file) || file.split(/[\\/]/).includes("..");
 
 /** The next free `m<N>` ID, counting from the module count plus one. */
 function freeModuleId(process: DevelopmentProcess): string {

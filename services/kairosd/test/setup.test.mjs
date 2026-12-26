@@ -9,7 +9,7 @@ import { HandlerRegistry } from "../dist/ksp/handlers.js";
 import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { openIdentityStore } from "./identity-helpers.mjs";
-import { git, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { GIT_PATH, git, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
 // KAI-187: migration 0023 puts the built-in All project in every database; counts of the rows a
 // command wrote leave it out (settings_scope 'app').
 
@@ -18,7 +18,7 @@ async function fixture(t, options = {}) {
   const store = await openIdentityStore({ modules: [LAUNCH_HANDLER_MODULE] });
   t.after(() => store.close());
   const handlers = new HandlerRegistry();
-  registerSetup(handlers, async () => storageSetupSource(store.storage, { machineId: "setup-test", gitPath: "/usr/bin/git", env: process.env, ...options }));
+  registerSetup(handlers, async () => storageSetupSource(store.storage, { machineId: "setup-test", gitPath: GIT_PATH, env: process.env, ...options }));
   const call = (type, body, request = human) => handlers.get(type).handler(request, body);
   const mutation = (type, body, id = uuidv7(), request = human) => call(type, { ...body, command_id: id }, request);
   return { store, call, mutation };
@@ -136,7 +136,7 @@ test("a writer conflict after stale reader prechecks returns original receipt pr
   };
   // A second source has an independent local serializer and deliberately stale
   // prechecks. The real shared writer still admits exactly one command effect.
-  const other = storageSetupSource(stale, { machineId: "setup-test", gitPath: "/usr/bin/git", env: process.env });
+  const other = storageSetupSource(stale, { machineId: "setup-test", gitPath: GIT_PATH, env: process.env });
   const refused = await other.mutate("task.create", { command_id: id, project_id: winner.project_id, title: "Conflicting producer" }, "cli").then(() => null, (error) => error.error);
   assert.equal(writerConflicts, 1, "exercise the actual writer S_CONFLICT path, not reader conflict handling");
   assert.equal(staleReceipt, false); assert.equal(staleOperation, false);

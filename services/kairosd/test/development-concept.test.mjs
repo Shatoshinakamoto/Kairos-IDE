@@ -5,7 +5,7 @@
 // capture.store_user_prompts is on. Real storage workers, and a real kairosd for prompt.record.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -22,6 +22,7 @@ import { createBody, fakeHost, makePipeline, scratch } from "./launch-helpers.mj
 import { socketPath, startReady, tempSupport } from "./helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { makeRepo } from "../../../packages/git/test/helpers.mjs";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 
 const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,7 +50,7 @@ before(async () => {
 });
 after(async () => {
   await storage.close();
-  rmSync(dir, { recursive: true, force: true });
+  removeFolder(dir);
   migrations.cleanup();
 });
 
@@ -111,7 +112,7 @@ test("the recorder appends first prompts and concept-linked prompts from user_pr
   assert.ok(text.includes(`### 2026-12-02 17:02 UTC · ${conceptKey} · claude\n`));
   assert.ok(!text.includes("second prompt stays out"));
   assert.ok(!text.includes("Second brainstorm prompt"));
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) assert.equal(statSync(file).mode & 0o777, 0o600); // Windows has no file modes: the support folder's access list keeps other accounts out (windows-acl.ts).
   // The stored row's bytes, not a re-encoding: the record's slice equals the UTF-8 the row holds.
   const [row] = await all("SELECT text FROM user_prompts WHERE sha256 = ?", sha(TRICKY));
   const bytes = readFileSync(file);
@@ -191,7 +192,7 @@ test("prompt.record's launch prompt reaches concept.md byte for byte through a r
   let text = await waitFor(fenced(TRICKY));
   assert.ok(text.startsWith("# Concept: Recorded\n"));
   assert.ok(text.includes("· REC-1 · new task\n"));
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) assert.equal(statSync(file).mode & 0o777, 0o600);
 
   // A later no-agent prompt of a task not linked to concept is not its first prompt: not recorded.
   ok(await record("A follow-up on the same task.", false));

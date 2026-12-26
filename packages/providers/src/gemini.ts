@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import { GEMINI_CONTEXT_FILE, GEMINI_CONTEXT_FOLDER } from "@kairos/domain/builtin-agent-instructions";
 import { PROBE_TIMEOUT_MS, reportEnvironment, startArgsProblem, type LaunchRequest, type LaunchSpec, type ProviderAdapter, type Refusal, type ResumeRequest } from "./adapter.js";
+import { within } from "./codex-hooks.js";
 import { gatedValue, loadManifest, selectEntry, stateMapFor, unknownEntry, type ManifestEntry } from "./manifest.js";
 import { permissionPlan } from "./permissions.js";
 import { geminiTranscriptSource } from "./gemini-transcript.js";
@@ -50,7 +51,8 @@ function check(req: LaunchRequest, m: ManifestEntry, fresh: boolean): Refusal | 
   if (req.context?.text && req.runtime_dir === undefined) return refuse("E_INVALID_ARGUMENT", "Gemini context needs an owned runtime folder");
   const dir = req.runtime_dir;
   // --include-directories splits on commas, and an included folder becomes a workspace folder.
-  if (dir !== undefined && (typeof dir !== "string" || !isAbsolute(dir) || dir.includes("\0") || dir.includes(",") || dir === req.cwd || dir.startsWith(`${req.cwd}/`) || req.cwd.startsWith(`${dir}/`))) return refuse("E_INVALID_ARGUMENT", "Gemini context needs an owned absolute folder outside the worktree, without comma or NUL");
+  // SECURITY: compared with within(), which knows the separators and the case rules of this system, so the check holds on Windows too (CWE-22).
+  if (dir !== undefined && (typeof dir !== "string" || !isAbsolute(dir) || dir.includes("\0") || dir.includes(",") || within(dir, req.cwd) || within(req.cwd, dir))) return refuse("E_INVALID_ARGUMENT", "Gemini context needs an owned absolute folder outside the worktree, without comma or NUL");
   if (req.context_file_names !== undefined && req.context_file_names !== null && (!Array.isArray(req.context_file_names) || req.context_file_names.some((n) => typeof n !== "string"))) return refuse("E_INVALID_ARGUMENT", "Gemini context file names must be strings");
   const extra = req.argv ?? [];
   if (!Array.isArray(extra) || extra.some(a => typeof a !== "string" || a.includes("\0"))) return refuse("E_INVALID_ARGUMENT", "Gemini argv must be NUL-free strings");

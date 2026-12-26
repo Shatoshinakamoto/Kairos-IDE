@@ -197,7 +197,7 @@ test("M20-C14 (scan): 0 status formatters outside packages/domain/src/format-sta
   assert.ok(files.length > 50, `${files.length} source files scanned`);
   const hits = [];
   for (const file of files) {
-    const rel = relative(ROOT, file);
+    const rel = relative(ROOT, file).replaceAll("\\", "/");
     if (rel === FORMATTER) continue;
     const text = withoutComments(readFileSync(file, "utf8"));
     for (const sign of SIGNS) if (sign.test(text)) hits.push(`${rel}: ${sign}`);

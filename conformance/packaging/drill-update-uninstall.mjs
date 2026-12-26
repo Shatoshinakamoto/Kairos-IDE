@@ -35,6 +35,7 @@ import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, read
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { IDENTITY } from "../../scripts/fork-identity.mjs";
 import { verifyBundledPayload } from "../../apps/desktop/scripts/package-mac.mjs";
 import { LABELS, labelsFor } from "../../scripts/service-units.mjs";
 import { checkBaseline, launchOnce, readBundleFacts } from "./probe-launch.mjs";
@@ -52,9 +53,10 @@ const HOME = homedir();
 const uid = process.getuid();
 // Short: the KSP socket path must fit in 104 bytes.
 const ROOT = mkdtempSync(join(HOME, "Library", "Caches", "kairos", "k81d-"));
-const APP = join(ROOT, "Applications", "Kairos.app");
+const BUNDLE = `${IDENTITY.product}.app`;
+const APP = join(ROOT, "Applications", BUNDLE);
 const SUPPORT = join(ROOT, "s");
-const PREFIX = `io.github.haelyra.kairos.drill-${randomBytes(4).toString("hex")}`;
+const PREFIX = `${IDENTITY.identifier}.drill-${randomBytes(4).toString("hex")}`;
 const DRILL = labelsFor(PREFIX);
 const LABEL = { kairosd: DRILL.coordinator, "kairos-pty": DRILL.host };
 const AGENTS = join(HOME, "Library", "LaunchAgents");
@@ -102,7 +104,7 @@ function launchd(label) {
 
 /** The user's real units and support folder, read only. */
 function realState() {
-  const support = join(HOME, "Library", "Application Support", "Kairos");
+  const support = join(HOME, "Library", "Application Support", IDENTITY.supportFolder);
   const plist = (label) => join(AGENTS, `${label}.plist`);
   return {
     coordinator: { ...launchd(LABELS.coordinator), plistSha256: existsSync(plist(LABELS.coordinator)) ? sha256(plist(LABELS.coordinator)) : null },
@@ -210,13 +212,13 @@ function serveFeed(dir, version) {
           version,
           notes: "KAI-081 drill",
           pub_date: new Date().toISOString(),
-          platforms: { "darwin-aarch64": { signature: readFileSync(join(dir, "Kairos.app.tar.gz.sig"), "utf8").trim(), url: `http://127.0.0.1:${port}/Kairos.app.tar.gz` } },
+          platforms: { "darwin-aarch64": { signature: readFileSync(join(dir, `${BUNDLE}.tar.gz.sig`), "utf8").trim(), url: `http://127.0.0.1:${port}/${encodeURIComponent(BUNDLE)}.tar.gz` } },
         });
         res.writeHead(200, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }).end(body);
         return;
       }
       const file = join(dir, name);
-      if (name !== "Kairos.app.tar.gz" || !existsSync(file)) {
+      if (name !== `${BUNDLE}.tar.gz` || !existsSync(file)) {
         res.writeHead(404).end();
         return;
       }
@@ -242,7 +244,7 @@ try {
   const mount = mkdtempSync(join(ROOT, "dmg-"));
   const attach = sh("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mount, dmg]);
   mkdirSync(join(ROOT, "Applications"), { recursive: true });
-  const copy = sh("ditto", [join(mount, "Kairos.app"), APP]);
+  const copy = sh("ditto", [join(mount, BUNDLE), APP]);
   sh("hdiutil", ["detach", mount]);
   const payload = verifyBundledPayload(APP);
   const v1Version = appVersion();
@@ -284,7 +286,7 @@ try {
   record.baselineChecks = baseline;
 
   // ---- 3. App quit stopped nothing; app start with a stopped kairosd reaches ready.
-  const appGone = sh("pgrep", ["-f", join(APP, "Contents", "MacOS", "Kairos")]).code !== 0;
+  const appGone = sh("pgrep", ["-f", join(APP, "Contents", "MacOS", IDENTITY.binary)]).code !== 0;
   sh("launchctl", ["kill", "SIGTERM", `gui/${uid}/${LABEL.kairosd}`]);
   await sleep(1500);
   const stopped = launchd(LABEL.kairosd);
@@ -312,7 +314,7 @@ try {
   const feedUrl = `http://127.0.0.1:${feed.address().port}/latest.json`;
   const updateReport = join(ROOT, "update.json");
   // The feed lives in this process, so the app runs without blocking the event loop.
-  const updater = await runAsync(join(APP, "Contents", "MacOS", "Kairos"), { ...ENV, KAIROS_UPDATE_DRILL_REPORT: updateReport, KAIROS_UPDATE_URL: feedUrl }, 180_000);
+  const updater = await runAsync(join(APP, "Contents", "MacOS", IDENTITY.binary), { ...ENV, KAIROS_UPDATE_DRILL_REPORT: updateReport, KAIROS_UPDATE_URL: feedUrl }, 180_000);
   feed.close();
   const update = existsSync(updateReport) ? JSON.parse(readFileSync(updateReport, "utf8")) : { outcome: "no-report" };
   update.process = updater.exit;
@@ -323,7 +325,7 @@ try {
     // The updater refused or never ran: swap the bundle so the daemon half still runs.
     swappedBy = `manual ditto swap (tauri-plugin-updater outcome: ${update.outcome})`;
     rmSync(APP, { recursive: true, force: true });
-    sh("ditto", [join(releases.v2, "Kairos.app"), APP]);
+    sh("ditto", [join(releases.v2, BUNDLE), APP]);
   }
   const v2Version = appVersion();
   const afterSwap = snapshot();

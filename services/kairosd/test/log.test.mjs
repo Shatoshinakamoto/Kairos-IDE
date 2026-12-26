@@ -47,7 +47,10 @@ test("a restart goes on in the same file; a log over the limit is kept whole and
   assert.equal(kept(dir).length, 2, "the second one does not replace the first");
 });
 
-test("a service's stderr file gets no copy of the log; a pipe does", { timeout: 60_000 }, async (t) => {
+// Three starts of kairosd: Windows needs several times longer for one, and this test is not about how fast it is.
+const START_MS = process.platform === "win32" ? 60_000 : 20_000;
+
+test("a service's stderr file gets no copy of the log; a pipe does", { timeout: 3 * START_MS }, async (t) => {
   const piped = await startReady(t, tempSupport(t));
   assert.ok(piped.trace().some((line) => line.event === "startup.step"));
 
@@ -64,7 +67,7 @@ test("a service's stderr file gets no copy of the log; a pipe does", { timeout: 
   };
   const log = join(dir, "kairosd.log");
   const { child, exit } = await run([]);
-  for (const end = Date.now() + 20_000; !(existsSync(log) && readFileSync(log, "utf8").includes('"step":9')); ) {
+  for (const end = Date.now() + START_MS; !(existsSync(log) && readFileSync(log, "utf8").includes('"step":9')); ) {
     assert.ok(Date.now() < end, "kairosd did not get ready");
     await new Promise((resolve) => setTimeout(resolve, 50));
   }

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync,linkSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,symlinkSync,linkSync} from 'node:fs';
 import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {gatewayCommandAllowed,callGatewayTool,gatewayTools} from '../dist/qchat/copilot-gateway.js';
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 
 test('Copilot gateway preserves mode command policy without shell or provider argument escapes',()=>{
  assert.equal(gatewayCommandAllowed('assistant',['settings','show']),true);
@@ -14,13 +15,13 @@ test('Copilot gateway preserves mode command policy without shell or provider ar
  assert.equal(gatewayTools('assistant').some(t=>t.name==='web_fetch'),false);assert.equal(gatewayTools('orchestrator').some(t=>t.name==='web_fetch'),true);
 });
 test('Copilot gateway edits only scoped task files; symlink and traversal cannot escape',async t=>{
- const dir=mkdtempSync(join(tmpdir(),'kai148-gateway-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const dir=mkdtempSync(join(tmpdir(),'kai148-gateway-'));t.after(()=>removeFolder(dir));
  mkdirSync(join(dir,'tasks','KAI-1'),{recursive:true});mkdirSync(join(dir,'other'));
  const options={mode:'assistant',support:dir,cwd:dir,kairos:'/bin/false',env:{PATH:'/usr/bin:/bin'}};
  await callGatewayTool(options,'write_task_file',{path:join(dir,'tasks','KAI-1','plan.md'),text:'synthetic'});
  assert.equal(await callGatewayTool(options,'read_file',{path:join(dir,'tasks','KAI-1','plan.md')}),'synthetic');
  for(const path of [join(dir,'other','outside.md'),join(dir,'tasks','..','outside.md')]) await assert.rejects(callGatewayTool(options,'write_task_file',{path,text:'bad'}));
- symlinkSync(join(dir,'other'),join(dir,'tasks','escape'));
+ symlinkSync(join(dir,'other'),join(dir,'tasks','escape'),'junction'); // On Windows the link that needs no administrator rights; other systems ignore the word.
  await assert.rejects(callGatewayTool(options,'write_task_file',{path:join(dir,'tasks','escape','outside.md'),text:'bad'}));
  await assert.rejects(callGatewayTool(options,'kairos_command',{argv:['cleanup','execute']}));
  await assert.rejects(callGatewayTool(options,'unknown',{}));
@@ -28,7 +29,7 @@ test('Copilot gateway edits only scoped task files; symlink and traversal cannot
 
 test('owned MCP stdio handles malformed input, handshake, unknown tools and policy refusals without executing a command',async t=>{
  const {spawn}=await import('node:child_process');const {fileURLToPath}=await import('node:url');
- const dir=mkdtempSync(join(tmpdir(),'kai148-mcp-protocol-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));mkdirSync(join(dir,'tasks'));
+ const dir=mkdtempSync(join(tmpdir(),'kai148-mcp-protocol-'));t.after(()=>removeFolder(dir));mkdirSync(join(dir,'tasks'));
  const child=spawn(process.execPath,[fileURLToPath(new URL('../dist/qchat/copilot-gateway.js',import.meta.url)),JSON.stringify({mode:'assistant',cwd:dir,support:dir,kairos:'/bin/false'})],{stdio:['pipe','pipe','pipe']});
  let stdout='',stderr='';child.stdout.on('data',d=>stdout+=d);child.stderr.on('data',d=>stderr+=d);
  const exited=new Promise(resolve=>child.on('close',resolve));
@@ -51,20 +52,23 @@ test('Orchestrator public research rejects loopback before making a request; ass
 
 
 test('gateway refuses FIFO and hardlinked write targets without altering existing content',async t=>{
- const {spawnSync}=await import('node:child_process');const dir=mkdtempSync(join(tmpdir(),'kai148-descriptor-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const {spawnSync}=await import('node:child_process');const dir=mkdtempSync(join(tmpdir(),'kai148-descriptor-'));t.after(()=>removeFolder(dir));
  mkdirSync(join(dir,'tasks'));const outside=join(dir,'outside');writeFileSync(outside,'PRESERVE');linkSync(outside,join(dir,'tasks','hardlink'));
  const options={mode:'assistant',support:dir,cwd:dir,kairos:'/bin/false',env:{}};
  await assert.rejects(callGatewayTool(options,'write_task_file',{path:join(dir,'tasks','hardlink'),text:'bad'}));assert.equal(readFileSync(outside,'utf8'),'PRESERVE');
+ if(IS_WINDOWS)return; // No program can put a pipe into a folder there.
  const fifo=join(dir,'tasks','fifo');assert.equal(spawnSync('/usr/bin/mkfifo',[fifo]).status,0);
  await assert.rejects(callGatewayTool(options,'write_task_file',{path:fifo,text:'bad'}));
  await assert.rejects(callGatewayTool(options,'read_file',{path:fifo}));
 });
 
 test('a parent swapped after open cannot redirect or truncate either file',async t=>{
- const {renameSync}=await import('node:fs');const dir=mkdtempSync(join(tmpdir(),'kai148-parent-race-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const {renameSync}=await import('node:fs');const dir=mkdtempSync(join(tmpdir(),'kai148-parent-race-'));t.after(()=>removeFolder(dir));
  const parent=join(dir,'tasks','scope'),outside=join(dir,'outside');mkdirSync(parent,{recursive:true});mkdirSync(outside);writeFileSync(join(parent,'plan.md'),'ORIGINAL');writeFileSync(join(outside,'plan.md'),'PRESERVE');
- await assert.rejects(callGatewayTool({mode:'assistant',support:dir,cwd:dir,kairos:'/bin/false',env:{},afterWriteOpen:()=>{renameSync(parent,`${parent}-moved`);symlinkSync(outside,parent);}},'write_task_file',{path:join(parent,'plan.md'),text:'bad'}));
- assert.equal(readFileSync(join(outside,'plan.md'),'utf8'),'PRESERVE');assert.equal(readFileSync(join(`${parent}-moved`,'plan.md'),'utf8'),'ORIGINAL');
+ await assert.rejects(callGatewayTool({mode:'assistant',support:dir,cwd:dir,kairos:'/bin/false',env:{},afterWriteOpen:()=>{renameSync(parent,`${parent}-moved`);symlinkSync(outside,parent,'junction');}},'write_task_file',{path:join(parent,'plan.md'),text:'bad'}));
+ assert.equal(readFileSync(join(outside,'plan.md'),'utf8'),'PRESERVE');
+ // Windows does not rename a folder while a file in it is open, so there the swap itself fails and the file is where it was.
+ assert.equal(readFileSync(join(IS_WINDOWS?parent:`${parent}-moved`,'plan.md'),'utf8'),'ORIGINAL');
 });
 
 test('public research pins approved DNS answers and rechecks every redirect including DNS changes',async()=>{
@@ -82,7 +86,7 @@ test('public research pins approved DNS answers and rechecks every redirect incl
 });
 
 test('multibyte task writes and edits enforce the byte cap without truncating the original',async t=>{
- const dir=mkdtempSync(join(tmpdir(),'kai148-gateway-bytes-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));mkdirSync(join(dir,'tasks'));
+ const dir=mkdtempSync(join(tmpdir(),'kai148-gateway-bytes-'));t.after(()=>removeFolder(dir));mkdirSync(join(dir,'tasks'));
  const path=join(dir,'tasks','plan.md');writeFileSync(path,'original');
  const options={mode:'assistant',support:dir,cwd:dir,kairos:'/bin/false',env:{}};
  const large='界'.repeat(400000);

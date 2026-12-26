@@ -17,6 +17,7 @@ import { useLink } from "./common.js";
 import { HomeView, useHome } from "./Home.js";
 import { PairScreen } from "./PairScreen.js";
 import { InstallHint, RevokedScreen, SettingsScreen, shouldShowInstallHint } from "./Screens.js";
+import { SourceNote } from "./SourceNote.js";
 
 export type AppDeps = {
   store: DeviceStore;
@@ -114,6 +115,7 @@ function Paired(props: { deps: AppDeps; device: StoredDevice; onRevoked: () => v
           {shouldShowInstallHint(deps.userAgent, deps.standalone, hintDismissed) ? <InstallHint onDismiss={() => { setHintDismissed(true); deps.dismissInstallHint(); }} /> : null}
           <HomeView state={home} access={access} onOpenAgent={(agentId) => setRoute({ view: "agent", agentId })}
             onDismiss={(record) => acknowledge((type, body) => session.bridge.ksp.call(type, body), record)} onRetry={() => void session.model.load()} />
+          <SourceNote />
         </main>
       ) : route.view === "agent" ? (
         <AgentScreen bridge={session.bridge} agent={found?.agent ?? null} task={found?.task ?? null} access={access} linkGeneration={generation} onBack={() => setRoute({ view: "home" })} />

@@ -94,7 +94,8 @@ async function domain(name, args) {
   return result;
 }
 
-const createBody = (taskId) => ({ command_id: uuidv7(), task_id: taskId, agent_id: null, provider: "generic", provider_options: { argv: ["/bin/sh", "-c", "exec cat"] }, cols: 80, rows: 24 });
+// The PTY host here is a stand-in, so this command never starts; it only has to be a program of every system.
+const createBody = (taskId) => ({ command_id: uuidv7(), task_id: taskId, agent_id: null, provider: "generic", provider_options: { argv: [process.execPath, "-e", "process.stdin.pipe(process.stdout)"] }, cols: 80, rows: 24 });
 
 if (config.stage === "arm") {
   const project = await domain("project.create", { name: "Journal faults" });

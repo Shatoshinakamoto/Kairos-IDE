@@ -88,7 +88,7 @@ The build ships the real payload, because size and signing gates mean little wit
 | Component | Source | Goes to |
 |---|---|---|
 | Tauri 2 Rust core and web front end | `apps/desktop` (`src-tauri`, `src/renderer`) | App bundle. Front-end assets are compiled into the executable (not verified, qualified in outline 0.7) |
-| Standalone Node 24.22.2 (D2: A + T1) | Official archive, pinned by hash | `resources/daemon/node/` |
+| Standalone Node 24.24.0 (D2: A + T1) | Official archive, pinned by hash | `resources/daemon/node/` |
 | `kairosd`, `kairos-term` bundles | `services/` | `resources/daemon/` |
 | `kairos-pty` | Node entry, or Rust binary after KAI-006 | `resources/daemon/` |
 | node-pty 1.2.0-beta.18, better-sqlite3 13.0.3 | N-API builds | `resources/daemon/native/` |

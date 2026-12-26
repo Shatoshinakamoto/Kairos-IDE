@@ -118,6 +118,9 @@ export function cliTailnetSource(env: NodeJS.ProcessEnv = process.env): TailnetS
   };
 }
 
+/** KWB-18: the source where other computers are switched off: never runs the Tailscale CLI, and `note` says why. */
+export const noTailnetSource = (note: string): TailnetSource => ({ read: async () => ({ state: "unavailable", note, tailnet: null }) });
+
 const dnsKey = (name: string | null): string | null => (name === null ? null : name.replace(/\.$/, "").toLowerCase());
 
 /** The peer behind a tailnet desktop: by MagicDNS name, else by its name matching the host label. */

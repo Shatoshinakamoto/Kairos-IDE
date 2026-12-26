@@ -2,11 +2,12 @@
 // numbered next in name order. Pending SQL waits there until the integrator (KAI-021) numbers
 // it at merge (M5: landing order); afterwards the pending folder is empty and this is the
 // shipped set alone.
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_MIGRATIONS_DIR } from "@kairos/storage";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 export const PENDING_MIGRATIONS_DIR = fileURLToPath(new URL("../../../migrations/kairos-pending/", import.meta.url));
 
@@ -22,5 +23,5 @@ export function branchMigrations(extra = {}) {
   }
   files.forEach((f, i) => copyFileSync(f.from, join(dir, `${String(i + 1).padStart(4, "0")}-${f.name}`)));
   Object.entries(extra).forEach(([name, sql], i) => writeFileSync(join(dir, `${String(files.length + i + 1).padStart(4, "0")}-${name}.sql`), sql));
-  return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, remove: () => removeFolder(dir) };
 }

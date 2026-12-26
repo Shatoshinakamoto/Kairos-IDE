@@ -43,8 +43,9 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
   });
 }
 
+/** The candidate under test. On Windows the Rust host is the one that ships; the Node host, with node-pty, does not. */
 export function cell() {
-  return process.env.KAIROS_PTY_HOST || "node";
+  return process.env.KAIROS_PTY_HOST || (IS_WINDOWS ? "rust" : "node");
 }
 
 export function hostCommand(name = cell()) {
@@ -54,7 +55,12 @@ export function hostCommand(name = cell()) {
     return [NODE, [...flags, join(REPO, "services/kairos-pty/dist/main.js")]];
   }
   if (name === "rust") {
-    const bin = join(REPO, "target/release", IS_WINDOWS ? "kairos-pty.exe" : "kairos-pty");
+    // KAIROS_PTY_BIN names a host built elsewhere, as in the other tests that need one. Without it: cargo's
+    // own output, then the host the desktop build puts into the app.
+    const file = IS_WINDOWS ? "kairos-pty.exe" : "kairos-pty";
+    const places = process.env.KAIROS_PTY_BIN ? [process.env.KAIROS_PTY_BIN] : [join(REPO, "target/release", file), join(REPO, "apps/desktop/build/daemon/kairos-pty", file)];
+    const bin = places.find((path) => existsSync(path));
+    if (!bin) throw new Error(`no terminal host at ${places.join(" or ")}: build it with cargo build --release --locked -p kairos-pty, or name one in KAIROS_PTY_BIN`);
     return [bin, []];
   }
   if (name.startsWith("fake:")) {

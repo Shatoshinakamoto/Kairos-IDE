@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import Database from "better-sqlite3";
 import { DEFAULT_MIGRATIONS_DIR, storagePaths } from "@kairos/storage";
-import { runHost, SHIPPED_MIGRATIONS, SHIPPED_VERSION, sha256File, tempSupport, versionsThrough, writeUpgradeMigrations } from "./helpers.mjs";
+import { killedAtFault, runHost, SHIPPED_MIGRATIONS, SHIPPED_VERSION, sha256File, tempSupport, versionsThrough, writeUpgradeMigrations } from "./helpers.mjs";
 
 const cleanups = [];
 after(() => cleanups.forEach((fn) => fn()));
@@ -119,7 +119,7 @@ describe("M5-C7", () => {
     test(`a kill at ${fault} leaves the previous version with 0 foreign key violations`, async () => {
       const dir = await atShippedVersion();
       const run = await runHost({ supportDir: dir, migrationsDir: migrationsWith(2), faultPoints: true }, { KAIROS_FAULT: fault });
-      assert.equal(run.signal, "SIGKILL", `${run.code} ${run.stderr}`);
+      assert.ok(killedAtFault(run), `${run.signal} ${run.code} ${run.stderr}`);
       assert.deepEqual(inspect(dir), { versions: expected, fk: 0, integrity: "ok", tasks: 1 });
       assert.equal(readdirSync(storagePaths(dir).backupDir).length, 1, "the backup is kept");
       const restart = await runHost({ supportDir: dir, migrationsDir: migrationsWith(2) });

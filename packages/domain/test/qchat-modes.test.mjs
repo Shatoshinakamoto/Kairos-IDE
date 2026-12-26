@@ -118,10 +118,12 @@ test("attention records map to watch reasons; permission dialogs and completions
 
 test("a per-agent notice is held only while the Orchestrator watches with Quiet on", () => {
   const record = { kind: "waiting_input", reason: "question" };
-  assert.deepEqual(orchestratorHoldSettings(undefined), { watch: false, quiet: true });
-  assert.equal(orchestratorHolds(record, orchestratorHoldSettings({})), false);
-  assert.equal(orchestratorHolds(record, orchestratorHoldSettings({ "qchat.orchestrator.watch": true })), true);
-  assert.equal(orchestratorHolds(record, orchestratorHoldSettings({ "qchat.orchestrator.watch": true, "qchat.orchestrator.quiet": false })), false);
+  // The Orchestrator is off on Windows (KWB-18), so the system is named here; platform-features.test.mjs has Windows.
+  const holdSettings = (raw) => orchestratorHoldSettings(raw, "darwin");
+  assert.deepEqual(holdSettings(undefined), { watch: false, quiet: true });
+  assert.equal(orchestratorHolds(record, holdSettings({})), false);
+  assert.equal(orchestratorHolds(record, holdSettings({ "qchat.orchestrator.watch": true })), true);
+  assert.equal(orchestratorHolds(record, holdSettings({ "qchat.orchestrator.watch": true, "qchat.orchestrator.quiet": false })), false);
   assert.equal(orchestratorHolds({ kind: "waiting_approval" }, { watch: true, quiet: true }), false);
   assert.equal(orchestratorHolds({ kind: "completed" }, { watch: true, quiet: true }), false);
 });

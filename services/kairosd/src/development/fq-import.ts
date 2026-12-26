@@ -22,7 +22,7 @@ import { constants } from "node:fs";
 import { chmod, cp, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { PROJECT_ID_PATTERN } from "@kairos/context";
+import { openNoFollow, PROJECT_ID_PATTERN } from "@kairos/context";
 import {
   CONCEPT_FILE_NAME,
   CONTRACT_ROLES,
@@ -33,6 +33,7 @@ import {
   selectConceptPrompts,
   type ConceptPrompt,
 } from "@kairos/domain/development";
+import { replaceFile } from "@kairos/domain";
 import { Git, gitChildEnvironment, locateGit } from "@kairos/git";
 import { inputHash, kspError, KSP_LIMITS, type Role } from "@kairos/ksp/ksp";
 import { STORAGE_CODES, UUID_V7, uuidv7, type BackupReason, type BackupResult, type CommandMeta, type CommandOutcome } from "@kairos/storage";
@@ -110,7 +111,7 @@ function isKairosSeed(target: string, projectId: string, bytes: Buffer): boolean
 async function readBytes(path: string): Promise<Buffer | null> {
   let handle;
   try {
-    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await openNoFollow(path, constants.O_RDONLY);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return null;
@@ -138,7 +139,7 @@ async function writeBytesOwnerOnly(file: string, bytes: Buffer): Promise<void> {
   }
   await handle.close();
   try {
-    await rename(temp, file);
+    await replaceFile(temp, file);
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

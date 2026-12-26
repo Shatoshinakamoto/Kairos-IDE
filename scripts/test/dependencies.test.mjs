@@ -59,7 +59,7 @@ test("a bare Ubuntu gets one package command, then Node, pnpm and Rust in order"
   assert.equal(report.ok, false);
   // The certificate file is looked for on this computer, so it may or may not be in the list.
   assert.match(report.commands[0], /^sudo apt-get update && sudo apt-get install -y --no-install-recommends curl (ca-certificates )?gcc libc6-dev git procps pkg-config libwebkit2gtk-4\.1-dev$/);
-  assert.match(report.commands[1], /node-v24\.22\.2-linux-x64\.tar\.gz.*361718c444e49af2.*sha256sum -c/);
+  assert.match(report.commands[1], /node-v24\.24\.0-linux-x64\.tar\.gz.*dde10a3a9dc4b3a9.*sha256sum -c/);
   assert.match(report.commands[2], /npm install --global --prefix .* pnpm@11\.28\.9/);
   assert.match(report.commands[3], /rustup\.rs.*--default-toolchain 1\.99\.1/);
   assert.equal(report.commands.length, 4);
@@ -95,7 +95,7 @@ test("--skip-app leaves out what only the desktop app needs; optional gaps never
   const report = diagnose({ ...bare, system: "debian", platform: "linux", arch: "arm64", skipApp: true });
   assert.ok(!report.checks.some((check) => check.part === "app"));
   assert.ok(!report.commands.join(" ").includes("webkit"));
-  const versions = { node: "v24.22.2", pnpm: "11.28.9", rustc: "rustc 1.99.1 (x)" };
+  const versions = { node: "v24.24.0", pnpm: "11.28.9", rustc: "rustc 1.99.1 (x)" };
   const all = diagnose({
     ...bare, system: "macos", platform: "darwin", arch: "arm64",
     locate: (name) => (versions[name] ? `/bin/${name}` : null),
@@ -109,8 +109,8 @@ test("--skip-app leaves out what only the desktop app needs; optional gaps never
 test("a wrong version is told apart from a missing tool", () => {
   const report = diagnose({ ...bare, system: "windows", platform: "win32", arch: "x64", locate: (name) => (name === "node" ? "C:\\node.exe" : null), run: () => ({ ok: true, text: "v20.1.0" }) });
   const node = report.checks.find((check) => check.id === "node");
-  assert.deepEqual([node.status, node.found, node.wanted], ["wrong-version", "20.1.0", "24.22.2"]);
-  assert.match(node.command, /Get-FileHash.*ca1bff5d8ead13c9/);
+  assert.deepEqual([node.status, node.found, node.wanted], ["wrong-version", "20.1.0", "24.24.0"]);
+  assert.match(node.command, /Get-FileHash.*97cde0e6f2bfc444/);
   assert.equal(report.ok, false);
 });
 
@@ -125,7 +125,9 @@ test("small doctor pieces", () => {
 test("the doctor imports only node: modules, since it runs before anything is installed", () => {
   const imports = [...read("scripts/doctor.mjs").matchAll(/from "([^"]+)"/g)].map((match) => match[1]);
   assert.ok(imports.length > 3);
-  for (const name of imports) assert.match(name, /^node:/);
+  // The fork's name is the one exception, and that file must stay free of imports itself.
+  for (const name of imports) assert.match(name, /^(node:.*|\.\/fork-identity\.mjs)$/);
+  assert.doesNotMatch(read("scripts/fork-identity.mjs"), /^\s*import\b|\bimport\(|\brequire\(/m);
 });
 
 /** A copy of the scripts with stand-in programs, and an empty home folder. */
@@ -134,7 +136,7 @@ function fixture(t, { pnpm = "exit 0" } = {}) {
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const home = join(base, "home"), repo = join(base, "repo"), tools = join(base, "tools");
   for (const directory of [home, join(repo, "scripts"), join(tools, "bin")]) mkdirSync(directory, { recursive: true });
-  for (const name of ["install.sh", "dependencies.json", "doctor.mjs", "report-failure.mjs"]) cpSync(join(root, "scripts", name), join(repo, "scripts", name));
+  for (const name of ["install.sh", "dependencies.json", "doctor.mjs", "fork-identity.mjs", "report-failure.mjs"]) cpSync(join(root, "scripts", name), join(repo, "scripts", name));
   const program = (name, body) => { const file = join(tools, "bin", name); writeFileSync(file, `#!/bin/sh\n${body}\n`); chmodSync(file, 0o755); };
   program("node", `[ "$1" = --version ] && { echo v${spec.pins.node}; exit 0; }\nexec ${JSON.stringify(process.execPath)} "$@"`);
   program("pnpm", `echo "pnpm $*" >> "${base}/calls"\n${pnpm}`);
@@ -187,7 +189,7 @@ test("install.sh swaps the Mac app without deleting the old one, and keeps it wh
   program("uname", '[ "$1" = -m ] && echo arm64 || echo Darwin');
   program("ditto", 'exec cp -R "$1" "$2"');
   program("rustc", "echo host: stand-in");
-  const app = join(home, "Applications", "Kairos.app");
+  const app = join(home, "Applications", "Kairos Fork.app");
   const scripts = join(repo, "apps/desktop/scripts");
   mkdirSync(scripts, { recursive: true });
   mkdirSync(app, { recursive: true });
@@ -195,7 +197,7 @@ test("install.sh swaps the Mac app without deleting the old one, and keeps it wh
   writeFileSync(join(scripts, "package-mac.mjs"), "");
   assert.equal(run("--only", "app", "--yes", "--no-report").status, 1, "there is no built app to copy");
   assert.equal(readFileSync(join(app, "version"), "utf8"), "old");
-  const built = join(repo, "apps/desktop/release/local/Kairos.app");
+  const built = join(repo, "apps/desktop/release/local/Kairos Fork.app");
   mkdirSync(built, { recursive: true });
   writeFileSync(join(built, "version"), "new");
   const result = run("--only", "app", "--yes", "--no-report");
@@ -204,7 +206,7 @@ test("install.sh swaps the Mac app without deleting the old one, and keeps it wh
   const trash = join(home, ".Trash"), kept = readdirSync(trash);
   assert.equal(kept.length, 1);
   assert.equal(readFileSync(join(trash, kept[0], "version"), "utf8"), "old");
-  assert.deepEqual(readdirSync(join(home, "Applications")), ["Kairos.app"]);
+  assert.deepEqual(readdirSync(join(home, "Applications")), ["Kairos Fork.app"]);
 });
 
 test("an unattended install.sh is 0 only when the services run and the app is installed", asMac, (t) => {

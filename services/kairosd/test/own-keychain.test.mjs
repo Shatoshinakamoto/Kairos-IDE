@@ -9,11 +9,12 @@ import { test } from "node:test";
 import { loadHostKey } from "../dist/sync/host-key.js";
 import { OwnKeychain } from "../dist/sync/own-keychain.js";
 import { fakeSecurity } from "./node-link-helpers.mjs";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 const HOST = "0193a6f0-7c1e-7d2a-9b3c-4d5e6f70b002";
 const PASSWORD = "p".repeat(43);
 
-test("the key is locked until the password comes, survives a restart, and never reaches an argument or an error", async (t) => {
+test("the key is locked until the password comes, survives a restart, and never reaches an argument or an error", { skip: IS_WINDOWS && "Windows has no Keychain and no /usr/bin/security" }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "kai191 keychain "));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const { bin, log } = fakeSecurity(dir);

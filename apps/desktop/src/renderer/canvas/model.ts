@@ -13,6 +13,7 @@
 // so the chosen canvas's unsent edits, viewport, and note survive a UI restart
 // and move between the desktop, the browser page, and the phone.
 import { CANVAS_LIMITS, VIEWPORT_PRESETS, clip, normalizeEdits, parseViewport, viewportSpec, type CanvasChatEntry, type CanvasPresence, type CanvasViewport } from "@kairos/domain/canvas";
+import { offHere } from "@kairos/domain/platform-features";
 import type { KairosBridge } from "../bridge.js";
 import { uuidv7 } from "../uuid.js";
 
@@ -61,6 +62,7 @@ export const WATCH_WAIT_MS = 8_000;
 const ref = (s: { task_id: string; key: string }) => ({ task: s.task_id, key: s.key });
 
 export async function listCanvases(bridge: KairosBridge, task?: string): Promise<CanvasSummary[]> {
+  if (offHere("canvas") !== null) return []; // KWB-18: kairosd would refuse.
   const body = await bridge.ksp.call("canvas.list", task === undefined ? {} : { task });
   const sessions = (body["sessions"] ?? []) as CanvasSummary[];
   // Open sessions first, newest first: the one the agent is working on leads.

@@ -28,20 +28,20 @@ test("no tag, a tag, and after a tag, in one history that only goes up", (t) => 
   r.commit(3);
   now("0.1.0-dev.3");
   r.commit();
-  r.tag("v0.1.0-rc.1");
+  r.tag("fork-v0.1.0-rc.1");
   now("0.1.0-rc.1");
   r.commit(2);
   now("0.1.0-rc.1.dev.2");
-  r.tag("v0.1.0-rc.2");
+  r.tag("fork-v0.1.0-rc.2");
   now("0.1.0-rc.2");
-  r.tag("v0.1.0"); // The same commit as the candidate: the release wins.
+  r.tag("fork-v0.1.0"); // The same commit as the candidate: the release wins.
   now("0.1.0");
   r.commit(12);
   now("0.1.1-dev.12");
   r.commit();
-  r.tag("v0.10.0");
+  r.tag("fork-v0.10.0");
   now("0.10.0");
-  assert.equal(r.at("v0.1.0"), "0.1.0", "an older commit keeps its version");
+  assert.equal(r.at("fork-v0.1.0"), "0.1.0", "an older commit keeps its version");
   // The runtime cleanup keeps the two newest folders, so its order must agree.
   const folders = seen.map((version, i) => fullVersion(version, `${i % 2 ? "0" : "f"}123456789abcdef`));
   assert.deepEqual([...folders].reverse().sort(compareVersions), folders);
@@ -50,14 +50,14 @@ test("no tag, a tag, and after a tag, in one history that only goes up", (t) => 
 test("tags that are not releases do not count", (t) => {
   const r = repository(t);
   r.commit();
-  for (const name of ["saved/old", "v9", "v9.9", "v9.9.9.9", "v09.0.0", "v9.0.0-beta.1", "vendor-9.0.0"]) { r.tag(name); assert.equal(parseTag(name), null, name); }
+  for (const name of ["saved/old", "fork-v9", "fork-v9.9", "fork-v9.9.9.9", "fork-v09.0.0", "fork-v9.0.0-beta.1", "vendor-9.0.0", "v9.0.0", "v9.0.0-rc.1"]) { r.tag(name); assert.equal(parseTag(name), null, name); }
   assert.equal(r.at(), "0.1.0-dev.1");
 });
 
 test("a shallow clone knows a tag on its commit and otherwise says that it does not know", (t) => {
   const r = repository(t), url = pathToFileURL(r.repo).href;
   r.commit(3);
-  r.tag("v0.2.0");
+  r.tag("fork-v0.2.0");
   r.git("clone", "--depth", "1", url, join(r.root, "tagged"));
   assert.equal(repoVersion(join(r.root, "tagged")).version, "0.2.0");
   r.commit();
@@ -65,6 +65,29 @@ test("a shallow clone knows a tag on its commit and otherwise says that it does 
   const after = repoVersion(join(r.root, "after"));
   assert.equal(after.version, "0.0.0");
   assert.match(after.note, /shallow clone.*git fetch --unshallow --tags/);
+});
+
+test("KWB-06: the fork counts from the original's last commit, also in a shallow clone that reaches it", (t) => {
+  const r = repository(t), url = pathToFileURL(r.repo).href;
+  r.commit(5);
+  const base = r.git("-C", r.repo, "rev-parse", "HEAD");
+  r.tag("v7.0.0"); // The original's tag numbers another program.
+  assert.equal(repoVersion(r.repo, "HEAD", { base }).version, "0.1.0-dev.0");
+  r.commit(3);
+  assert.equal(repoVersion(r.repo, "HEAD", { base }).version, "0.1.0-dev.3");
+  for (const [depth, expected] of [[4, "0.1.0-dev.3"], [3, "0.0.0"], [1, "0.0.0"]]) {
+    const clone = join(r.root, `depth-${depth}`);
+    r.git("clone", "--depth", String(depth), url, clone);
+    assert.equal(repoVersion(clone, "HEAD", { base }).version, expected, `depth ${depth}`);
+  }
+  // A shallow clone that reaches the last fork tag counts from there; one that ends in between does not guess.
+  r.tag("fork-v0.3.0");
+  r.commit(2);
+  for (const [depth, expected] of [[3, "0.3.1-dev.2"], [2, "0.0.0"]]) {
+    const clone = join(r.root, `tagged-${depth}`);
+    r.git("clone", "--depth", String(depth), url, clone);
+    assert.equal(repoVersion(clone, "HEAD", { base }).version, expected, `depth ${depth} after the tag`);
+  }
 });
 
 test("a folder without Git has no version", (t) => {

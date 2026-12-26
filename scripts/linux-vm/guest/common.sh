@@ -5,7 +5,7 @@ set -uo pipefail
 export OUT="$HOME/kvm-out/$KVM_RUN/$KVM_STEP"
 mkdir -p "$OUT"
 export REPO="$HOME/kairos"
-export NODE_VERSION=24.22.2
+export NODE_VERSION=24.24.0
 export NODE_DIR="$HOME/.local/opt/node-v$NODE_VERSION-linux-arm64"
 export CARGO_TARGET_DIR="$HOME/.cache/kairos/cargo-target"
 export PATH="$HOME/.local/bin:$NODE_DIR/bin:$HOME/.cargo/bin:$PATH"

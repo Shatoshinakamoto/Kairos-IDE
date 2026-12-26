@@ -4,7 +4,7 @@
 // agent.activity sets or clears the line with a receipt, never bumps the revision (so it cannot
 // cause an agent.update conflict), is a no-op when unchanged, and commits one agent.updated event.
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,6 +16,7 @@ import { registerIdentity, storageIdentitySource } from "../dist/ksp/identity.js
 import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { openIdentityStore, seed, toRunning, trigger } from "./identity-helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const human = { role: "desktop", readonly: false, binding: null };
 const registry = ksp.kspRegistry();
@@ -125,7 +126,7 @@ test("migration 0011 adds the nullable label and activity columns; an existing a
   const shipped = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort();
   assert.ok(shipped.includes("0011-agent-labels-activity.sql"), "0011 ships in migrations/kairos");
   const before = mkdtempSync(join(tmpdir(), "kairos-0010-"));
-  t.after(() => rmSync(before, { recursive: true, force: true }));
+  t.after(() => removeFolder(before));
   for (const f of shipped.filter((name) => name < "0011")) copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(before, f));
   const old = await openIdentityStore({ migrationsDir: before, modules: [LAUNCH_HANDLER_MODULE] });
   let oldClosed = false;

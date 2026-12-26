@@ -1,6 +1,7 @@
 // OpenCode V2 native CLI. Pure translation: the coordinator owns files and process creation.
 import { isAbsolute, join } from "node:path";
 import { PROBE_TIMEOUT_MS, reportEnvironment, startArgsProblem, type LaunchRequest, type LaunchSpec, type ProviderAdapter, type Refusal } from "./adapter.js";
+import { within } from "./codex-hooks.js";
 import { gatedValue, inRange, loadManifest, selectEntry, unknownEntry, type ManifestEntry } from "./manifest.js";
 import { opencodeSessionId, OPENCODE_SESSION_ID, opencodeTranscriptSource } from "./opencode-transcript.js";
 
@@ -16,7 +17,8 @@ function check(req: LaunchRequest, m: ManifestEntry, fresh: boolean): Refusal | 
   if (!req.binary || !isAbsolute(req.binary) || req.binary.includes("\0") || !isAbsolute(req.cwd) || req.cwd.includes("\0") || !UUID.test(req.session_id) || !Number.isSafeInteger(req.runtime_epoch) || req.runtime_epoch < 1) return refuse("E_INVALID_ARGUMENT", "OpenCode requires absolute binary/cwd and a valid runtime identity");
   if (req.context) {
     const dir = req.runtime_dir;
-    if (typeof req.context.text !== "string" || typeof req.context.path !== "string" || !isAbsolute(req.context.path) || req.context.path.includes("\0") || !dir || !isAbsolute(dir) || dir.includes("\0") || dir === req.cwd || dir.startsWith(req.cwd + "/") || req.cwd.startsWith(dir + "/")) return refuse("E_INVALID_ARGUMENT", "OpenCode context requires an owned runtime folder outside the worktree");
+    // SECURITY: compared with within(), which knows the separators and the case rules of this system, so the check holds on Windows too (CWE-22).
+    if (typeof req.context.text !== "string" || typeof req.context.path !== "string" || !isAbsolute(req.context.path) || req.context.path.includes("\0") || !dir || !isAbsolute(dir) || dir.includes("\0") || within(dir, req.cwd) || within(req.cwd, dir)) return refuse("E_INVALID_ARGUMENT", "OpenCode context requires an owned runtime folder outside the worktree");
   }
   if (!(OPENCODE_PERMISSION_MODES as readonly string[]).includes(req.permissions ?? "ask")) return refuse("E_LAUNCH_UNSUPPORTED", "OpenCode supports Ask, Plan and Auto. Accept edits and Bypass have no qualified equivalent; Auto preserves explicit denies.");
   const args = req.argv ?? [];

@@ -1,7 +1,7 @@
 // SP: pty.spawn exactness, rules 1 to 9, idempotency, and the Unix session (M2 section 7.3).
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { CHILD, IS_WINDOWS, NODE, assertClean, baseEnv, cell, childSpawn, mark, shortDir, spawnChild, startHost, uuid } from "../../pty/lib/harness.mjs";
 import { processInfo } from "../../pty/lib/proc.mjs";
@@ -14,6 +14,16 @@ function observedEnv(reported, sent) {
   if (process.platform === "darwin" && !(CF in sent)) {
     delete env[CF];
   }
+  if (IS_WINDOWS) {
+    // Windows programs do not start without these four, so the host adds the ones a caller left out,
+    // with its own values (REQUIRED_ENV in rust/src/win_command.rs). Nothing else may appear.
+    const given = new Set(Object.keys(sent).map((name) => name.toUpperCase()));
+    for (const name of Object.keys(env)) {
+      if (["SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC"].includes(name.toUpperCase()) && !given.has(name.toUpperCase()) && env[name] === process.env[name]) {
+        delete env[name];
+      }
+    }
+  }
   return env;
 }
 
@@ -22,6 +32,10 @@ async function report(c, body) {
   await c.request("pty.spawn", body);
   await c.subscribe(key);
   await c.waitExit(key, 15_000, "report child exits");
+  if (IS_WINDOWS) {
+    // The console sends on what it drew, not what was written, so the child also leaves a file.
+    return JSON.parse(readFileSync(join(body.cwd, `${body.argv.at(-1).split("=")[1]}.json`), "utf8"));
+  }
   const text = c.stream(key).text;
   const match = /<<(.*)>>/s.exec(text.replace(/\r\n/g, "\n"));
   assert.ok(match, `report line missing from output: ${text.slice(0, 200)}`);
@@ -56,7 +70,8 @@ describe("spawn", () => {
     ["SPX-10", "astral and ZWJ emoji", { args: ["😀", "👩‍💻", "🏳️‍🌈"] }],
     ["SPX-11", "NFC and NFD stay distinct", { args: ["é", "é"] }],
     ["SPX-12", "RTL and bidi control", { args: ["مرحبا", "‮abc"] }],
-    ["SPX-13", "long argument", { args: ["L".repeat(32_768)] }],
+    // Windows takes 32,767 characters for the whole command line, so the longest argument there is a little shorter.
+    ["SPX-13", "long argument", { args: ["L".repeat(IS_WINDOWS ? 32_000 : 32_768)] }],
     ["SPX-14", "many arguments", { args: Array.from({ length: 256 }, (_, i) => `a${i}`) }],
     ["SPX-15", "cwd with spaces", { cwd: "dir with spaces" }],
     ["SPX-16", "cwd Unicode NFC", { cwd: "café-漢字" }],
@@ -78,7 +93,11 @@ describe("spawn", () => {
         mkdirSync(cwd, { recursive: true });
         let env = spec.minimal ? { TERM: "xterm-256color", PWD: cwd, PATH: process.env.PATH } : baseEnv(cwd, spec.env ?? {});
         let argv0 = NODE;
-        if (spec.bare) {
+        if (spec.bare && IS_WINDOWS) {
+          // The program is node.exe: the host adds the extension. A link would need a right that users lack.
+          env = { ...env, PATH: [dirname(NODE), join(process.env.SystemRoot, "System32")].join(delimiter) };
+          argv0 = "node";
+        } else if (spec.bare) {
           const bin = join(dir, "bin-first");
           mkdirSync(bin, { recursive: true });
           if (!existsSync(join(bin, "node"))) {
@@ -100,7 +119,9 @@ describe("spawn", () => {
           lease_gen: 1,
         };
         const seen = await report(c, body);
-        assert.equal(seen.argv0, argv0, `${id} M2 §7.3: argv[0]`);
+        // Windows has one command line, and the host puts the full path of the program it found first in it.
+        if (spec.bare && IS_WINDOWS) assert.equal(seen.argv0.toLowerCase(), NODE.toLowerCase(), `${id} M2 §7.3: argv[0]`);
+        else assert.equal(seen.argv0, argv0, `${id} M2 §7.3: argv[0]`);
         assert.deepEqual(seen.args, args, `${id} M2 §7.3: arguments byte for byte`);
         assert.equal(seen.cwd, cwd, `${id} M2 §7.3: cwd`);
         assert.deepEqual(observedEnv(seen.env, env), env, `${id} M2 §7.3 rule 1: environment exactly, adding and inheriting nothing`);

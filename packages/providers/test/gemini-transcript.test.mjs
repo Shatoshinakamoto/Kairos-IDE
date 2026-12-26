@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {IS_WINDOWS} from '../../../conformance/lib/system.mjs';
 import {createGeminiTranscriptReader,geminiProject,geminiResumedSessionId,geminiTranscriptPath,geminiTranscriptSource,loadManifest} from '@kairos/providers';
 const entry=loadManifest().find(e=>e.provider==='gemini');
 const id='0193a0c0-0000-4000-8000-0000000000aa';
@@ -137,11 +138,30 @@ test('confinement refuses links, folders and FIFOs; a rewrite deduplicates; a fo
   writeFileSync(f.path+'.real',lines([header()]));unlinkSync(f.path);symlinkSync(f.path+'.real',f.path);
   assert.ok(f.reader.poll(T+100).problems.some(p=>p.includes('E_JOURNAL_PATH')));
   unlinkSync(f.path);mkdirSync(f.path);assert.ok(f.reader.poll(T+100).problems.some(p=>p.includes('E_JOURNAL_PATH')));
-  rmSync(f.path,{recursive:true});execFileSync('/usr/bin/mkfifo',[f.path]);
-  const fifo=f.reader.poll(T+100);assert.equal(fifo.observations.length,0);assert.ok(fifo.problems.some(p=>p.includes('E_JOURNAL_PATH')));
+  rmSync(f.path,{recursive:true});
+  // Windows has no FIFO in a folder: its named pipes live under \\.\pipe\ and cannot be planted here.
+  if(!IS_WINDOWS){
+    execFileSync('/usr/bin/mkfifo',[f.path]);
+    const fifo=f.reader.poll(T+100);assert.equal(fifo.observations.length,0);assert.ok(fifo.problems.some(p=>p.includes('E_JOURNAL_PATH')));
+  }
   const outside=mkdtempSync(join(tmpdir(),'gemini-outside-'));t.after(()=>rmSync(outside,{recursive:true,force:true}));
   const stray=join(outside,`session-2026-12-14T18-46-${id.slice(0,8)}.jsonl`);writeFileSync(stray,lines([header(),reply('x',10)]));
   assert.ok(createGeminiTranscriptReader(stray,f.ctx,entry).poll(T+100).problems.some(p=>p.includes('E_JOURNAL_PATH')));
+});
+
+test('Windows: Gemini\'s lower-case project key and its hash of the path as given both find this agent\'s chat',{skip:!IS_WINDOWS&&'Gemini writes the key in lower case only on Windows'},t=>{
+  const own='C:\\Owned\\Checkout';
+  const f=fixture(t,[user('own',10)],{logs:[['own',10]],context:{cwd:own}});
+  const project=root=>{writeFileSync(join(f.home,'projects.json'),JSON.stringify({projects:{[root]:'checkout'}}));writeFileSync(join(f.project,'.project_root'),root);};
+  const chat=root=>writeFileSync(f.path,lines([header(id,root),user('own',10)]));
+  project(own.toLowerCase());
+  for(const root of [own,own.toLowerCase()]){
+    chat(root);assert.equal(geminiTranscriptPath(f.home,own,id),f.path,root);
+    assert.deepEqual(createGeminiTranscriptReader(f.path,f.ctx,entry).poll(T+100).prompts.map(p=>p.text),['own'],root);
+  }
+  // Another folder stays another folder.
+  chat('C:\\Owned\\Other');assert.equal(geminiTranscriptPath(f.home,own,id),null);
+  chat(own);project('c:\\owned\\other');assert.equal(geminiTranscriptPath(f.home,own,id),null);
 });
 
 test('a partial line waits for its end; a prompt over 60 KiB is cut at a UTF-8 boundary',t=>{

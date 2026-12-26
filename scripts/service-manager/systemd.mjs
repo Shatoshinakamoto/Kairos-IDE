@@ -16,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { IDENTITY, SERVICE_LABELS, SYSTEMD_UNITS } from "../fork-identity.mjs";
 import { isDefaultSupport, rtNamedByArguments, runtimeDirectory, serviceArguments } from "../service-units.mjs";
 
 // A `su` shell or a cron job has no XDG_RUNTIME_DIR, which is how systemctl finds the user's systemd.
@@ -32,10 +33,9 @@ const must = (ctx, args) => {
   return result;
 };
 
-/** `kairosd.service` for the user's own install; drills get their prefix. */
+/** The short names of SYSTEMD_UNITS for the user's own install; drills get their prefix. */
 export function unitName(unit, labels) {
-  const own = { host: "io.github.haelyra.kairos.kairos-pty", coordinator: "io.github.haelyra.kairos.kairosd" };
-  const label = labels[unit] === own[unit] ? { host: "kairos-pty", coordinator: "kairosd" }[unit] : labels[unit];
+  const label = labels[unit] === SERVICE_LABELS[unit] ? SYSTEMD_UNITS[unit] : labels[unit];
   return `${label}.service`;
 }
 
@@ -60,12 +60,12 @@ export function file(unit, ctx) {
 export function render(unit, ctx) {
   // %t is the user's runtime directory. kairosd puts both sockets there for the default support folder (paths.ts).
   const byDefault = isDefaultSupport(ctx.support, "linux", ctx.env ?? process.env, ctx.home);
-  const args = serviceArguments(unit, ctx.runtime, ctx.support).map((arg, index, all) => (all[index - 1] === "--endpoint" && byDefault ? '"%t/kairos/pty.sock"' : execQuote(arg)));
+  const args = serviceArguments(unit, ctx.runtime, ctx.support).map((arg, index, all) => (all[index - 1] === "--endpoint" && byDefault ? `"%t/${IDENTITY.unixFolder}/pty.sock"` : execQuote(arg)));
   const log = plain(join(ctx.support, "logs", unit === "coordinator" ? "kairosd.stderr.log" : "kairos-pty.stderr.log"));
   if (unit === "host") {
     return `[Unit]
-Description=Kairos terminal host (kairos-pty)
-Documentation=https://github.com/haelyra/Kairos-IDE
+Description=${IDENTITY.product} terminal host (kairos-pty)
+Documentation=${IDENTITY.repository}
 
 [Service]
 ExecStart=${args.join(" ")}
@@ -78,8 +78,8 @@ StandardError=append:${log}
   const dataHome = (ctx.env ?? process.env).XDG_DATA_HOME;
   const start = JSON.stringify(["systemctl", "--user", "start", unitName("host", ctx.labels)]);
   return `[Unit]
-Description=Kairos coordinator (kairosd)
-Documentation=https://github.com/haelyra/Kairos-IDE
+Description=${IDENTITY.product} coordinator (kairosd)
+Documentation=${IDENTITY.repository}
 StartLimitIntervalSec=60
 StartLimitBurst=5
 

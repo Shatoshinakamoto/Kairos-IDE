@@ -123,7 +123,8 @@ export function moduleFileDisplayTitle(moduleID: string | null | undefined, titl
   return moduleID ? moduleID.toUpperCase() + TITLE_SEPARATOR + title : title;
 }
 
-const lastComponent = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+/** The file name of a recorded path. A person on Windows records it with "\"; no design file on Mac or Linux has one in its name. */
+const lastComponent = (path: string): string => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 
 /** The registered module a file belongs to: same file name, else same ID with no file recorded. */
 export function moduleForFile(file: ModuleFileIdentity, modules: readonly DevelopmentModule[]): DevelopmentModule | null {

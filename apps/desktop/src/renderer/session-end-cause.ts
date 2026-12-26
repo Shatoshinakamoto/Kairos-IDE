@@ -2,8 +2,9 @@
 // with `--exit-when-idle N` or `--exit-when-done`, provider_options.idle_exit_minutes, or KAI-166's
 // Settings › Suspend idle agents), the agent pane says so. The fact is SessionView.end_cause, read from
 // session.list for the pane's runtime.
-// KAI-220 adds a pause: by the user (the Pause button; it waits for Play) or by Kairos (a drain; it
-// resumes when Kairos restarts). AgentView carries the same end_cause, so rows need no session.list.
+// KAI-220 adds a pause: by the user (the Pause button) or by Kairos (a drain, `kairos session
+// pause-all`). Both wait for Play: in this fork a restart resumes nothing on its own unless the user
+// switched that on (KWB-18). AgentView carries the same end_cause, so rows need no session.list.
 import type { AgentView } from "@kairos/ksp/ksp";
 import { formatAge } from "@kairos/domain/format-status";
 import { idleDurationText } from "./api/core-agents.js";
@@ -38,7 +39,7 @@ export function pausedText(cause: PausedCause, now: number): string {
 /** The pane's line for an end cause, or null when kairosd did not end the session itself. */
 export function endCauseText(cause: unknown): string | null {
   const c = cause as { reason?: unknown; by?: unknown; idle_minutes?: unknown } | null | undefined;
-  if (c?.reason === "paused") return c.by === "kairos" ? "Paused by Kairos; it resumes when Kairos restarts" : "Paused; press Play to continue";
+  if (c?.reason === "paused") return c.by === "kairos" ? "Paused by Kairos; press Play to continue" : "Paused; press Play to continue";
   if (c?.reason !== "idle_exit") return null;
   if (c.idle_minutes === 0) return "Ended by Kairos when its turn ended (exit when done)";
   return typeof c.idle_minutes === "number" ? `Suspended by Kairos after ${idleDurationText(c.idle_minutes)} idle` : "Suspended by Kairos while idle";

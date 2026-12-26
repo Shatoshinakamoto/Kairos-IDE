@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {IS_WINDOWS} from '../../../conformance/lib/system.mjs';
 import {createCopilotTranscriptReader,copilotTranscriptPath,loadManifest} from '@kairos/providers';
 const entry=loadManifest().find(e=>e.provider==='copilot');
 const id='0193a0c0-0000-7000-8000-0000000000aa';
@@ -61,6 +62,8 @@ test('journal confinement refuses symlink/nonregular files, rotations deduplicat
   unlinkSync(f.path);symlinkSync(f.path+'.old',f.path);
   const symlink=f.reader.poll(T+100);assert.equal(symlink.observations.length,0);assert.ok(symlink.problems.some(p=>p.includes('E_JOURNAL_PATH')));
   unlinkSync(f.path);mkdirSync(f.path);assert.ok(f.reader.poll(T+100).problems.some(p=>p.includes('E_JOURNAL_PATH')));
+  // Windows has no FIFO in a folder: its named pipes live under \\.\pipe\ and cannot be planted here.
+  if(IS_WINDOWS)return;
   rmSync(f.path,{recursive:true});execFileSync('/usr/bin/mkfifo',[f.path]);
   const fifo=f.reader.poll(T+100);assert.equal(fifo.observations.length,0);assert.ok(fifo.problems.some(p=>p.includes('E_JOURNAL_PATH')));
 });
@@ -68,6 +71,12 @@ test('cancelled approval remains idle after late permission completion and tool 
   const f=fixture(t,[start(),e('assistant.message',{toolRequests:[{name:'bash'}]}),e('permission.requested',{permissionMode:'manual'}),e('abort'),e('permission.completed'),e('assistant.turn_end')]);
   const out=f.reader.poll(T+100);assert.equal(out.observations.at(-1).state,'waiting_input');
   assert.equal(out.observations.some(o=>o.provider_state==='permission.completed'),false);
+});
+test('Windows: a journal that names this folder in another spelling is still this agent\'s own',{skip:!IS_WINDOWS&&'only Windows has several spellings of one folder'},t=>{
+  const own={...ctx,cwd:'C:\\Owned\\Checkout'};
+  const named=cwd=>[e('session.start',{sessionId:id,context:{cwd}},0),e('user.message',{content:'own'})];
+  for(const cwd of ['c:\\owned\\checkout','C:/Owned/Checkout','\\\\?\\C:\\Owned\\Checkout'])assert.deepEqual(fixture(t,named(cwd),own).reader.poll(T+100).prompts.map(p=>p.text),['own'],cwd);
+  for(const cwd of ['C:\\Owned\\Checkout2','D:\\Owned\\Checkout','C:\\Owned'])assert.deepEqual(fixture(t,named(cwd),own).reader.poll(T+100).prompts,[],cwd);
 });
 test('same-inode foreign overwrite/regrow must revalidate header before any new tail or private input',t=>{
   const f=fixture(t,[start(),e('user.message',{content:'own'})]);assert.equal(f.reader.poll(T+100).prompts.length,1);

@@ -1,6 +1,7 @@
 // KAI-131: Settings › Appearance › Background. The token generator (it reproduces Kairos's own
 // Sage palette and keeps text readable on every preset and on extreme custom colors), the
 // stylesheet's scoping, the per-device store, and the picker's render.
+import "./all-features.mjs";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";

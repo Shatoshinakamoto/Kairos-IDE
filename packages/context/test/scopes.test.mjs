@@ -10,6 +10,7 @@ import {
   selectHierarchicalLaunchContext,
   selectLaunchContext,
 } from "@kairos/context";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 function tempRoot(t) {
   const dir = mkdtempSync(join(tmpdir(), "kairos-scopes-ctx-"));
@@ -41,7 +42,8 @@ test("placeScopeFact stores flat 0600 files, deduplicates ancestors, enforces bu
   assert.equal(parent.outcome, "placed");
   assert.equal(parent.added, true);
   assert.equal(parent.path, scopeFactPath(projectId, "desktop-ui"));
-  assert.equal(statSync(join(root, parent.path)).mode & 0o777, 0o600);
+  // Windows has no file modes. There the folder in the user's profile keeps other accounts out.
+  if (!IS_WINDOWS) assert.equal(statSync(join(root, parent.path)).mode & 0o777, 0o600);
 
   const dupAncestor = await placeScopeFact(root, {
     item_id: "i3",

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync 
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { defaultCacheDir, runCapped } from "./ci-guard.mjs";
+import { defaultCacheDir, killTree, pnpmProgram, runCapped } from "./ci-guard.mjs";
 import { changedFiles, DESKTOP_RUST_DIR, readWorkspaces, selectWorkspaces } from "./ci-selection.mjs";
 import { snapshotSource } from "./ci-snapshot.mjs";
 import { testBudget } from "./ci-test-budget.mjs";
@@ -14,6 +14,7 @@ import { junitSkipLines, tapCount } from "./tap.mjs";
 // pnpm 11 otherwise auto-installs before run/exec, including in a snapshot whose
 // dependency links intentionally refer to the existing external package store.
 const PNPM_NO_INSTALL = "--config.verify-deps-before-run=false";
+const [PNPM, ...PNPM_PREFIX] = pnpmProgram();
 
 export function parseQuickArgs(input) {
   const args = input[0] === "--" ? input.slice(1) : input;
@@ -81,8 +82,8 @@ async function runSnapshot(root, selection, { started, onSpawn }) {
     if (!result.ok) throw new Error(`${label} failed`);
     return result;
   };
-  await step("lint", "pnpm", [PNPM_NO_INSTALL, "run", "lint"]);
-  await step("typecheck", "pnpm", [PNPM_NO_INSTALL, "run", "typecheck"]);
+  await step("lint", PNPM, [...PNPM_PREFIX, PNPM_NO_INSTALL, "run", "lint"]);
+  await step("typecheck", PNPM, [...PNPM_PREFIX, PNPM_NO_INSTALL, "run", "typecheck"]);
   // Tests import dist. Build only selected workspaces and their runtime inputs,
   // including inputs pulled in by non-manifest test imports.
   const all = readWorkspaces(root);
@@ -96,8 +97,8 @@ async function runSnapshot(root, selection, { started, onSpawn }) {
   } while (size !== needed.size);
   const configs = all.filter((workspace) => needed.has(workspace.name) && existsSync(join(root, workspace.path, "tsconfig.json")))
     .map((workspace) => `${workspace.path}/tsconfig.json`);
-  if (configs.length) await step("build test inputs", "pnpm", [PNPM_NO_INSTALL, "exec", "tsc", "-b", ...configs]);
-  if (needed.has("@kairos/desktop")) await step("renderer test input", "pnpm", [PNPM_NO_INSTALL, "--filter", "@kairos/desktop", "run", "build:renderer"]);
+  if (configs.length) await step("build test inputs", PNPM, [...PNPM_PREFIX, PNPM_NO_INSTALL, "exec", "tsc", "-b", ...configs]);
+  if (needed.has("@kairos/desktop")) await step("renderer test input", PNPM, [...PNPM_PREFIX, PNPM_NO_INSTALL, "--filter", "@kairos/desktop", "run", "build:renderer"]);
   for (const workspace of selection.workspaces) {
     const cwd = join(root, workspace.path);
     if (!existsSync(join(cwd, "test"))) throw new Error(`${workspace.path}: no test directory`);
@@ -152,7 +153,7 @@ async function main() {
       process.exitCode = 1;
       return;
     }
-    const child = spawn("pnpm", [PNPM_NO_INSTALL, "run", "heavy", "--", "--label", "ci:quick", ...options.guardArgs, "--", process.execPath,
+    const child = spawn(PNPM, [...PNPM_PREFIX, PNPM_NO_INSTALL, "run", "heavy", "--", "--label", "ci:quick", ...options.guardArgs, "--", process.execPath,
       fileURLToPath(import.meta.url), "--worker", "--base", options.base], { stdio: "inherit" });
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => child.kill(signal));
     child.on("error", (error) => { console.error(error.message); process.exitCode = 1; });
@@ -166,9 +167,7 @@ async function main() {
   const snapshot = mkdtempSync(join(tmpdir(), "kairos-quick-"));
   let active = null;
   const stop = (signal) => {
-    if (active) {
-      try { process.kill(process.platform === "win32" ? active.pid : -active.pid, "SIGKILL"); } catch { /* Already exited. */ }
-    }
+    if (active) killTree(active);
     rmSync(snapshot, { recursive: true, force: true });
     console.error(`ci:quick: stopped by ${signal}`);
     process.exit(1);

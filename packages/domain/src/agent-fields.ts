@@ -14,6 +14,8 @@ export const LAUNCH_LABEL_MAX = 80;
 
 /** Login shells the generic adapter may run: alone they label "shell"; with `-c` the command inside them labels. */
 const SHELLS = new Set(["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh"]);
+/** Windows' own shells take other options than `-c`, so what they run is not read. */
+const WINDOWS_SHELLS = new Set(["powershell", "pwsh", "cmd"]);
 
 const label = (value: unknown): string | null => {
   if (typeof value !== "string") return null;
@@ -21,7 +23,12 @@ const label = (value: unknown): string | null => {
   return text === "" || /[\r\n\0]/.test(text) || [...text].length > LAUNCH_LABEL_MAX ? null : text;
 };
 const unquote = (text: string): string => (text.length >= 2 && (text[0] === '"' || text[0] === "'") && text.at(-1) === text[0] ? text.slice(1, -1).trim() : text);
-const basename = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+/** A program's name without its folder. On Windows without ".exe" too, where case has no meaning: `C:\x\Claude.EXE` is claude. */
+const basename = (path: string): string => {
+  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  const program = /^(.+)\.(?:exe|cmd|bat)$/i.exec(name)?.[1];
+  return program === undefined ? name : program.toLowerCase();
+};
 const argvOf = (options: unknown): string[] => {
   const argv = typeof options === "object" && options !== null && !Array.isArray(options) ? (options as Record<string, unknown>)["argv"] : undefined;
   return Array.isArray(argv) ? argv.filter((a): a is string => typeof a === "string") : [];
@@ -69,6 +76,7 @@ function genericLabels(argv: readonly string[], depth: number): LaunchLabels {
   const program = argv[0] === undefined ? "" : basename(argv[0]);
   if (program === "") return { cli: null, model: null, effort: null };
   if (program === "claude") return { cli: "claude", model: label(flagValue(argv, ["--model"])), effort: label(flagValue(argv, ["--effort"])) };
+  if (WINDOWS_SHELLS.has(program)) return { cli: "shell", model: null, effort: null };
   if (SHELLS.has(program)) {
     const command = shellCommand(argv);
     if (command === null) return { cli: "shell", model: null, effort: null };

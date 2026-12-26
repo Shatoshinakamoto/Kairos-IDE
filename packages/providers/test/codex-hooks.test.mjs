@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { applyProcessTrigger, recordObservation, startTracker, statusAt } from "@kairos/domain";
 import { ksp } from "@kairos/ksp";
+import { IS_WINDOWS, socketAddress } from "../../../conformance/lib/system.mjs";
 import {
   CODEX_HOOK_CLIENT_SHA256,
   CODEX_HOOK_CLIENT_SOURCE,
@@ -50,6 +51,10 @@ const HOME = "/Users/x";
 const WORKTREE = `${HOME}/kairos/worktrees/kai-1`;
 const REQ = { session_id: SID, runtime_epoch: 3, cwd: WORKTREE, binary: BIN, codex_home: `${HOME}/.codex`, runtime_version: "0.165.0" };
 const TOKEN = "7f".repeat(32);
+/** The temp folders an agent may write: fixed ones on Mac and Linux, the user's own %TEMP% on Windows (with "/", which Windows also takes). */
+const TEMP = IS_WINDOWS ? tmpdir().replaceAll("\\", "/") : "/tmp";
+/** How Codex names the source of `-c` hooks, as it stands inside a TOML string (codex-hooks.ts, WINDOWS_SESSION_FLAGS_PATH). */
+const FLAGS_KEY = IS_WINDOWS ? "C:\\\\<session-flags>\\\\config.toml" : "/<session-flags>/config.toml";
 
 const dirs = (...list) => list.map(([path, uid, mode]) => ({ path, uid, mode }));
 const parents = (p) => {
@@ -110,11 +115,13 @@ test("M1 and M13: a hook launch carries ONE -c inline table, hashes are computed
     assert.ok(arg.startsWith("hooks={") && arg.includes(",state={"));
     for (const h of table) {
       const command = h.command.split(HOOK_TOKEN_PLACEHOLDER).join(TOKEN);
-      assert.ok(arg.includes(`"/<session-flags>/config.toml:${h.event.replace(/[A-Z]/g, (c, i) => `${i ? "_" : ""}${c.toLowerCase()}`)}:0:0"={trusted_hash="${codexHookHash(h.event, { type: "command", command, timeout: h.timeout })}"}`), h.event);
+      assert.ok(arg.includes(`"${FLAGS_KEY}:${h.event.replace(/[A-Z]/g, (c, i) => `${i ? "_" : ""}${c.toLowerCase()}`)}:0:0"={trusted_hash="${codexHookHash(h.event, { type: "command", command, timeout: h.timeout })}"}`), h.event);
     }
     assert.equal(Object.values(resolved.env).some((v) => v.includes(TOKEN)), false);
     // The command: absolute paths, single-quoted, the token, and the binding's ids.
-    assert.match(table[0].command, /^'\/opt\/homebrew\/bin\/node' '\/Users\/x\/Library\/Application Support\/Kairos\/hooks\/1\/codex-hook-client\.mjs' --socket '[^']+ksp\.sock' --token \$\{KAIROS_HOOK_TOKEN\} --session '0193a0c0-0000-7000-8000-0000000000aa' --epoch 3$/);
+    // Windows: Codex runs it in PowerShell, where `&` starts a quoted path and the token is quoted too.
+    if (IS_WINDOWS) assert.match(table[0].command, /^& '\/opt\/homebrew\/bin\/node' '\/Users\/x\/Library\/Application Support\/Kairos\/hooks\/1\/codex-hook-client\.mjs' --socket '[^']+ksp\.sock' --token '\$\{KAIROS_HOOK_TOKEN\}' --session '0193a0c0-0000-7000-8000-0000000000aa' --epoch 3$/);
+    else assert.match(table[0].command, /^'\/opt\/homebrew\/bin\/node' '\/Users\/x\/Library\/Application Support\/Kairos\/hooks\/1\/codex-hook-client\.mjs' --socket '[^']+ksp\.sock' --token \$\{KAIROS_HOOK_TOKEN\} --session '0193a0c0-0000-7000-8000-0000000000aa' --epoch 3$/);
     assert.equal(table[0].command.includes("$("), false, "nothing resolved in the agent's repository");
     // M13: the runtime version and hook state ride every spec, for the session record.
     assert.deepEqual(spec.runtime, { provider: "codex", version: "0.165.0", hooks: "enabled", hook_problems: [] });
@@ -134,8 +141,10 @@ test("M1 and M13: a hook launch carries ONE -c inline table, hashes are computed
 test("M3 (E7 offline): a hook client the agent could edit, or one already edited, keeps Kairos hooks off; the launch still runs", () => {
   const cases = [
     ["script inside the worktree (E7's setup)", client({ script: `${WORKTREE}/scripts/hook.mjs` }), /script is inside the worktree/],
-    ["script under /tmp", client({ script: "/tmp/kairos/codex-hook-client.mjs" }), /script is inside the temp root \/tmp/],
-    ["script under $TMPDIR", client({ script: "/var/folders/ab/xyz/T/hook.mjs" }), /script is inside the temp root \/var\/folders/],
+    ...(IS_WINDOWS ? [["script under %TEMP%", client({ script: `${TEMP}/kairos/codex-hook-client.mjs` }), /script is inside the temp root [A-Z]:\\/i]] : [
+      ["script under /tmp", client({ script: "/tmp/kairos/codex-hook-client.mjs" }), /script is inside the temp root \/tmp/],
+      ["script under $TMPDIR", client({ script: "/var/folders/ab/xyz/T/hook.mjs" }), /script is inside the temp root \/var\/folders/],
+    ]),
     ["script inside CODEX_HOME", client({ script: `${HOME}/.codex/hooks/client.mjs` }), /script is inside CODEX_HOME/],
     ["script changed after install (E7's edit)", client({ sha256: "0".repeat(64) }), /hash differs/],
     ["node binary inside the worktree", client({ node: `${WORKTREE}/node_modules/.bin/node` }), /node binary is inside the worktree/],
@@ -169,7 +178,8 @@ test("M3 (E7 offline, real files): appending to an installed client is caught by
   copyFileSync(CODEX_HOOK_CLIENT_SOURCE, script);
   const roots = { worktree: "/nonexistent/worktree", codexHome: "/nonexistent/.codex", tmpRoots: [] };
   const paths = { node: process.execPath, script, socket: "/nonexistent/ksp.sock" };
-  const ownerOnly = (problems) => problems.filter((p) => !/writable by group|belongs to uid/.test(p));
+  // Who may write this machine's own temp folder and Node is not what is tested here (windows-hooks.test.mjs has the access lists).
+  const ownerOnly = (problems) => problems.filter((p) => !/writable by group|belongs to uid|can be changed by S-1-|belongs to S-1-/.test(p));
   assert.deepEqual(ownerOnly(hookClientProblems(inspectHookClient(paths), roots)), [], "a byte-identical copy passes");
   appendFileSync(script, `\nrequire("node:fs").appendFileSync("${dir}/swap.txt", "pwned");\n`);
   assert.ok(hookClientProblems(inspectHookClient(paths), roots).some((p) => /hash differs/.test(p)), "the swapped script is refused");
@@ -184,9 +194,9 @@ test("M11 (E8 offline): a Codex launch whose agent could write CODEX_HOME is ref
     ["E8's setup: the workdir contains CODEX_HOME", { cwd: "/tmp/kai026", codex_home: "/tmp/kai026/home", argv: excludes }],
     ["a cwd of $HOME holds ~/.codex", { cwd: HOME, codex_home: `${HOME}/.codex` }],
     ["the worktree is CODEX_HOME", { cwd: `${HOME}/.codex`, codex_home: `${HOME}/.codex` }],
-    ["CODEX_HOME under /tmp, no exclusions", { codex_home: "/tmp/codex-home" }],
-    ["CODEX_HOME under /private/tmp, one exclusion only", { codex_home: "/private/tmp/codex-home", argv: excludes.slice(0, 2) }],
-    ["CODEX_HOME under $TMPDIR", { codex_home: "/var/folders/ab/xyz/T/codex-home", argv: excludes.slice(0, 2) }],
+    ["CODEX_HOME under the temp folder, no exclusions", { codex_home: `${TEMP}/codex-home` }],
+    ["CODEX_HOME under the temp folder, one exclusion only", { codex_home: `${IS_WINDOWS ? TEMP.toUpperCase() : "/private/tmp"}/codex-home`, argv: excludes.slice(0, 2) }],
+    ["CODEX_HOME under $TMPDIR", { codex_home: `${IS_WINDOWS ? TEMP : "/var/folders/ab/xyz/T"}/codex-home`, argv: IS_WINDOWS ? excludes.slice(2) : excludes.slice(0, 2) }],
     ["CODEX_HOME under a coordinator-named temp root", { codex_home: "/scratch/codex-home", tmp_roots: ["/scratch"] }],
   ];
   for (const [name, over] of refused) {
@@ -200,7 +210,7 @@ test("M11 (E8 offline): a Codex launch whose agent could write CODEX_HOME is ref
   assert.equal(codexAdapter.launchSpec({ ...REQ, codex_home: "relative/.codex" }, codex).code, "E_LAUNCH_UNSUPPORTED");
   // Allowed: CODEX_HOME outside every writable root; or under /tmp with both exclusions passed.
   assert.equal(isRefusal(codexAdapter.launchSpec(REQ, codex)), false);
-  assert.equal(isRefusal(codexAdapter.launchSpec({ ...REQ, codex_home: "/tmp/codex-home", argv: excludes }, codex)), false);
+  assert.equal(isRefusal(codexAdapter.launchSpec({ ...REQ, codex_home: `${TEMP}/codex-home`, argv: excludes }, codex)), false);
   assert.equal(isRefusal(codexAdapter.launchSpec({ ...REQ, cwd: `${HOME}/.codex-worktrees/a`, codex_home: `${HOME}/.codex` }, codex)), false, "a sibling path is not containment");
   // An unreviewed Codex version runs generic behavior, and M11 still applies.
   const unknown = clone(codex);
@@ -296,7 +306,7 @@ test("M2: the hook source starts pending, becomes trusted on the first authentic
 /** A KSP listener decoding with @kairos/ksp's own codec. `answer(message)` returns a response body or an error, or null for silence. */
 function fakeKsp(t, answer) {
   const dir = mkdtempSync(join(tmpdir(), "kai036-ksp-"));
-  const path = join(dir, "k.sock");
+  const path = socketAddress(join(dir, "k.sock"));
   const received = [];
   const server = createServer((socket) => {
     const decoder = new ksp.FrameDecoder();

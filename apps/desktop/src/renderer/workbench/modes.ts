@@ -23,6 +23,7 @@
 //     The canvas panel owns the agent chat: its side column is that agent's terminal
 //     (canvas/AgentColumn.tsx), so the template adds no agent panel. Prototype keeps
 //     only mockups: a clicked file that is not HTML switches to Review, where files open.
+import { offHere } from "@kairos/domain/platform-features";
 import { isAppProject } from "@kairos/domain/project-rules";
 import type { FileRoot, WorkMode } from "./intents.js";
 import { panelSpec, type PanelKind, type PanelParams, type PanelSpec } from "./panels.js";
@@ -66,7 +67,7 @@ export function modeTemplate(mode: WorkMode, ctx: ModeContext): Placement[] {
         out.push({ spec: branch });
         out.push({ spec: panelSpec({ kind: "files", root: { kind: "repository", project_id: ctx.projectId } }, REVIEW_WORKTREE_TITLE), position: tab });
         out.push({ spec: panelSpec({ kind: "docs", projectId: ctx.projectId }), position: tab });
-        out.push({ spec: panelSpec({ kind: "vault", projectId: ctx.projectId }), position: tab }); // KAI-298
+        if (offHere("vault") === null) out.push({ spec: panelSpec({ kind: "vault", projectId: ctx.projectId }), position: tab }); // KAI-298
         break;
       }
       // KAI-091 lane 9: the focused (or last) agent's changed files lead. KAI-122 lane E (the maintainer,
@@ -120,6 +121,9 @@ export const REVIEW_PLAN_PATH = "plan.md";
  */
 export const SUPERVISE_KINDS: ReadonlySet<PanelKind> = new Set<PanelKind>(["multiplexer"]);
 
+/** KWB-18: Prototype is the canvas, so the window does not offer it where the canvas is off. */
+export const modeOffered = (mode: WorkMode): boolean => mode !== "prototype" || offHere("canvas") === null;
+
 /** Whether a mode's template has panels that need the focus agent's task (Review's evidence). */
 export function templateUsesTask(mode: WorkMode): boolean {
   return mode === "review";
@@ -130,6 +134,7 @@ export function templateUsesTask(mode: WorkMode): boolean {
  * group); every other file belongs to Review, so opening one switches modes first.
  */
 export function prototypeKeepsFile(path: string): boolean {
+  if (!modeOffered("prototype")) return false;
   const lower = path.toLowerCase();
   return lower.endsWith(".html") || lower.endsWith(".htm");
 }

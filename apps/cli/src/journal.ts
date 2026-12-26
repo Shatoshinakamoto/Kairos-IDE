@@ -11,8 +11,9 @@
 // journal keeps its SHA-256 and byte length, and a retry of an unknown outcome
 // takes the same text again (`kairos retry <id> --text <fact>`).
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { replaceFileSync } from "@kairos/domain";
 import { inputHash, type KspErr } from "@kairos/ksp/ksp";
 import { UUID_V7 } from "@kairos/storage";
 
@@ -117,7 +118,9 @@ export class Journal {
     const target = this.path(entry.command_id);
     const temp = `${target}.tmp-${process.pid}`;
     writeFileSync(temp, `${JSON.stringify(entry, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temp, target);
+    // Windows refuses this while a virus scanner or another `kairos` reads the entry; without the wait, a command that
+    // kairosd did carry out would end with EPERM.
+    replaceFileSync(temp, target);
     if (!this.pruned) {
       this.pruned = true;
       this.prune();

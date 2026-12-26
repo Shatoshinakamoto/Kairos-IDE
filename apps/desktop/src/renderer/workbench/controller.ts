@@ -4,10 +4,11 @@
 // persistence. Focus rules (M14 decision B): only user intents call into it,
 // so agent output and attention never open, move, or focus a panel.
 // Closing a panel only unmounts its view; nothing here terminates a session.
+import { offHere } from "@kairos/domain/platform-features";
 import { isAppProject } from "@kairos/domain/project-rules";
 import type { FileRoot, WorkMode } from "./intents.js";
 import { CoalescedWriter, layoutStorageKey, restoreLayout, serializeLayout, realTimers, type Timers } from "./layout.js";
-import { CHANGES_LIST_WIDTH, DEFAULT_MODE, FILE_COLUMN_SHARE, FILE_KINDS, REVIEW_PLAN_PATH, SUPERVISE_KINDS, boundElsewhere, hierarchyPanel, modeTemplate, placementFor, prototypeKeepsFile, retargetsTo, shownAgent, shownProject, shownTask, showsAgentSlot, templateFocus, templateSlot, templateUsesTask, type ModeContext, type Placement, type Position } from "./modes.js";
+import { CHANGES_LIST_WIDTH, DEFAULT_MODE, FILE_COLUMN_SHARE, FILE_KINDS, REVIEW_PLAN_PATH, SUPERVISE_KINDS, boundElsewhere, hierarchyPanel, modeOffered, modeTemplate, placementFor, prototypeKeepsFile, retargetsTo, shownAgent, shownProject, shownTask, showsAgentSlot, templateFocus, templateSlot, templateUsesTask, type ModeContext, type Placement, type Position } from "./modes.js";
 import { documentParams, isMarkdownPath, isMockupPath, panelSpec, parseParams, type PanelKind, type PanelParams, type PanelSpec } from "./panels.js";
 import { requestEditorView } from "../files/view-requests.js";
 import { parseSuperviseNav, serializeSuperviseNav, SUPERVISE_HOME, superviseStorageKey, type SuperviseNav, type SuperviseSearch } from "../supervise/model.js";
@@ -297,7 +298,7 @@ export class WorkbenchController {
    * the Main branch | Worktree | Docs | Vault group, where the project plan opens).
    */
   openProjectVault(projectId: string): void {
-    if (projectId === "" || isAppProject(projectId) || !this.valid({ kind: "vaultview", projectId })) return;
+    if (projectId === "" || isAppProject(projectId) || offHere("vault") !== null || !this.valid({ kind: "vaultview", projectId })) return;
     this.pickProject(projectId, this.pickedProjectId === projectId ? this.projectKept : false);
     this.whenAttached(() => {
       if (this.snapshot.mode !== "review" || this.snapshot.shownProjectId !== projectId) this.applyTemplate("review");
@@ -1014,7 +1015,8 @@ export class WorkbenchController {
     return { agentId, taskId };
   }
 
-  private applyTemplate(mode: WorkMode): void {
+  private applyTemplate(asked: WorkMode): void {
+    const mode = modeOffered(asked) ? asked : "review"; // KWB-18: a stored layout or a shortcut may still ask for it.
     const surface = this.surface;
     if (surface === null) return;
     const ctx = this.context();
@@ -1087,6 +1089,7 @@ export class WorkbenchController {
     let raw: string | null = null;
     try { raw = this.opts.storage?.getItem(key) ?? null; } catch { raw = null; }
     const result = restoreLayout(raw, this.opts.windowId);
+    if (result.ok && !modeOffered(result.layout.mode)) { this.applyTemplate("review"); return; }
     if (result.ok) {
       this.beginApply();
       try {

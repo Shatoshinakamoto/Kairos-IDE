@@ -9,6 +9,7 @@ import { useContext, useState, type ReactNode } from "react";
 import { BridgeContext, type KairosBridge } from "../bridge.js";
 import { QChatPanel } from "../qchat/QChatPanel.js";
 import { formatStateAge, joinDisplayParts } from "@kairos/domain/format-status";
+import { offHere } from "@kairos/domain/platform-features";
 import type { ListModel, ListState } from "../load.js";
 import { useListState, useNow } from "../hooks.js";
 import { useWorkbenchIntents } from "../workbench/intents.js";
@@ -23,10 +24,11 @@ export function Inspector(props: { title?: string; children?: ReactNode }) {
   // The switch stays where the user left it as the selection moves between tasks.
   const [pane, setPane] = useState<"details" | "chat">("details");
   const task = props.children === undefined && selection.model !== null && selection.taskId !== null;
-  const chat = task && bridge !== null && pane === "chat";
+  const chats = task && bridge !== null && offHere("orchestrator_chat") === null; // KWB-18
+  const chat = chats && pane === "chat";
   return (
     <div className={`inspector${chat ? " chat" : ""}`}>
-      {task && bridge !== null ? (
+      {chats ? (
         <div className="inspector-switch" role="tablist" aria-label="Task details or chat">
           <button type="button" role="tab" aria-selected={!chat} className={chat ? "" : "on"} onClick={() => setPane("details")}>Details</button>
           <button type="button" role="tab" aria-selected={chat} className={chat ? "on" : ""} title="This task's orchestrator chat" onClick={() => setPane("chat")}>Chat</button>

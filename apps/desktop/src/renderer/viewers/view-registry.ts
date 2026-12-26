@@ -24,7 +24,11 @@ export type FileViewProps = {
   onOpenDocument?: (path: string) => void;
 };
 
-export type FileView = { id: string; label: string; Component: ComponentType<FileViewProps> };
+export type FileView = {
+  id: string; label: string; Component: ComponentType<FileViewProps>;
+  /** KWB-18: why this view is off on the computer the services run on, or null; the switch then leaves it out. */
+  off?: () => string | null;
+};
 
 export type FileKind = {
   id: string;
@@ -65,8 +69,15 @@ export function isViewerPath(path: string): boolean {
   return fileKindFor(path) !== null;
 }
 
+/** The views of a kind that work on the computer the services run on. Every kind with a view that can be off also has Source. */
+export const shownViews = (kind: FileKind): readonly FileView[] => kind.views.filter((v) => (v.off?.() ?? null) === null);
+
+/** The sentence for the first view that is off there, or null when all of them work. */
+export const viewsOff = (kind: FileKind): string | null => kind.views.map((v) => v.off?.() ?? null).find((why) => why !== null) ?? null;
+
 /** The view to show: the remembered one if this kind still has it, else the kind's default. */
 export function chooseView(kind: FileKind, remembered: string | null | undefined): FileView {
-  const found = remembered == null ? undefined : kind.views.find((v) => v.id === remembered);
-  return found ?? kind.views.find((v) => v.id === kind.defaultView) ?? kind.views[0]!;
+  const views = shownViews(kind);
+  const found = remembered == null ? undefined : views.find((v) => v.id === remembered);
+  return found ?? views.find((v) => v.id === kind.defaultView) ?? views[0] ?? kind.views[0]!;
 }

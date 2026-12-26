@@ -54,7 +54,7 @@ KAIROS_PTY_BIN=<copy of kairos-pty> node --test services/kairosd/test/host-link.
 
 ## Kill matrix under real services (from 2026-11-16)
 
-`--mode launchd` runs each row with kairosd and the Rust host as per-user LaunchAgents under `io.github.haelyra.kairos.test-km.<pid>-<row>.*`. kairosd starts the host with `launchctl kickstart`. The coordinator and host events go through launchctl:
+`--mode launchd` runs each row with kairosd and the Rust host as per-user LaunchAgents under `io.github.shatoshinakamoto.kairos-fork.test-km.<pid>-<row>.*`. kairosd starts the host with `launchctl kickstart`. The coordinator and host events go through launchctl:
 
 | Event | How |
 |---|---|
@@ -110,7 +110,7 @@ The crash-loop bound is why `sc3-flood.mjs` runs kairosd's unit without KeepAliv
 
 SC6 (UI kill to first keystroke echo, p95 < 1 s over 30 trials) is measured by KAI-062's Tauri UI-kill reconnect harness, `apps/desktop/test/live/m15-uikill-reconnect.mjs` (outline 2.6; master plan section 5.2 "Reconnect after UI kill"). It kills and restarts the Tauri probe app 30 times with no click, times the first `ksp_open` to the first rendered keystroke echo in the focused pane, and checks that the grid equals the model, the lease is held without a click, and no `seq` is skipped or doubled. Its run commands and quiet-window rules are in its header and in [M15](../../docs/modules/m15-agent-panes.md) (outline 2.6 gates). Timing counts only from a quiet window the maintainer names.
 
-**History: the four-pane rig (2026-11-16 to 2026-12-03).** The first SC6 harness was `sc6-reattach.mjs` plus a four-pane `@xterm/xterm` client (`client/four-pane/`, launched by `client/run-four-pane.mjs`). It ran kairosd and the Rust host as test-label LaunchAgents (`io.github.haelyra.kairos.test-sc6`), SIGKILLed the client 30 times, and wrote a result.v1 record (`suite: sc6-reattach`) with p50, p95, and agent survival. It ran with `--model none`, so it never checked xterm against the model. Its November runs were functional dry runs of 3 trials on a busy machine (KAI-010 evidence `sc6-dry-6d2a7a7` and `sc6-dirtytree-aa270f6`; 3/3 trials, both daemons parented by launchd, agents survived), never timing evidence. The maintainer retired the rig on 2026-12-03 instead of porting it to Tauri, and KAI-084 deleted it; the code is in git history before that commit.
+**History: the four-pane rig (2026-11-16 to 2026-12-03).** The first SC6 harness was `sc6-reattach.mjs` plus a four-pane `@xterm/xterm` client (`client/four-pane/`, launched by `client/run-four-pane.mjs`). It ran kairosd and the Rust host as test-label LaunchAgents (`io.github.shatoshinakamoto.kairos-fork.test-sc6`), SIGKILLed the client 30 times, and wrote a result.v1 record (`suite: sc6-reattach`) with p50, p95, and agent survival. It ran with `--model none`, so it never checked xterm against the model. Its November runs were functional dry runs of 3 trials on a busy machine (KAI-010 evidence `sc6-dry-6d2a7a7` and `sc6-dirtytree-aa270f6`; 3/3 trials, both daemons parented by launchd, agents survived), never timing evidence. The maintainer retired the rig on 2026-12-03 instead of porting it to Tauri, and KAI-084 deleted it; the code is in git history before that commit.
 
 ## Next, once the Rust host is on `main`
 

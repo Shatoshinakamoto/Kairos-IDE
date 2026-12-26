@@ -2,7 +2,7 @@
 // hook command. No model or network is used. Both domain and launch reader modules load.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
@@ -15,6 +15,7 @@ import { openIdentityStore } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { cacheScratch, socketPath } from "./helpers.mjs";
 import { makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (error) { if (error.code === "ESRCH") return false; throw error; }
@@ -74,7 +75,7 @@ test("daemon provider launch -> authenticated packaged hook -> resolved identity
   // The packaged client and its socket must be outside every agent-writable temp root.
   // Keep the production trust checks intact, using a unique owner-only support directory.
   support = cacheScratch("ah-");
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   const store = await openIdentityStore({ supportDir: support, modules: [LAUNCH_HANDLER_MODULE] });
   let task;
   let repository;

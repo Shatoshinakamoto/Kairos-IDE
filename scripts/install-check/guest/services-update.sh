@@ -8,7 +8,7 @@ json() { ~/kairos/node_modules/.bin/node -e '
     const find = (value) => value && typeof value === "object" ? value[process.argv[1]] ?? Object.values(value).map(find).find(Boolean) : undefined;
     console.log(find(JSON.parse(text)) ?? "");
   });' "$1"; }
-pids() { echo "$(systemctl --user show -p MainPID --value kairos-pty.service) $(systemctl --user show -p MainPID --value kairosd.service)"; }
+pids() { echo "$(systemctl --user show -p MainPID --value "$KAIROS_PTY_UNIT") $(systemctl --user show -p MainPID --value "$KAIROSD_UNIT")"; }
 answers() { for _ in $(seq 1 60); do "$kairos" session list --json >/dev/null 2>&1 && return 0; sleep 0.5; done; return 1; }
 open_terminal() { # <text it writes>; leaves its session in $session
   rm -f ~/work/proof

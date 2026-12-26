@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
+import { findProgram, IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { openReaderDatabase } from "../../../packages/storage/dist/open.js";
 import { socketPath, startReady, tempSupport } from "./helpers.mjs";
 // KAI-187: migration 0023 puts the built-in All project in every database; counts of the rows a
@@ -33,7 +34,7 @@ test("compiled daemon setup wiring creates durable CLI identities and replays re
   const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
   for (const args of [["init", "-q", "-b", "main", repo], ["-C", repo, "add", "README.txt"],
     ["-C", repo, "-c", "user.name=Kairos Test", "-c", "user.email=fixture@localhost", "commit", "-q", "-m", "Setup fixture"]]) {
-    const result = spawnSync("/usr/bin/git", args, { env: gitEnv, encoding: "utf8", timeout: 10_000, maxBuffer: 262_144 });
+    const result = spawnSync(findProgram("git"), args, { env: gitEnv, encoding: "utf8", timeout: 10_000, maxBuffer: 262_144 });
     assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);
   }
   let daemon = await startReady(t, support);
@@ -103,7 +104,8 @@ test("compiled daemon setup wiring creates durable CLI identities and replays re
   assert.equal(replay.ok, true); assert.equal(replay.body.receipt.replayed, true); assert.equal(replay.body.project_id, projectId);
   assert.deepEqual(effects(), before, "replay/refusals preserve original CLI provenance and effect counts");
   for (const client of clients) { assert.deepEqual(client.violations, []); client.close(); }
-  daemon.child.kill("SIGTERM"); assert.equal((await daemon.exit).code, 0, daemon.stderr());
+  // Windows has no request to stop: the process ends at once, without an exit code. The rest proves that nothing was lost by that.
+  daemon.child.kill("SIGTERM"); assert.equal((await daemon.exit).code, IS_WINDOWS ? null : 0, daemon.stderr());
   daemon = await startReady(t, support);
   const retried = (await command(["retry", project.command_id, "--json"])).json();
   assert.equal(retried.receipt.replayed, true); assert.equal(retried.response.body.project_id, projectId);

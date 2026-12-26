@@ -27,11 +27,12 @@ test("names: archive ref, trash path, manifest, and slug parsing follow section 
   assert.equal(stamp, "20261126T191439Z");
   const plan = "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708201";
   assert.equal(archiveRef("kai-1", AGENT.toUpperCase(), stamp, plan), `refs/kairos/archive/kai-1/${AGENT}/${stamp}-${plan}`);
-  assert.equal(trashPath("/r", "kai-1", AGENT, stamp), `/r/.worktrees/.trash/kai-1/${AGENT}-${stamp}`);
+  assert.equal(trashPath("/r", "kai-1", AGENT, stamp), join("/r", ".worktrees", ".trash", "kai-1", `${AGENT}-${stamp}`));
   assert.equal(trashManifestPath("/r/.worktrees/.trash/kai-1/x"), "/r/.worktrees/.trash/kai-1/x.manifest.json");
   assert.equal(slugOfWorktree("/r", `/r/.worktrees/kai-1/agents/${AGENT}`), "kai-1");
   assert.equal(slugOfWorktree("/r", `/r/.worktrees/.trash/agents/${AGENT}`), null);
   assert.equal(slugOfWorktree("/r", "/elsewhere/kai-1/agents/x"), null);
+  assert.equal(slugOfWorktree("/r", join("/r", ".worktrees", "kai-1", "agents", AGENT)), "kai-1", "with the system's own separator");
   assert.equal(execFileSync(GIT_PATH, ["check-ref-format", archiveRef("kai-1", AGENT, stamp, plan)]).length, 0);
 });
 
@@ -203,7 +204,7 @@ test("KAI-317: a discarded worktree is restored at its path, on its branch or de
   assert.deepEqual((await g.ignoredDirs(path)).map((d) => d.replace(/\/$/, "")), ["build"]);
   const snap = (await g.snapshot(path, "kairos archive: test")).oid;
 
-  rmSync(path, { recursive: true, force: true });
+  rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await g.worktreePrune(at);
   assert.equal((await g.worktreeList(repo.commonDir)).some((w) => w.path === path), false, "Git forgot the removed folder");
   await g.deleteBranch(at, branch, tip);

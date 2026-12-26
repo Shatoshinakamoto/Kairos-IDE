@@ -4,8 +4,9 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { IS_WINDOWS, socketAddress } from "../../../conformance/lib/system.mjs";
 import {
   antigravityAdapter, antigravityContextParts, antigravityResumedSessionId, antigravityTranscriptPath, antigravityUserText, CODEX_HOOK_CLIENT_SHA256, CODEX_HOOK_CLIENT_SOURCE,
   isRefusal, isRejection, launchPromptText, loadManifest, resolveLaunch, reviewedVersions, selectEntry, statusPolicyFor, storedArgv,
@@ -14,15 +15,19 @@ import { recordObservation, startTracker, applyProcessTrigger, viewAt } from "@k
 
 const manifest = () => loadManifest().find((e) => e.provider === "antigravity");
 const manifest16 = () => selectEntry(loadManifest(), "antigravity", "1.6.0", "macos");
-const rt = "/Users/test/Library/Application Support/Kairos/runtimes/r1";
+// resolve() gives these paths a drive letter and backslashes on Windows and leaves them alone elsewhere.
+const rt = resolve("/Users/test/Library/Application Support/Kairos/runtimes/r1");
+// A quote in the path proves the shell quoting. On Windows agy runs the status line through cmd.exe, which cannot quote (cmdHookProblem).
+const quoted = resolve("/support/it's/client.mjs");
+const script = IS_WINDOWS ? resolve("/support/client.mjs") : quoted;
 const dirs = [{ path: "/", uid: 0, mode: 0o755 }];
 const client = {
-  node: { path: "/opt/node", realpath: "/opt/node", uid: 501, mode: 0o755, dirs, sha256: null },
-  script: { path: "/support/it's/client.mjs", realpath: "/support/it's/client.mjs", uid: 501, mode: 0o600, dirs, sha256: CODEX_HOOK_CLIENT_SHA256 },
-  socket: "/support/ksp.sock", uid: 501,
+  node: { path: resolve("/opt/node"), realpath: resolve("/opt/node"), uid: 501, mode: 0o755, dirs, sha256: null },
+  script: { path: script, realpath: script, uid: 501, mode: 0o600, dirs, sha256: CODEX_HOOK_CLIENT_SHA256 },
+  socket: IS_WINDOWS ? "\\\\.\\pipe\\kairos-ksp-test" : "/support/ksp.sock", uid: 501,
 };
 const req = { session_id: "0193a0c0-0000-7000-8000-0000000000aa", runtime_epoch: 3, binary: "/opt/homebrew/bin/agy", cwd: "/work/agent", runtime_version: "1.5.30", runtime_dir: rt, hook_client: client };
-const withContext = { ...req, context: { text: "Synthetic engineering contract", path: `${rt}/kairos-context.md` } };
+const withContext = { ...req, context: { text: "Synthetic engineering contract", path: join(rt, "kairos-context.md") } };
 const conversation = "512d7d63-e859-4442-a954-30b77cfd8f75";
 const settingsOf = (spec) => { const argv = storedArgv(spec); return JSON.parse(argv[argv.indexOf("--settings") + 1]); };
 const probe = (stdout, extra = {}) => antigravityAdapter.probe({ os: "macos", binary: req.binary, run: async () => ({ code: 0, stdout, stderr: "", timedOut: false, ...extra }) });
@@ -69,9 +74,9 @@ test("a launch trusts the worktree and Kairos's folder for this run, passes cont
   assert.equal(isRefusal(spec), false);
   const argv = storedArgv(spec);
   assert.deepEqual(argv.slice(0, 2), [req.binary, "--settings"]);
-  assert.deepEqual(argv.slice(3), ["--add-dir", `${rt}/antigravity`, "--model", "gemini-4-neon", "--effort=high", "-i", "-dash prompt"]);
+  assert.deepEqual(argv.slice(3), ["--add-dir", join(rt, "antigravity"), "--model", "gemini-4-neon", "--effort=high", "-i", "-dash prompt"]);
   assert.deepEqual(spec.files, [{ name: "antigravity/AGENTS.md", contents: "Synthetic engineering contract", mode: 0o600 }]);
-  assert.deepEqual(settingsOf(spec).trustedWorkspaces, ["/work/agent", `${rt}/antigravity`]);
+  assert.deepEqual(settingsOf(spec).trustedWorkspaces, ["/work/agent", join(rt, "antigravity")]);
   assert.equal(argv.some((a) => a.includes("Synthetic engineering contract")), false);
   assert.equal(launchPromptText("antigravity", ["-i", "-dash prompt"]), "-dash prompt");
   assert.equal(launchPromptText("antigravity", ["-p", "x"]), null);
@@ -82,11 +87,14 @@ test("the status line command carries the hook token only at spawn, and a failed
   assert.equal(spec.runtime.hooks, "enabled");
   const stored = settingsOf(spec).statusLine;
   assert.equal(stored.stack_with_default, true);
-  assert.match(stored.command, /^'\/opt\/node' '\/support\/it'\\''s\/client\.mjs' --socket '\/support\/ksp\.sock' --token \$\{KAIROS_HOOK_TOKEN\} --session '0193a0c0-0000-7000-8000-0000000000aa' --epoch 3$/);
+  if (IS_WINDOWS) assert.equal(stored.command, `${client.node.realpath} ${script} --socket ${client.socket} --token \${KAIROS_HOOK_TOKEN} --session 0193a0c0-0000-7000-8000-0000000000aa --epoch 3`);
+  else assert.match(stored.command, /^'\/opt\/node' '\/support\/it'\\''s\/client\.mjs' --socket '\/support\/ksp\.sock' --token \$\{KAIROS_HOOK_TOKEN\} --session '0193a0c0-0000-7000-8000-0000000000aa' --epoch 3$/);
   const run = resolveLaunch(spec, m, { HOME: "/Users/test", GEMINI_API_KEY: "inherited" }, { reportToken: "report", hookToken: token, secret: () => { throw Error("unexpected"); } });
   assert.ok(JSON.parse(run.argv[2]).statusLine.command.includes(`--token ${token}`));
   assert.equal(run.env.GEMINI_API_KEY, undefined);
-  for (const hook_client of [null, { ...client, script: { ...client.script, sha256: "0".repeat(64) } }]) {
+  // Windows: a path cmd.exe would read differently also turns it off, rather than running something else.
+  const unquotable = IS_WINDOWS ? [{ ...client, script: { ...client.script, path: quoted, realpath: quoted } }, { ...client, script: { ...client.script, realpath: resolve("/support/a b/client.mjs") } }] : [];
+  for (const hook_client of [null, { ...client, script: { ...client.script, sha256: "0".repeat(64) } }, ...unquotable]) {
     const off = antigravityAdapter.launchSpec({ ...req, hook_client }, m);
     assert.equal(off.runtime.hooks, "off");
     assert.equal(settingsOf(off).statusLine, undefined);
@@ -137,7 +145,7 @@ test("context over agy's rule-file cap is split at line ends into more folders, 
   assert.ok(parts.every((p) => Buffer.byteLength(p) < 24_000));
   const spec = antigravityAdapter.launchSpec({ ...withContext, context: { ...withContext.context, text } }, manifest());
   assert.deepEqual(spec.files.slice(0, 2).map((f) => f.name), ["antigravity/AGENTS.md", "antigravity-2/AGENTS.md"]);
-  assert.deepEqual(settingsOf(spec).trustedWorkspaces.slice(1, 3), [`${rt}/antigravity`, `${rt}/antigravity-2`]);
+  assert.deepEqual(settingsOf(spec).trustedWorkspaces.slice(1, 3), [join(rt, "antigravity"), join(rt, "antigravity-2")]);
 });
 
 const binding = { session_id: req.session_id, runtime_epoch: 3, received_at: 10_000 };
@@ -152,12 +160,13 @@ test("status line states map to running, approval and idle; a start without a co
 });
 
 test("the shared hook client reports agy's status JSON without the account's email, title or quota", async (t) => {
-  const dir = mkdtempSync("/tmp/agy-"); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = mkdtempSync(IS_WINDOWS ? join(tmpdir(), "agy-") : "/tmp/agy-"); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const address = socketAddress(join(dir, "s"));
   const frames = [];
   const frame = (m) => { const b = Buffer.from(JSON.stringify(m)); const h = Buffer.alloc(8); h.writeUInt32BE(b.length, 0); h[4] = 1; return Buffer.concat([h, b]); };
   const server = createServer((s) => { let buf = Buffer.alloc(0); s.on("error", () => {}); s.on("data", (c) => { buf = Buffer.concat([buf, c]); while (buf.length >= 8 && buf.length >= 8 + buf.readUInt32BE(0)) { const n = buf.readUInt32BE(0); const m = JSON.parse(buf.subarray(8, 8 + n)); buf = buf.subarray(8 + n); frames.push(m); s.write(frame({ v: 1, kind: "res", id: m.id, ok: true, body: {} })); } }); });
-  await new Promise((r) => server.listen(join(dir, "s"), r)); t.after(() => server.close());
-  const child = spawn(process.execPath, [CODEX_HOOK_CLIENT_SOURCE, "--socket", join(dir, "s"), "--token", "b".repeat(64), "--session", req.session_id, "--epoch", "3"]);
+  await new Promise((r) => server.listen(address, r)); t.after(() => server.close());
+  const child = spawn(process.execPath, [CODEX_HOOK_CLIENT_SOURCE, "--socket", address, "--token", "b".repeat(64), "--session", req.session_id, "--epoch", "3"]);
   let out = ""; child.stdout.on("data", (d) => (out += d));
   child.stdin.end(JSON.stringify({ agent_state: "tool_use", tool_confirmation_pending: true, conversation_id: conversation, session_id: conversation, email: "CANARY@example.com", conversation_title: "CANARY", quota: { x: "CANARY" }, cwd: "/CANARY" }));
   assert.equal(await new Promise((r) => child.on("close", r)), 0);

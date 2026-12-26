@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import * as launchd from "../service-manager/launchd.mjs";
 import { LABELS, servicePlist } from "../service-units.mjs";
@@ -20,7 +20,7 @@ function rig(t, domains) {
       if (label === undefined) return { code: domains[domain], out: "" };
       return loaded.has(target) ? { code: 0, out: "\tpid = 7\n" } : { code: 113, out: "" };
     }
-    if (command === "bootstrap") loaded.add(`${target}/${path.split("/").at(-1).replace(/\.plist$/, "")}`);
+    if (command === "bootstrap") loaded.add(`${target}/${basename(path, ".plist")}`);
     if (command === "bootout") loaded.delete(target);
     return { code: 0, out: "" };
   };

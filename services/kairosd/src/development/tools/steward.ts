@@ -25,12 +25,12 @@ import {
 import { callModel, MODEL_TIMEOUT_MS, ModelCallError, runModel, type ModelRun } from "../../core-agents/model-call.js";
 import { callWithFallback, ProviderCooldowns } from "../../core-agents/fallback.js";
 import { placementModel, readCoreSettings, type ModelSettings } from "../../core-agents/settings.js";
-import { projectFiles, readText } from "./files.js";
+import { leavesFolder, projectFiles, readText } from "./files.js";
 
 /** How many prompts the project's concept record holds (Kairos: the concept step's only evidence). */
 export function conceptPromptCount(projectDir: string, process: DevelopmentProcess): number {
   const name = fileNameForArtifact(process, "concept.md");
-  if (name.startsWith("/") || name.split("/").includes("..")) return 0;
+  if (leavesFolder(name)) return 0; // SECURITY: "..\" leaves the folder on Windows, too (CWE-22).
   try {
     return recordedConceptPromptCount(readText(join(projectDir, name)));
   } catch {

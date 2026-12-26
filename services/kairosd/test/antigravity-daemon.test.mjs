@@ -3,7 +3,7 @@
 // real CLI's do; the 2026-12-15 live run found every one refused, which no unit test had shown.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
@@ -16,6 +16,7 @@ import { openIdentityStore } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { cacheScratch, socketPath } from "./helpers.mjs";
 import { makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const MODEL_ENTRY = fileURLToPath(new URL("../../kairos-term/main.mjs", import.meta.url));
 const CONVERSATION = "512d7d63-e859-4442-a954-30b77cfd8f75";
@@ -49,7 +50,7 @@ test("Antigravity: status, conversation, a typed message, and pause then resume 
       if (alive()) process.kill(host, "SIGKILL");
     }
     process.env.HOME = realHome;
-    rmSync(support, { recursive: true, force: true });
+    removeFolder(support);
     files.cleanup();
   });
   const repo = makeRepo(files.dir);

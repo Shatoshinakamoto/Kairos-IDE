@@ -5,7 +5,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { KAIROSD_LOG_PATH, KAIROS_RELEASE_VERSION, KAIROS_SOURCE_VERSION, SETTINGS_FILE_PATH, aboutRows, appVersionLabel, releaseVersion, shortcutGroups } from "../dist/renderer/settings/general-model.js";
+import { PRODUCT, SUPPORT_FOLDER, UNIX_FOLDER } from "@kairos/domain/fork-identity";
+import { LOCAL_HOST } from "@kairos/domain/host";
+import { KAIROS_RELEASE_VERSION, KAIROS_SOURCE_VERSION, aboutRows, appVersionLabel, kairosdLogPath, releaseVersion, settingsFilePath, shortcutGroups } from "../dist/renderer/settings/general-model.js";
 import { RESERVED_SHORTCUTS } from "../dist/renderer/commands/keyboard.js";
 import { GeneralTab } from "../dist/renderer/settings/sections/GeneralTab.js";
 import { ListModel } from "../dist/renderer/load.js";
@@ -26,17 +28,17 @@ test("About shows the release version package-mac stamps, and marks any other bu
   for (const value of [undefined, null, 40, "", "  ", "latest", "1.2", "0.0.40; rm", "1.2.3+a+b"]) assert.equal(releaseVersion(value), null, String(value));
   assert.equal(appVersionLabel("0.0.40"), "0.0.40");
   assert.equal(appVersionLabel(null), `${KAIROS_SOURCE_VERSION}, development build`);
-  assert.deepEqual(aboutRows(null)[0], { label: "Kairos", value: `${KAIROS_SOURCE_VERSION}, development build` });
+  assert.deepEqual(aboutRows(null)[0], { label: PRODUCT, value: `${KAIROS_SOURCE_VERSION}, development build` });
 });
 
 test("About rows: the app version, then what kairosd's hello reports", () => {
-  assert.deepEqual(aboutRows(null, "1.2.3"), [{ label: "Kairos", value: "1.2.3" }, { label: "kairosd", value: "Checking…" }]);
+  assert.deepEqual(aboutRows(null, "1.2.3"), [{ label: PRODUCT, value: "1.2.3" }, { label: "kairosd", value: "Checking…" }]);
   const ready = aboutRows({
     state: "ready", remediation: null, startedBy: "launchd",
     hello: { protocol: { major: 1, minor: 4 }, daemon_epoch: 17, daemon_state: "ready", capabilities: ["subscribe", "pty"] },
   }, "0.0.0");
   assert.deepEqual(ready, [
-    { label: "Kairos", value: "0.0.0" },
+    { label: PRODUCT, value: "0.0.0" },
     { label: "kairosd", value: "Running, started by launchd" },
     { label: "Protocol", value: "KSP 1.4" },
     { label: "Coordinator epoch", value: "17" },
@@ -46,7 +48,7 @@ test("About rows: the app version, then what kairosd's hello reports", () => {
   assert.deepEqual(failed.slice(1), [{ label: "kairosd", value: "Failed" }, { label: "Problem", value: "kairosd is not running." }]);
   // A hello with odd fields shows only what parses.
   const odd = aboutRows({ state: "ready", remediation: null, hello: { protocol: "x", daemon_epoch: { n: 1 }, capabilities: "all" } });
-  assert.deepEqual(odd.map((r) => r.label), ["Kairos", "kairosd"]);
+  assert.deepEqual(odd.map((r) => r.label), [PRODUCT, "kairosd"]);
 });
 
 test("every reserved shortcut is listed once, grouped, with a detail line", () => {
@@ -66,8 +68,13 @@ test("every reserved shortcut is listed once, grouped, with a detail line", () =
 });
 
 test("Diagnostics points at kairosd's settings.json and log", () => {
-  assert.equal(SETTINGS_FILE_PATH, "~/Library/Application Support/Kairos/settings.json");
-  assert.equal(KAIROSD_LOG_PATH, "~/Library/Application Support/Kairos/logs/kairosd.log");
+  assert.equal(settingsFilePath("macos"), `~/Library/Application Support/${SUPPORT_FOLDER}/settings.json`);
+  assert.equal(kairosdLogPath("macos"), `~/Library/Application Support/${SUPPORT_FOLDER}/logs/kairosd.log`);
+  // KWB-08: Copy path must give a path that opens on this system, not the Mac's.
+  assert.equal(settingsFilePath("windows"), `%LOCALAPPDATA%\\${SUPPORT_FOLDER}\\settings.json`);
+  assert.equal(kairosdLogPath("windows"), `%LOCALAPPDATA%\\${SUPPORT_FOLDER}\\logs\\kairosd.log`);
+  assert.equal(kairosdLogPath("linux"), `~/.local/share/${UNIX_FOLDER}/logs/kairosd.log`);
+  assert.equal(settingsFilePath(), settingsFilePath(LOCAL_HOST), "by default the system the services run on");
 });
 
 function fakeCtx(overrides = {}) {
@@ -84,7 +91,7 @@ function fakeCtx(overrides = {}) {
 
 test("the tab renders Focus Queue's General cards in its order, mapped to Kairos", () => {
   const html = renderToStaticMarkup(createElement(GeneralTab, { ctx: fakeCtx() }));
-  const order = ["Updates", "About Kairos", "Projects", "Keyboard shortcuts", "Supervise", "Notifications", "Reports", "Tools", "Diagnostics"];
+  const order = ["Updates", `About ${PRODUCT}`, "Projects", "Keyboard shortcuts", "Supervise", "Notifications", "Reports", "Tools", "Diagnostics"];
   let at = -1;
   for (const title of order) {
     const next = html.indexOf(`aria-label="${title}"`) >= 0 ? html.indexOf(`aria-label="${title}"`) : html.indexOf(`>${title}<`);

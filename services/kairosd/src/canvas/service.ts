@@ -14,8 +14,9 @@
 //   note), written under the session's lock; a feedback of kind edits or finish deletes it. Frame
 //   and browser tokens (tokens.ts) open the sandboxed mockup page and the loopback editor.
 import { createHash, randomBytes } from "node:crypto";
-import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { replaceFile } from "@kairos/domain";
 import { kspError, type Role } from "@kairos/ksp/ksp";
 import {
   CANVAS_LIMITS,
@@ -260,7 +261,7 @@ export function createCanvasService(options: CanvasServiceOptions): CanvasServic
       await handle.close();
     }
     try {
-      await rename(temp, path);
+      await replaceFile(temp, path);
     } catch (error) {
       await rm(temp, { force: true });
       throw error;

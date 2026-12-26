@@ -127,12 +127,7 @@ test("KAI-306: node_sign_in sends only the node and the provider", async () => {
   assert.deepEqual(seen, [{ cmd: "node_sign_in", args: { node: "build-2", provider: "antigravity" } }]);
 });
 
-test("KAI-240: failure_reports reads the saved choice, or sends one to save", async () => {
-  const seen = [];
+test("KWB-03: the app offers no choice to file failure reports, because this fork files none", () => {
   const f = fakes();
-  f.core.invoke = async (cmd, args) => { seen.push({ cmd, args }); return args.mode ?? "ask"; };
-  const host = tauriHost(f.core, f.web);
-  assert.equal(await host.accounts.failureReports(), "ask");
-  assert.equal(await host.accounts.failureReports("auto"), "auto");
-  assert.deepEqual(seen, [{ cmd: "failure_reports", args: { mode: null } }, { cmd: "failure_reports", args: { mode: "auto" } }]);
+  assert.equal(tauriHost(f.core, f.web).accounts.failureReports, undefined);
 });

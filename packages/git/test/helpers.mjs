@@ -6,6 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Git } from "@kairos/git";
+import { findProgram } from "../../../conformance/lib/system.mjs";
 
 export const IDENTITY = {
   GIT_AUTHOR_NAME: "Fixture",
@@ -14,7 +15,7 @@ export const IDENTITY = {
   GIT_COMMITTER_EMAIL: "fixture@localhost",
 };
 
-export const GIT_PATH = execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim();
+export const GIT_PATH = findProgram("git");
 
 /** A Git with the test process's environment plus a fixed identity; no global config dependence for commits. */
 export function testGit(overrides = {}) {
@@ -23,7 +24,8 @@ export function testGit(overrides = {}) {
 
 export function scratch(prefix = "kairos-git-") {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), prefix));
-  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  // Windows refuses to delete a file for the moment in which another program, such as a virus scanner, looks at it: try again.
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 
 export function git(cwd, ...args) {
@@ -34,6 +36,8 @@ export function git(cwd, ...args) {
 export function makeRepo(parent, name = "repo") {
   const path = join(parent, name);
   execFileSync(GIT_PATH, ["init", "-q", "-b", "main", path]);
+  // Git for Windows is installed with core.autocrlf=true, which writes other line endings than the test committed.
+  git(path, "config", "core.autocrlf", "false");
   writeFileSync(join(path, "README.md"), "fixture\n");
   git(path, "add", "README.md");
   git(path, "commit", "-q", "-m", "init");

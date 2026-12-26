@@ -3,11 +3,13 @@
 // first prompt asks for, else engineering. Every launch gets the Kairos brief (task, agent, CLI,
 // sub-agent command); an orchestrator also gets Kairos's built-in orchestrator rules.
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { KAIROS_ORCHESTRATOR_RULES, STRUCTURED_OUTPUT_RULES, kairosCliLines, launchRoleFromPrompt } from "@kairos/domain/development";
 import { launchRole, withDevelopmentContract } from "../dist/development/tools/launch.js";
 
 const input = { task_id: "t", task_key: "KAI-7", agent_id: "01a2", project_id: null };
+const FOLDER = join("/S", "tasks", "KAI-7"); // With this system's slashes.
 const base = async () => ({ text: "## Kairos context\n\n### User\n- likes tests\n", characters: 40, estimated_tokens: 10, metadata_kind: "selector" });
 
 test("launchRoleFromPrompt: asks for other agents are orchestrator; agents as a topic are not", () => {
@@ -48,7 +50,7 @@ test("every launch leads with the Kairos brief; an orchestrator ends with the bu
   const source = withDevelopmentContract(base, () => null, { support: "/S", recordedRole: () => null, trace: (event, fields) => traced.push([event, fields]) });
   const engineer = await source({ ...input, prompt: "fix a bug" });
   const lines = engineer.text.split("\n");
-  assert.equal(lines[0], "Kairos task KAI-7, agent 01a2. Task folder /S/tasks/KAI-7: plan.md, agent-log.md, data.md, evidence/.");
+  assert.equal(lines[0], `Kairos task KAI-7, agent 01a2. Task folder ${FOLDER}: plan.md, agent-log.md, data.md, evidence/.`);
   assert.match(lines[1], /`kairos --help` lists every command/);
   assert.equal(lines[2], 'Sub-agents are Kairos agents: `kairos session create --task KAI-7 --provider claude --prompt "<brief>"`, not your CLI\'s in-process subagents.');
   // KAI-128: the scheduling line teaches the schedule CLI to every agent (Focus Queue's global instructions, line 4).
@@ -62,8 +64,14 @@ test("every launch leads with the Kairos brief; an orchestrator ends with the bu
   assert.ok(Buffer.byteLength(lines[3]) <= 450, `${Buffer.byteLength(lines[3])} bytes`);
   // KAI-156: launch options, launch windows, command schedules, notify, and agent get.
   assert.match(lines[4], /^Launch options \(session create and schedule add\): `--role`, `-- <provider args>`, `--exit-when-idle <min>`\./);
-  assert.match(lines[4], /`--window-end <time> --on-late skip\|next-day`, or `--command -- <argv>`/);
-  assert.match(lines[4], /`--command -- <argv>` to run a command, not an agent\. `kairos agent get <id>` shows the revision `agent update` needs\.$/);
+  if (process.platform === "win32") {
+    // Scheduled commands are switched off on Windows (KWB-18), so agents there are not taught them.
+    assert.match(lines[4], /`--permissions <mode>` or `--window-end <time> --on-late skip\|next-day`\. `kairos agent get <id>` shows the revision `agent update` needs\.$/);
+    assert.doesNotMatch(engineer.text, /`--command/);
+  } else {
+    assert.match(lines[4], /`--window-end <time> --on-late skip\|next-day`, or `--command -- <argv>`/);
+    assert.match(lines[4], /`--command -- <argv>` to run a command, not an agent\. `kairos agent get <id>` shows the revision `agent update` needs\.$/);
+  }
   assert.ok(Buffer.byteLength(lines[4]) <= 450, `${Buffer.byteLength(lines[4])} bytes`);
   // KAI-155: notify has its own line: the command, where it goes, and when to use it.
   assert.match(lines[5], /^Notify: `kairos notify --title <t> --body <text> \[--file <md>\]` alerts the user now/);
@@ -109,6 +117,6 @@ test("KAI-255: an owner's signed CLI lines replace Kairos's; structured output f
   cli = "- Mine.";
   text = "Engineering contract: x";
   const own = (await source({ ...input })).text;
-  assert.ok(own.startsWith("Kairos task KAI-7, agent 01a2. Task folder /S/tasks/KAI-7: plan.md, agent-log.md, data.md, evidence/.\n- Mine.\n\n"));
+  assert.ok(own.startsWith(`Kairos task KAI-7, agent 01a2. Task folder ${FOLDER}: plan.md, agent-log.md, data.md, evidence/.\n- Mine.\n\n`));
   assert.ok(!own.includes("kairos schedule add") && own.endsWith("Engineering contract: x"));
 });

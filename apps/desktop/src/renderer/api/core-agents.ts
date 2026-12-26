@@ -96,6 +96,8 @@ export type CoreSettings = {
    * from a kairosd before KAI-166.
    */
   "sessions.idle_suspend_minutes"?: number | null;
+  /** KWB-18: remove a finished task's worktrees without asking. On by default, off on Windows. Absent from an older kairosd. */
+  "cleanup.automatic"?: boolean;
   /** KAI-178: Settings › Maximum agents (1 to 400); null or absent is Auto. Absent from a kairosd before KAI-178. */
   "sessions.max_agents"?: number | null;
   /** KAI-161: shared Appearance settings synced between Mac and paired phones. Absent from an older kairosd. */
@@ -123,8 +125,8 @@ export const activityEnabled = (settings: Partial<CoreSettings> | null | undefin
   const value = settings?.["activity.enabled"];
   return typeof value === "boolean" ? value : ACTIVITY_DEFAULT;
 };
-/** KAI-159 D1: Resume after restart defaults to on. */
-export const RESUME_AFTER_RESTART_DEFAULT = true;
+/** KAI-159 D1: Resume after restart. The original defaults to on; in this fork the user switches it on first (KWB-18). */
+export const RESUME_AFTER_RESTART_DEFAULT = false;
 export const resumeAfterRestart = (settings: Partial<CoreSettings> | null | undefined): boolean => {
   const value = settings?.["sessions.resume_after_restart"];
   return typeof value === "boolean" ? value : RESUME_AFTER_RESTART_DEFAULT;

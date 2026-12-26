@@ -11,8 +11,11 @@ import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { client, socketPath } from "../../../services/kairosd/test/helpers.mjs";
 import { ownSupport } from "../../../services/kairosd/test/remote-helpers.mjs";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 const opts = { timeout: 60_000 };
+/** Windows takes "\" and "/" in a path, and Kairos may print either; a link in Markdown is always better with "/". */
+const slashes = (text) => (IS_WINDOWS ? text.replaceAll("\\", "/") : text);
 const CONTRACT = "# Demo engineering agent contract\n\n## Essentials\n\n- **Done means verified.** Show the [plan](plan.md) command and its output.\n\n## Recommended\n\n- **Small commits.** One change each.\n";
 
 const GENERATED = "=== agent-contract.md ===\n# Generated engineering contract\n\n## Essentials\n\n- **Test first.** Add the failing test.\n\n## Recommended\n\n=== orchestration.md ===\n# Generated orchestration contract\n\n## Essentials\n\n- **One owner.** Never overlap.\n\n## Recommended\n";
@@ -116,16 +119,16 @@ test("kairos development map and sync, contract propose, show, and generate", op
   assert.equal(signed.ok, true, JSON.stringify(signed));
   const shown = await cli(d, ["contract", "show", projectId, "engineering"]);
   assert.equal(shown.code, EXIT.ok, shown.err);
-  assert.equal(shown.out, `Engineering contract (Essentials; Recommended practices in ${projectDir}/agent-contract.md):\n- **Done means verified.** Show the [plan](${projectDir}/plan.md) command and its output.\n`);
+  assert.equal(slashes(shown.out), slashes(`Engineering contract (Essentials; Recommended practices in ${projectDir}/agent-contract.md):\n- **Done means verified.** Show the [plan](${projectDir}/plan.md) command and its output.\n`));
   assert.equal((await cli(d, ["contract", "show", projectId, "reviewer"])).code, EXIT.usage);
 
   // generate: one read-only turn; an existing file gets a draft, a missing one is written in place.
   const generated = await cli(d, ["contract", "generate", projectId]);
   assert.equal(generated.code, EXIT.ok, generated.err);
   assert.match(generated.out, /^development\.contract_generate done$/m);
-  assert.ok(generated.out.includes(`wrote       ${projectDir}/agent-contract.draft.md`), generated.out);
-  assert.ok(generated.out.includes(`wrote       ${projectDir}/orchestration.md`), generated.out);
-  assert.ok(generated.out.includes(`review      ${projectDir}/contract-review.md`), generated.out);
+  assert.ok(slashes(generated.out).includes(slashes(`wrote       ${projectDir}/agent-contract.draft.md`)), generated.out);
+  assert.ok(slashes(generated.out).includes(slashes(`wrote       ${projectDir}/orchestration.md`)), generated.out);
+  assert.ok(slashes(generated.out).includes(slashes(`review      ${projectDir}/contract-review.md`)), generated.out);
   assert.equal(d.turns.length, 1);
   assert.deepEqual(d.turns[0].argv.slice(0, 4), ["/opt/stub/claude", "-p", "--tools", "Read,Grep,Glob"]);
   assert.equal(readFileSync(join(projectDir, "agent-contract.md"), "utf8"), CONTRACT, "the signed live file is untouched");

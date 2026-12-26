@@ -14,9 +14,10 @@
 //   written and again just before the rename, as M6 section 4.3 step 7 does for scope files.
 import { createHash, randomBytes } from "node:crypto";
 import { constants, type Dirent, type Stats } from "node:fs";
-import { link, lstat, open, readdir, realpath, rename, rm } from "node:fs/promises";
+import { link, lstat, open, readdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { PROJECT_ID_PATTERN as ID_PATTERN } from "@kairos/context";
+import { replaceFile } from "@kairos/domain";
+import { leavesRoot, openNoFollow, PROJECT_ID_PATTERN as ID_PATTERN } from "@kairos/context";
 import { isAppProject } from "@kairos/domain/project-rules";
 import { inputHash, kspError, KSP_LIMITS, type KspErr, type Role } from "@kairos/ksp/ksp";
 import type { Git } from "@kairos/git";
@@ -153,6 +154,8 @@ export function storageRootResolver(storage: Pick<FilesStorage, "query">, option
       }
       if (info.isSymbolicLink()) return failWith(kspError("E_PATH_SYMLINK", `the context folder ${rel} is a symlink`, { path: rel }));
     }
+    // SECURITY: an agent may write below tasks, and Windows has folder links that lstat does not report (CWE-59).
+    if (await leavesRoot(options.support, join(options.support, parent, id))) return failWith(kspError("E_PATH_SYMLINK", `the context folder ${parent}/${id} leads elsewhere`, { path: `${parent}/${id}` }));
     return join(options.support, parent, id);
   }
   async function userFolder(): Promise<string> {
@@ -273,7 +276,7 @@ function ioFailure(error: unknown, what: string): never {
 
 /** Opens a resolved real path for reading and confirms it is still the file resolution found. */
 async function openChecked(path: string, display: string) {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const handle = await openNoFollow(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) return invalid(`"${display}" is not a regular file`, { path: display });
@@ -981,7 +984,13 @@ export function createFilesService(options: FilesOptions): FilesService {
               }
               await rm(temp, { force: true });
             } else {
-              await rename(temp, target);
+              // SECURITY: an edit by another program that lands while Windows keeps the file busy is a conflict, as above, and never overwritten (CWE-367).
+              const unchanged = async (): Promise<boolean> => {
+                const found = await readFileAt(target, display, PLAIN_MAX_BYTES);
+                const now = found === null || "tooLarge" in found ? null : diskRevision(found.bytes);
+                return now === beforeRevision || failWith(kspError("E_REVISION_CONFLICT", `"${display}" changed on disk during the save`, { disk_revision: now, path: display }));
+              };
+              await replaceFile(temp, target, { unchanged });
             }
             temp = null;
             await syncDirectory(folder);

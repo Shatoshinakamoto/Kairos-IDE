@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { EXIT } from "@kairos/cli";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { startFake } from "./fake-kairosd.mjs";
 
 const MAIN = fileURLToPath(new URL("../dist/main.js", import.meta.url));
@@ -33,6 +34,9 @@ function processBirth(pid, end) {
 }
 function birthState(proc, end) {
   if (!proc.child.pid) return { state: "not-spawned", original_absent: true };
+  // Windows has no ps, and needs none here: Node holds a handle to its child, so the number cannot go to another
+  // program while we hold it, and child.kill ends exactly the process behind that handle.
+  if (IS_WINDOWS) return proc.settled ? { state: "absent", original_absent: true } : { state: "matching-birth", original_absent: false };
   if (!proc.firstBirth) throw new Error(`CLI first birth not captured: ${proc.captureError}`);
   const current = processBirth(proc.firstBirth.pid, end);
   if (current === null) return { state: "absent", original_absent: true };
@@ -42,6 +46,7 @@ function birthState(proc, end) {
 }
 function signalChild(proc, signal, end, signals) {
   if (proc.settled || birthState(proc, end).original_absent) return;
+  if (IS_WINDOWS) { signals.push({ ...proc.firstBirth, signal, sent: proc.child.kill(signal) }); return; } // through the handle, see birthState
   const executable = lookup("lsof", ["-a", "-p", String(proc.firstBirth.pid), "-d", "txt", "-Fn"], end);
   const args = lookup("/bin/ps", ["-p", String(proc.firstBirth.pid), "-o", "args="], end);
   // A normal exit during these inspections needs no signal and is not a new ownership claim.
@@ -110,7 +115,7 @@ function subprocessCli(t) {
     let first = null;
     try {
       if (child.pid) {
-        first = processBirth(child.pid, performance.now() + LOOKUP_MS);
+        first = IS_WINDOWS ? Object.freeze({ pid: child.pid, parent: process.pid, started: "held by its handle" }) : processBirth(child.pid, performance.now() + LOOKUP_MS);
         assert.ok(first && first.parent === process.pid, "first birth must belong to this unreaped child handle");
       }
     } catch (error) { proc.captureError = String(error.message ?? error); first = null; }

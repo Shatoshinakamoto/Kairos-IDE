@@ -90,7 +90,7 @@ const out = resolve(values.out);
 mkdirSync(out, { recursive: true });
 const TARGET_MS = 1_000; // Master plan section 5.2 / SC6: focused pane usable in under 1 s.
 const BAND_MS = 2 * TARGET_MS; // Perf targets carry a 2x band (the maintainer, 2026-11-18).
-const IDENTIFIER = "io.github.haelyra.kairos.test-kai062";
+const IDENTIFIER = "io.github.shatoshinakamoto.kairos-fork.test-kai062";
 const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
 const root = `/tmp/kai062-uikill-${process.pid}`;
 const runtimeDir = join(homedir(), "Library", "Caches", "kairos", "kai062-uikill-runtime", `${stamp}-${process.pid}`);

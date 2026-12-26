@@ -5,10 +5,10 @@
 // waits for, and how the last one ended, so status needs no guess from message text. Model output and
 // tool I/O never become observations; the user's own inputs travel only as prompts.
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { makeObservation, type Observation } from "@kairos/domain";
+import { makeObservation, openReadNoFollowSync, type Observation } from "@kairos/domain";
 import type { TranscriptContext, TranscriptPrompt, TranscriptReader, TranscriptSource } from "./adapter.js";
 import { gatedValue, statusPolicyFor, type ManifestEntry } from "./manifest.js";
 import { oriConversationIdFor } from "./openrouter.js";
@@ -23,7 +23,7 @@ const object = (v: unknown): Record<string, unknown> | null => typeof v === "obj
 function readJson(path: string): { ok: true; value: Record<string, unknown> } | { ok: false; code: string } {
   let fd: number | undefined;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    fd = openReadNoFollowSync(path);
     const stat = fstatSync(fd);
     if (!stat.isFile()) return { ok: false, code: "E_NOT_FILE" };
     if (stat.size > MAX_STATE_BYTES) return { ok: false, code: "E_TOO_LARGE" };

@@ -6,8 +6,9 @@
 // blob), then one storage transaction that commits the row and the receipt (section 3). Queries
 // read storage and the blob store. Every refusal names rule IDs and paths, never secret text.
 import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { lstat } from "node:fs/promises";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { leavesRoot, openNoFollow } from "@kairos/context";
 import type { DevelopmentProcess } from "@kairos/domain/development";
 import { kspError } from "@kairos/ksp/ksp";
 import {
@@ -102,6 +103,11 @@ export type LibraryOptions = {
 
 const invalid = (message: string, details?: Record<string, unknown>): never => failWith(kspError("E_INVALID_ARGUMENT", message, details));
 const notFound = (message: string, details?: Record<string, unknown>): never => failWith(kspError("E_NOT_FOUND", message, details));
+/** True for a path below `root`. Windows writes a backslash between folders, so looking for "root/" at its start finds nothing there. */
+const under = (root: string, path: string): boolean => {
+  const rel = relative(root, path);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -245,9 +251,10 @@ export function createLibraryService(options: LibraryOptions): LibraryService {
       if (module === undefined) continue;
       const path = await resolveModuleFile(module.file, projectDir, brief.repository_path);
       if (path === null) continue;
-      const repo = brief.repository_path === null ? null : `${brief.repository_path.replace(/\/+$/, "")}/`;
-      const inRepo = repo !== null && path.startsWith(repo);
-      out.push({ module_id: moduleId, name: module.name, path, location: inRepo ? "repository" : "project", relative_path: inRepo ? path.slice(repo.length) : path.slice(projectDir.length + 1) });
+      const inRepo = brief.repository_path !== null && under(brief.repository_path, path);
+      // A viewer opens the file by this path below its folder, and such a path has "/" on every system.
+      const below = relative(inRepo ? brief.repository_path! : projectDir, path).split(sep).join("/");
+      out.push({ module_id: moduleId, name: module.name, path, location: inRepo ? "repository" : "project", relative_path: below });
     }
     return out;
   }
@@ -285,7 +292,7 @@ export function createLibraryService(options: LibraryOptions): LibraryService {
     if (info.isSymbolicLink()) return failWith(kspError("E_PATH_SYMLINK", "path is a symlink; commit the file it points to", { path }));
     if (!info.isFile()) return failWith(kspError("E_SOURCE_REFUSED", "path is not a regular file", { reason: "not_regular_file" }));
     if (info.size > PATH_MAX_BYTES) return invalid(`a file source is at most ${PATH_MAX_BYTES} bytes`, { bytes: info.size });
-    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const handle = await openNoFollow(path, constants.O_RDONLY);
     try {
       return await handle.readFile();
     } finally {
@@ -556,6 +563,7 @@ export function createLibraryService(options: LibraryOptions): LibraryService {
         return null;
       }
     }
-    return join(support, "tasks", key);
+    // SECURITY: Windows has folder links that lstat does not report, and an agent may write below tasks (CWE-59).
+    return (await leavesRoot(support, join(support, "tasks", key))) ? null : join(support, "tasks", key);
   }
 }

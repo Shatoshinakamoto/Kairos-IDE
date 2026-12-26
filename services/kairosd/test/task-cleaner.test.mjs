@@ -2,13 +2,14 @@
 // last test) the daemon, its Git read and its handlers are real.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cleanerVerdicts, commitsNaming } from "@kairos/domain/task-cleaner";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { socketPath } from "./helpers.mjs";
 
 const dist = (path) => import(new URL(`../dist/${path}`, import.meta.url).href);
@@ -23,7 +24,7 @@ const PROJECT = { project_id: id(1), name: "Demo" };
 /** An in-memory task list behind the cleaner's identity reads and task.update. */
 function world(t, rows, answer, over = {}) {
   const support = mkdtempSync(join(tmpdir(), "kairos-cleaner-"));
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   let clock = NOW;
   const tasks = new Map(rows.map((row, i) => {
     const key = row.key ?? `DEM-${String(i + 1).padStart(3, "0")}`;
@@ -62,7 +63,7 @@ const live = { runtime: { session_id: "s", runtime_epoch: 1, runtime_id: "r" }, 
 
 test("the settings default to Sonnet 5.5 at medium, and each key round-trips", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "kairos-cleaner-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeFolder(dir));
   assert.deepEqual(cleanerModel(readCoreSettings(dir)), { provider: "claude", model: "claude-sonnet-5-5", effort: "medium" });
   assert.deepEqual(cleanerModel(updateCoreSettings(dir, { "cleaner.provider": "codex", "cleaner.effort": "low" })), { provider: "codex", model: "gpt-6-luna", effort: "low" });
   assert.throws(() => updateCoreSettings(dir, { "cleaner.provider": "gemini" }), /must be one of/);
@@ -167,7 +168,7 @@ test("through a strict kairosd: the repository's commits reach the model and the
     return { tasks: [verdict("DEM-001", "archive", "Its commit is on main.")] };
   } });
   const c = await ksp.KspClient.connect(socketPath(support), { strict: true });
-  t.after(async () => { c.close(); daemon.stop(); await daemon.stopped; rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { c.close(); daemon.stop(); await daemon.stopped; removeFolder(dir); });
   await c.hello({ token: readFileSync(join(support, "run", "ksp.token"), "utf8"), role: "desktop", capabilities: [] });
   const ok = (response) => { assert.equal(response.ok, true, JSON.stringify(response).slice(0, 600)); return response.body; };
   const projectId = ok(await c.request("project.create", { command_id: uuidv7(), name: "Demo" })).project_id;

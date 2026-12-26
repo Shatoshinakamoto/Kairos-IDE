@@ -2,6 +2,7 @@
 // body parses into rows; only an online, launchable device is selectable; the default is the
 // remembered device when it is selectable, else this Mac; the box sits right under the Agent box;
 // and title and summary start collapsed with a preview.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";

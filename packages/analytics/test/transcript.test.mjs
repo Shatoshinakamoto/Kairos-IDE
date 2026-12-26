@@ -1,6 +1,7 @@
 // Outline 4.1: the transcript-side usage scan (M10 section 13.1), on synthetic fixtures under
 // fixtures/transcripts. Every fixture line that holds text holds CANARY; no scan output may.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ import {
   scanClaudeTranscripts,
   scanCodexSessions,
 } from "@kairos/analytics";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/transcripts/", import.meta.url));
 const CLAUDE_ROOT = join(FIXTURES, "claude", "projects");
@@ -155,26 +157,37 @@ test("a missing root is empty, not an error", async () => {
   assert.deepEqual(scan, { sessions: [], files_read: 0, files_skipped: 0, bytes_read: 0, lines_skipped: 0 });
 });
 
+/**
+ * Takes the right to read a file, or to list a folder, away from everyone, or gives it back. Mac and Linux do it with the
+ * mode. Windows has no modes: there an entry in the access list refuses exactly this right (RD) to the group "Everyone",
+ * named by its number S-1-1-0, because the name depends on the language of Windows.
+ */
+function setReadable(path, readable, mode = 0o700) {
+  if (!IS_WINDOWS) return chmodSync(path, readable ? mode : 0o000);
+  const icacls = join(process.env.SystemRoot, "System32", "icacls.exe");
+  execFileSync(icacls, readable ? [path, "/remove:d", "*S-1-1-0"] : [path, "/deny", "*S-1-1-0:(RD)"], { stdio: "ignore" });
+}
+
 test("unreadable files are skipped and counted", { skip: process.getuid?.() === 0 ? "root reads mode-000 files" : false }, async () => {
   const root = temp();
   cpSync(join(FIXTURES, "claude"), root, { recursive: true });
   const sub = join(root, "projects", "-fixture-project", CLAUDE_ID, "subagents", "agent-a1.jsonl");
-  chmodSync(sub, 0o000);
+  setReadable(sub, false);
   const scan = await scanClaudeTranscripts({ root: join(root, "projects") });
   assert.equal(scan.files_skipped, 1);
   assert.equal(scan.files_read, 1);
   assert.equal(scan.sessions[0].files, 1, "the session keeps its readable main transcript");
   assert.equal(scan.sessions[0].subagent_turns, 0);
   const main = join(root, "projects", "-fixture-project", `${CLAUDE_ID}.jsonl`);
-  chmodSync(main, 0o000);
+  setReadable(main, false);
   const none = await scanClaudeTranscripts({ root: join(root, "projects") });
   assert.equal(none.sessions.length, 0, "a session whose main transcript is unreadable is dropped");
   assert.equal(none.files_skipped, 1);
   const codex = temp();
   cpSync(CODEX_ROOTS[0], codex, { recursive: true });
-  chmodSync(join(codex, "2026", "11"), 0o000);
+  setReadable(join(codex, "2026", "11"), false);
   const dir = await scanCodexSessions({ root: codex });
-  chmodSync(join(codex, "2026", "11"), 0o700);
+  setReadable(join(codex, "2026", "11"), true);
   assert.equal(dir.sessions.length, 0);
   assert.equal(dir.files_skipped, 1, "an unreadable directory counts once");
 });

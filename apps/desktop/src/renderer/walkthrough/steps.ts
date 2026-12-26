@@ -4,6 +4,8 @@
 // finishes on its own when the user does it; every step can still be
 // skipped with Next. Pure data and logic: the overlay lives in
 // Walkthrough.tsx, and tests import this file from dist.
+import { offHere } from "@kairos/domain/platform-features";
+import { detectPlatform, formatShortcut, RESERVED_SHORTCUTS } from "../commands/keyboard.js";
 import type { ListState } from "../load.js";
 
 export type WalkthroughStep =
@@ -109,7 +111,11 @@ export const STEP_SPECS: Readonly<Record<WalkthroughStep, StepSpec>> = {
   workModes: {
     kicker: "Work modes",
     title: "Switch the workbench to fit the job",
-    message: "Supervise shows every task's agents side by side; open a task to see all of its agents. Double-click a task's pane to see all its agents. Drag a pane by its header to swap, split, or make it the main pane; its Done button ends the agent. Review lists the agent's changed files and opens each diff beside its evidence. Prototype shows the agent's mockups; Show worktree opens its files beside them. Drag tabs to rearrange; Reset layout restores the mode.",
+    // A getter: the services' system is known once the window is connected (KWB-18).
+    get message() {
+      const prototype = offHere("canvas") === null ? " Prototype shows the agent's mockups; Show worktree opens its files beside them." : "";
+      return `Supervise shows every task's agents side by side; open a task to see all of its agents. Double-click a task's pane to see all its agents. Drag a pane by its header to swap, split, or make it the main pane; its Done button ends the agent. Review lists the agent's changed files and opens each diff beside its evidence.${prototype} Drag tabs to rearrange; Reset layout restores the mode.`;
+    },
     target: ".wb-mode-switcher",
   },
   complete: {
@@ -135,7 +141,11 @@ export const STEP_SPECS: Readonly<Record<WalkthroughStep, StepSpec>> = {
   help: {
     kicker: "Help",
     title: "Replay this tour any time",
-    message: "The ? button opens this walkthrough again whenever you need it. Press ⌘K for the command palette: one search over the commands below, your tasks (opens the plan), agents (opens the terminal), and open panels.",
+    // A getter: the keys are named as on this computer, like in the list of commands below it.
+    get message() {
+      const keys = formatShortcut(RESERVED_SHORTCUTS["palette.toggle"]!, detectPlatform());
+      return `The ? button opens this walkthrough again whenever you need it. Press ${keys} for the command palette: one search over the commands below, your tasks (opens the plan), agents (opens the terminal), and open panels.`;
+    },
     target: "button[aria-label=\"Walkthrough\"]",
   },
 };

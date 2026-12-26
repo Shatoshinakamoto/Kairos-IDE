@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { ensureLayout, expectedEntries, classifyPath, LayoutError } from "@kairos/context";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 const INPUT = {
   projects: [{ projectId: "alpha" }, { projectId: "beta" }],
@@ -46,7 +47,8 @@ test("M6-C13: every task, project and user has its files; each parses", async ()
     const absolute = join(support, ...item.path.split("/"));
     const info = await lstat(absolute);
     assert.ok(info.isFile() && !info.isSymbolicLink(), `${item.path} is a regular file`);
-    assert.equal(info.mode & 0o777, 0o600, `${item.path} is 0600`);
+    // Windows has no file modes. There the folder in the user's profile keeps other accounts out.
+    if (!IS_WINDOWS) assert.equal(info.mode & 0o777, 0o600, `${item.path} is 0600`);
     const bytes = await readFile(absolute);
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     assert.ok(!text.includes("\0"), `${item.path} has no NUL`);

@@ -38,9 +38,51 @@ fn version_line() -> String {
     format!("kairos-pty {}", env!("CARGO_PKG_VERSION"))
 }
 
-fn die(code: i32, message: &str) -> ! {
+/// Ends a start that failed, with the reason on stderr and in the log file. A Windows task
+/// has no stderr, so without the log nobody would ever see it (KWB-16).
+fn die(log_file: Option<String>, code: i32, message: &str) -> ! {
     eprintln!("kairos-pty: {message}");
+    record_start_failure(log_file, code, message);
     std::process::exit(code);
+}
+
+/// Adds `startup_failed` to the log file, when there is one. Best effort: a log that cannot
+/// be written must not change the exit code, which kairosd and the service manager read.
+fn record_start_failure(log_file: Option<String>, code: i32, message: &str) {
+    // Without a file `Log` writes to stderr, which has the message already.
+    if log_file.is_none() {
+        return;
+    }
+    if let Ok(log) = log::Log::new(log_file) {
+        log.write("startup_failed", json!({ "code": code, "message": loggable(message) }));
+    }
+}
+
+/// The part of a message the log keeps: 300 characters, as for a panic. SECURITY: a refused command
+/// line is quoted here, so 64 or more hex characters in a row, the shape of the token, are hidden
+/// (CWE-532). JSON escapes line breaks and control characters, so it stays one line (CWE-117).
+fn loggable(message: &str) -> String {
+    let mut kept = String::new();
+    let mut run = String::new();
+    // The added space ends a run at the end of the message; `pop` takes it off again.
+    for c in message.chars().chain([' ']) {
+        if c.is_ascii_hexdigit() {
+            run.push(c);
+            continue;
+        }
+        kept.push_str(if run.len() >= 64 { "[hidden]" } else { &run });
+        run.clear();
+        kept.push(c);
+    }
+    kept.pop();
+    kept.chars().take(300).collect()
+}
+
+/// The value of `--log-file` on a command line that `config::parse` refused. SECURITY: it comes from
+/// the same caller as every other flag, so using it here gives nobody a new right.
+fn log_file_of(args: &[String]) -> Option<String> {
+    let at = args.iter().position(|arg| arg == "--log-file")?;
+    args.get(at + 1).filter(|value| !value.starts_with("--")).cloned()
 }
 
 /// Blocks SIGTERM, SIGINT, and SIGHUP in every thread and waits for them on one
@@ -93,12 +135,13 @@ fn main() {
         println!("{}", version_line());
         return;
     }
-    let config = config::parse(&args).unwrap_or_else(|e| die(EXIT_INVALID_CONFIG, &e));
-    let token = std::fs::read_to_string(&config.token_file).unwrap_or_else(|_| die(EXIT_TOKEN_UNREADABLE, "token file unreadable"));
+    let config = config::parse(&args).unwrap_or_else(|e| die(log_file_of(&args), EXIT_INVALID_CONFIG, &e));
+    let log_file = || config.log_file.clone();
+    let token = std::fs::read_to_string(&config.token_file).unwrap_or_else(|_| die(log_file(), EXIT_TOKEN_UNREADABLE, "token file unreadable"));
     if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-        die(EXIT_TOKEN_UNREADABLE, "token file must hold 64 lowercase hex characters and no newline");
+        die(log_file(), EXIT_TOKEN_UNREADABLE, "token file must hold 64 lowercase hex characters and no newline");
     }
-    let log = Arc::new(log::Log::new(config.log_file.clone()).unwrap_or_else(|_| die(EXIT_INVALID_CONFIG, "log file unwritable")));
+    let log = Arc::new(log::Log::new(log_file()).unwrap_or_else(|_| die(None, EXIT_INVALID_CONFIG, "log file unwritable")));
     // M2-C19 applies to node-pty; this host has no single-thread PTY library to guard (GATES.md G15).
     log.write("pty_thread_guard", json!({ "enabled": false, "library": "portable-pty" }));
     // KAI-166: room for every session's descriptors before anything else is opened (fdlimit.rs).
@@ -109,16 +152,17 @@ fn main() {
     }
     let panic_log = log.clone();
     std::panic::set_hook(Box::new(move |info| {
-        let message: String = info.to_string().chars().take(300).collect();
-        panic_log.write("internal_error", json!({ "message": message }));
+        panic_log.write("internal_error", json!({ "message": loggable(&info.to_string()) }));
         std::process::exit(EXIT_INTERNAL);
     }));
-    let schemas = schema::Schemas::load().unwrap_or_else(|e| die(EXIT_INTERNAL, &e));
+    let schemas = schema::Schemas::load().unwrap_or_else(|e| die(log_file(), EXIT_INTERNAL, &e));
     #[cfg(unix)]
     let stop_set = block_stop_signals();
     let (tx, rx) = std::sync::mpsc::channel();
-    let mut host = host::Host::new(config, token, log, schemas, tx.clone());
+    let mut host = host::Host::new(config, token, log.clone(), schemas, tx.clone());
     if let Err(code) = host.listen() {
+        let message = if code == config::EXIT_ENDPOINT_SERVED { "another host serves the endpoint" } else { "the endpoint cannot be served" };
+        log.write("startup_failed", json!({ "code": code, "message": message }));
         std::process::exit(code);
     }
     #[cfg(unix)]

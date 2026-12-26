@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DEFERRED_TESTS, FAST_TESTS, NEEDS, orphanOutputs, parseFastArgs, selectTests, splitTestPath, TRIGGERS } from "../ci-fast.mjs";
@@ -83,7 +83,7 @@ test("orphanOutputs names dist files whose source is gone and keeps the rest", (
   const put = (path) => { mkdirSync(join(project, path, ".."), { recursive: true }); writeFileSync(join(project, path), ""); };
   for (const path of ["src/kept.ts", "src/ui/View.tsx", "src/types.generated.ts"]) put(path);
   for (const path of ["dist/kept.js", "dist/kept.d.ts", "dist/ui/View.js", "dist/types.generated.js", "dist/gone.js", "dist/gone.d.ts", "dist/ui/Old.js", "dist/data.json"]) put(path);
-  assert.deepEqual(orphanOutputs(project).map((path) => path.slice(project.length + 1)).sort(), ["dist/gone.d.ts", "dist/gone.js", "dist/ui/Old.js"]);
+  assert.deepEqual(orphanOutputs(project).map((path) => path.slice(project.length + 1).replaceAll(sep, "/")).sort(), ["dist/gone.d.ts", "dist/gone.js", "dist/ui/Old.js"]);
   assert.deepEqual(orphanOutputs(join(project, "missing")), []);
 });
 

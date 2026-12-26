@@ -79,7 +79,8 @@ test("kairos development drives the process through development.get and developm
   const gated = await dev("module", "add", "Search");
   assert.equal(gated.code, EXIT.refused);
   assert.equal(gated.err, `Planning guidelines are off for CLI process. Turn them on with \`kairos development ${project} guidelines on\` or in Settings (experimental).\n`);
-  assert.equal((await dev("guidelines", "on")).code, EXIT.ok);
+  const guided = await dev("guidelines", "on");
+  assert.equal(guided.code, EXIT.ok, guided.err);
   const added = await dev("module", "add", "Search", "--json");
   assert.deepEqual(added.json().response.body.process.modules.map((m) => [m.id, m.name, m.file]), [["m1", "Search", "modules/m1-search.md"]]);
   const renamed = await dev("artifact", "technical-design.md", "technical-design-master-plan.md", "--json");

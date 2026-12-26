@@ -34,7 +34,8 @@ export function parseEnv(specs: readonly string[], from: NodeJS.ProcessEnv): Rec
 
 /** The `session.create` body without command_id. */
 export function createBody(input: CreateInput, from: NodeJS.ProcessEnv): Record<string, unknown> {
-  if (input.argv.length === 0) throw new UsageError("session create needs the command to run after --, such as: kairos session create --task T --agent A -- /bin/zsh -l");
+  // The example must work when it is copied, and Windows has no /bin/zsh.
+  if (input.argv.length === 0) throw new UsageError(`session create needs the command to run after --, such as: kairos session create --task T --agent A -- ${process.platform === "win32" ? "powershell.exe" : "/bin/zsh -l"}`);
   return {
     cols: input.cols,
     rows: input.rows,

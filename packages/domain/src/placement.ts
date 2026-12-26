@@ -537,7 +537,7 @@ export function projectRepositories(db: DomainQueryDb, raw: unknown): { project_
     ? db.get("SELECT p.id, p.name FROM tasks t JOIN projects p ON p.id = t.project_id WHERE t.id = ?", args.task_id)
     : typeof args.project_id === "string" ? db.get("SELECT id, name FROM projects WHERE id = ?", args.project_id) : undefined) as { id: string; name: string } | undefined;
   if (project === undefined) return null;
-  const repositories = db.all("SELECT r.id, r.primary_path FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id WHERE pr.project_id = ? ORDER BY instr(r.primary_path, '/scratch-workspaces/') > 0, r.id", project.id) as { id: string; primary_path: string }[];
+  const repositories = db.all("SELECT r.id, r.primary_path FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id WHERE pr.project_id = ? ORDER BY instr(replace(r.primary_path, '\\', '/'), '/scratch-workspaces/') > 0, r.id", project.id) as { id: string; primary_path: string }[];
   // KAI-327: the folder the project was set up in, when it had no repository.
   const folder = (db.get("SELECT path FROM project_folders WHERE project_id = ?", project.id) as { path: string } | undefined)?.path ?? null;
   return { project_id: project.id, project_name: project.name, folder, repositories: repositories.map((r) => ({ repository_id: r.id, primary_path: r.primary_path })) };

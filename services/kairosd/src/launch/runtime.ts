@@ -96,6 +96,8 @@ export interface LaunchRuntimeOptions {
   statusObserver?: CommittedStatusObserver;
   lifecycle?: LaunchLifecycle;
   waitMs?: number;
+  /** KWB-18: the system kairosd runs on (platform-gate.ts); default process.platform. */
+  platform?: string;
   /** The node the Codex hook client runs under; default: kairosd's own. */
   node?: string;
   /** KAI-159: a generation session.suspend_for_restart closed; its terminate or kill exit sleeps (row 12). */
@@ -235,6 +237,7 @@ export class LaunchRuntime {
       // KAI-178: Settings › Maximum agents, read again at every check, and what Auto allows here.
       maxAgents: () => ({ setting: readCoreSettings(options.supportDir)["sessions.max_agents"], auto: autoMaxAgents(totalmem()) }),
       computerName: localComputerName,
+      ...(options.platform === undefined ? {} : { platform: options.platform }),
       ...(options.recordRole === undefined ? {} : { recordRole: options.recordRole }),
     });
     this.terminator = new DurableTerminator({

@@ -9,10 +9,11 @@
 // Every process runs through `Runner`, so tests stub `gh` and `git` (Focus Queue's ProcessRunning).
 import { execFile } from "node:child_process";
 import { constants as FS, lstatSync, realpathSync } from "node:fs";
-import { access, lstat, mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { openNoFollow } from "@kairos/context";
 import { GITHUB_LOGIN as LOGIN, githubRepositoryName, githubSignInCommand, normalizeRemote, PROJECT_SETUP_MESSAGES, TASK_PREFIX_INPUT } from "@kairos/domain";
-import { Gh, gitChildEnvironment } from "@kairos/git";
+import { Gh, gitChildEnvironment, nativePath } from "@kairos/git";
 
 // ---------------------------------------------------------------- processes
 
@@ -216,6 +217,12 @@ export class ProjectSetupService {
     return succeeded(result) ? result.stdout.trim() : null;
   }
 
+  /** The top folder of the repository around `cwd`, or null. Git writes "/" on Windows too; the rest of Kairos compares and shows the system's own spelling. */
+  async #gitRoot(cwd: string): Promise<string | null> {
+    const root = await this.#git(["rev-parse", "--show-toplevel"], cwd);
+    return root === null ? null : nativePath(root);
+  }
+
   /** Focus Queue's `validateFolder`: an existing absolute directory. */
   static async validateFolder(path: string): Promise<void> {
     let ok = false;
@@ -226,7 +233,7 @@ export class ProjectSetupService {
   /** `project.discover`: Git root, remotes and documentation, without changing the folder. */
   async discover(folder: string): Promise<Discovery> {
     await ProjectSetupService.validateFolder(folder);
-    const root = await this.#git(["rev-parse", "--show-toplevel"], folder);
+    const root = await this.#gitRoot(folder);
     const remotes: Discovery["remotes"] = [];
     if (root !== null) {
       const names = (await this.#git(["remote"], root)) ?? "";
@@ -245,7 +252,8 @@ export class ProjectSetupService {
     await ProjectSetupService.validateFolder(draft.folder_path);
     const name = draft.new_folder_name;
     const control = [...name].some((c) => { const code = c.codePointAt(0)!; return code < 0x20 || (code >= 0x7f && code <= 0x9f); });
-    if (name === "" || name !== name.trim() || name === "." || name === ".." || name.includes("/") || name.includes(":") || control) {
+    // SECURITY: "\" is a slash on Windows, so "..\x" would make the folder outside the chosen one (CWE-22).
+    if (name === "" || name !== name.trim() || name === "." || name === ".." || name.includes("/") || (process.platform === "win32" && name.includes("\\")) || name.includes(":") || control) {
       fail(SETUP_TEXT.folderName);
     }
     const target = workingFolder(draft, this.#o.support);
@@ -290,7 +298,7 @@ export class ProjectSetupService {
       // Refuse a changed folder or inherited parent repository before making a remote. A folder
       // made here gets its own repository below, so a parent repository does not block it (KAI-194).
       const checkDirectory = existingDirectory(workspace);
-      const root = draft.folder_mode === "existing" ? await this.#git(["rev-parse", "--show-toplevel"], checkDirectory) : null;
+      const root = draft.folder_mode === "existing" ? await this.#gitRoot(checkDirectory) : null;
       if (root !== null) {
         if (resolved(root) !== resolved(workspace)) fail(SETUP_TEXT.insideRepository);
         if (((await this.#git(["remote"], root)) ?? "") !== "") fail(SETUP_TEXT.hasRemotes);
@@ -312,7 +320,7 @@ export class ProjectSetupService {
     }
     if (repositoryToCreate !== null && this.#o.ghPath !== null) {
       // Never attach origin to an enclosing repository: the workspace must be its own root.
-      const root = await this.#git(["rev-parse", "--show-toplevel"], workspace);
+      const root = await this.#gitRoot(workspace);
       if (root === null || resolved(root) !== resolved(workspace)) {
         if ((await this.#git(["init"], workspace)) === null) fail(SETUP_TEXT.gitInit);
       }
@@ -331,7 +339,7 @@ export class ProjectSetupService {
       draft.create_repository = false;
     }
     if (draft.repository_path === "") {
-      const repository = await this.#git(["rev-parse", "--show-toplevel"], workspace);
+      const repository = await this.#gitRoot(workspace);
       if (repository !== null) draft.repository_path = repository;
     }
     const directory = projectDirectory(support, draft.project_id);
@@ -475,14 +483,16 @@ export function existingDirectory(path: string): string {
   let current = resolve(path);
   for (;;) {
     try { lstatSync(current); return current; } catch { /* walk up */ }
-    if (current === "/") return current;
-    current = dirname(current);
+    const parent = dirname(current);
+    // The top is "/", or on Windows the top of a drive. A drive may not exist, and then the walk never ended.
+    if (parent === current) return current;
+    current = parent;
   }
 }
 
 /** Focus Queue's SafeFileRead without following a symlink: at most `limit` bytes, else throws. */
 async function readLimited(path: string, limit: number): Promise<Buffer> {
-  const handle = await open(path, FS.O_RDONLY | FS.O_NOFOLLOW);
+  const handle = await openNoFollow(path, FS.O_RDONLY);
   try {
     const info = await handle.stat();
     if (!info.isFile()) throw new Error("not a regular file");

@@ -40,9 +40,13 @@ export function copilotText(stdout: string, toolFree = true): string {
   return text;
 }
 
-/** Copilot discovers the existing GitHub credential helper through PATH, unlike its binary lookup. */
+/**
+ * Copilot discovers the existing GitHub credential helper through PATH, unlike its binary lookup.
+ * SECURITY: `/usr/bin` on Windows would be a folder on the current drive that others may create (CWE-426; KWB-28).
+ */
 export function copilotEnvironment<T extends Record<string, string | undefined>>(env: T, executable: string): T & { PATH: string } {
-  return { ...env, PATH: [...new Set([dirname(executable), ...candidateDirs("copilot", env), "/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(delimiter) };
+  const last = process.platform === "win32" ? [] : ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+  return { ...env, PATH: [...new Set([dirname(executable), ...candidateDirs("copilot", env), ...last])].join(delimiter) };
 }
 
 /** Leave room below macOS ARG_MAX for the environment and the other native CLI arguments. */

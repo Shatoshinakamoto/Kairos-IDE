@@ -75,6 +75,10 @@ async function readyAs(owner, support, sock, deadlineMs) {
 const PERMISSION = /permission denied|operation not permitted|EACCES/i;
 
 export async function runDrill({ user = "nobody", runner = "sudo" } = {}) {
+  // Everything here is sudo, nc and the modes of a socket file. On Windows kairosd listens on a named pipe, and
+  // that pipe is not yet closed to other accounts (row KWB-29 of the plan). A drill for it belongs to that work:
+  // until then this fails and says why, so that nobody reads a skipped check as a protection that is there.
+  if (process.platform === "win32") throw new Error("SC8 is not proven on Windows: the pipe of kairosd is not closed to other accounts yet (KWB-29), and this drill knows only sudo and socket files");
   // realpath: /tmp is a link to /private/tmp on macOS.
   const base = mkdtempSync(join(realpathSync("/tmp"), "kai010-sc8-"));
   chmodSync(base, 0o755);

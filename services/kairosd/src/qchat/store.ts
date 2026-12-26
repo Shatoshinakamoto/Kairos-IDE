@@ -7,8 +7,9 @@
 // Focus Queue keeps the same split (queue-chat-tabs.json, one transcript per conversation key, and a
 // folder per running turn), so a restart restores tabs, transcripts, and turns still running.
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { replaceFileSync } from "@kairos/domain";
 import {
   conversationKey, isQChatProvider, parseConversationKey, QCHAT_ESCALATION_REASONS, QCHAT_ID_PATTERN, QCHAT_LIMITS, QCHAT_MAIN_TAB, QCHAT_ORCHESTRATOR_TAB, QCHAT_ORCHESTRATOR_TAB_ID, QCHAT_WATCH,
   type QChatEscalation, type QChatMessage, type QChatMode, type QChatProvider, type QChatScope, type QChatTab, type QChatWatchReason,
@@ -68,7 +69,7 @@ function writeAtomic(path: string, text: string): void {
   const temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
   try {
     writeFileSync(temp, text, { mode: 0o600, flag: "wx" });
-    renameSync(temp, path);
+    replaceFileSync(temp, path, { longest: 80 });
   } catch (error) {
     rmSync(temp, { force: true });
     throw error;

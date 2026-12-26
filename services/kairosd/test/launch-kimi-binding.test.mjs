@@ -1,17 +1,16 @@
 // KAI-105: the Kimi binding hands the transcript driver the Kimi home and selects the 2.8 entry.
 // A fake binary prints the version, so no real Kimi runs.
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { kimiBinding } from "../dist/launch/kimi.js";
+import { fakeProgram } from "./fake-cli.mjs";
 
 function fakeKimi(version) {
   const dir = mkdtempSync(join(tmpdir(), "fake-kimi-"));
-  const bin = join(dir, "kimi");
-  writeFileSync(bin, `#!/bin/sh\necho ${version}\n`);
-  chmodSync(bin, 0o755);
+  const bin = fakeProgram(join(dir, "kimi"), `console.log("${version}")`);
   return { bin, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 const input = (bin) => ({ session_id: "0193a0c0-0000-7000-8000-0000000000aa", runtime_epoch: 1, cwd: "/tmp", options: { binary: bin } });
@@ -21,7 +20,7 @@ test("prepare names the Kimi home: KIMI_CODE_HOME when set, else ~/.kimi-code", 
   t.after(done);
   const env = { PATH: "/usr/bin:/bin", HOME: "/Users/someone" };
   const plain = await kimiBinding({ env }).prepare(input(bin));
-  assert.equal(plain.provider_home, "/Users/someone/.kimi-code");
+  assert.equal(plain.provider_home, join("/Users/someone", ".kimi-code"));
   assert.equal(plain.version, "2.8.1");
   assert.equal(plain.entry.version_range, ">=2.8.1 <2.9.0");
   assert.ok(plain.entry && kimiBinding({ env }).adapter.transcriptSource(plain.entry), "2.8.1 launches read the wire log");

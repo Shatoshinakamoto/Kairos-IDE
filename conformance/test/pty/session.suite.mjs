@@ -1,5 +1,6 @@
 // SE: the session table, release, retention, and epoch checks (M2 sections 6 and 7.7).
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { LIMITS } from "../../pty/lib/client.mjs";
 import { assertClean, childSpawn, spawnChild, startHost } from "../../pty/lib/harness.mjs";
@@ -21,7 +22,8 @@ describe("session table", () => {
     const running = await spawnChild(c, "sleep");
     const exited = await spawnChild(c, "exit", ["4"]);
     await c.waitExit(exited.key);
-    const failed = childSpawn("exit", ["0"], { cwd: "/nonexistent-kairos-se01" });
+    // resolve: on Windows only a path with a drive is absolute.
+    const failed = childSpawn("exit", ["0"], { cwd: resolve("/nonexistent-kairos-se01") });
     await c.expectError("pty.spawn", failed, "E_SPAWN_FAILED", "fixture");
     const list = await c.request("session.list", {});
     assert.equal(list.host_instance_id, c.welcome.host_instance_id);
@@ -43,7 +45,7 @@ describe("session table", () => {
     await c.request("pty.terminate", { ...live.key, grace_ms: 0 });
     await c.waitExit(live.key);
     assert.deepEqual(await c.request("session.release", live.key), {});
-    const failed = childSpawn("exit", ["0"], { cwd: "/nonexistent-kairos-se02" });
+    const failed = childSpawn("exit", ["0"], { cwd: resolve("/nonexistent-kairos-se02") });
     await c.expectError("pty.spawn", failed, "E_SPAWN_FAILED", "fixture");
     await c.request("session.release", { session_id: failed.session_id, runtime_epoch: 1 });
     const ids = new Set((await c.request("session.list", {})).sessions.map((s) => s.session_id));

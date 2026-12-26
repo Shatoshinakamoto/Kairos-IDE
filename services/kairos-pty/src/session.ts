@@ -8,6 +8,18 @@ import * as nodePty from "node-pty";
 import { Ring, type Dims, type ExitRecord } from "./ring.js";
 import type { Log } from "./log.js";
 
+/**
+ * Lets go of what node-pty keeps open on Windows after a child ended: its reading thread and the input pipe. Without this every ended terminal
+ * leaves a thread behind for the life of the host. Its public kill() is no way out: it starts a helper process and then ends the child's old
+ * process number, which may belong to another program by now. These parts are internal, and pinned with the version (1.2.0-beta.18).
+ */
+function releaseWindowsPty(pty: nodePty.IPty): void {
+  if (process.platform !== "win32") return;
+  const agent = (pty as unknown as { _agent?: { _conoutSocketWorker?: { dispose(): void }; inSocket?: { destroy(): void } } })._agent;
+  agent?._conoutSocketWorker?.dispose();
+  agent?.inSocket?.destroy();
+}
+
 export type SessionState = "spawning" | "running" | "terminating" | "exiting" | "exited" | "failed";
 export type Fidelity = "declared" | "gap" | "none";
 export type Palette = { fg: string; bg: string; cursor: string; ansi: string[] };
@@ -62,6 +74,8 @@ export class Session {
   dims: Dims;
   state: SessionState = "spawning";
   pid: number | null = null;
+  /** Settled when `pid` holds the child's number, or the child is gone. Null where node-pty knows the number at once; on Windows it says 0 for a moment. */
+  numbered: Promise<void> | null = null;
   readonly startedAt = new Date().toISOString();
   leaseGen: number;
   lastInputSeq = 0;
@@ -140,12 +154,21 @@ export class Session {
       encoding: null,
     } as nodePty.IPtyForkOptions);
     this.pty = pty;
-    this.pid = pty.pid;
+    this.pid = pty.pid > 0 ? pty.pid : null;
     // node-pty 1.1.0 reports EOF only as EIO on its internal read stream. Seeing
     // it is the one way to tell EOF from node-pty closing the stream itself
     // 200 ms after exit, which is what output_complete must distinguish.
     const socket = (pty as unknown as { _socket?: NodeJS.EventEmitter & { destroyed?: boolean } })._socket;
     this.socket = socket ?? null;
+    if (!(pty.pid > 0)) {
+      this.numbered = new Promise((resolve) => {
+        socket?.once("ready_datapipe", () => {
+          this.pid = pty.pid;
+          resolve();
+        });
+        pty.onExit(() => resolve());
+      });
+    }
     this.holdMaster((pty as unknown as { _fd?: number })._fd);
     socket?.on("error", (error: NodeJS.ErrnoException) => {
       if (error.code === "EIO" || String(error.message).includes("EIO")) {
@@ -158,6 +181,7 @@ export class Session {
     pty.onData((data) => onData(data as unknown as Buffer));
     pty.onExit(({ exitCode, signal }) => {
       this.pty = null;
+      releaseWindowsPty(pty);
       onExit(exitCode, signal);
     });
   }

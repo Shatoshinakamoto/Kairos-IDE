@@ -100,6 +100,8 @@ export async function ttyOf(pid: number): Promise<string | null> {
  * guarded, as in the Rust host (procs.rs).
  */
 export function sessionTree(table: readonly ProcRow[], rootPid: number, tty: string | null, exclude: number): number[] {
+  // SECURITY: without a real number there is no session to look for. On Windows 0 is the parent of the system's own processes (CWE-20).
+  if (!(rootPid > 0)) return [];
   const members = new Set<number>();
   for (const row of table) {
     if (row.pid === rootPid || (tty !== null && row.tty === tty) || row.pgid === rootPid) {
@@ -123,6 +125,8 @@ export function sessionTree(table: readonly ProcRow[], rootPid: number, tty: str
 
 export function signalAll(pids: readonly number[], signal: NodeJS.Signals): void {
   for (const pid of pids) {
+    // SECURITY: 0 means "this program" on Windows and "my own group" elsewhere, so the host would end itself and every terminal (CWE-20).
+    if (!(pid > 0)) continue;
     try {
       process.kill(pid, signal);
     } catch {

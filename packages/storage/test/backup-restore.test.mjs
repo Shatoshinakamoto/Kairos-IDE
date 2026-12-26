@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import Database from "better-sqlite3";
 import { APPLICATION_ID, checkDatabaseFile, listBackups, openStorage, planRetention, restoreDatabase, retentionPolicy, storagePaths, sweepBackups } from "@kairos/storage";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { HANDLERS, SHIPPED_VERSION, lock, meta, sha256File, tempSupport, writeUpgradeMigrations } from "./helpers.mjs";
 
 /** KAI-187: every database carries the built-in All project (migration 0023), beside the ones a test creates. */
@@ -122,9 +123,9 @@ test("restore drill: a corrupted live database is replaced by the backup, checke
   assert.equal(report.restored.tables.projects, 3 + BUILT_IN_PROJECTS, "state as of the backup");
   assert.equal(report.restored.tables.events, 3); assert.equal(report.restored.tables.command_receipts, 3);
   assert.equal(sha256File(join(report.preserved, "kairos.db")), damaged, "the damaged original is kept for diagnostics");
-  assert.equal(statSync(report.reportPath).mode & 0o777, 0o600);
+  // Windows has no file modes: the support folder's access list keeps other accounts out there (kairosd windows-acl.ts).
+  if (!IS_WINDOWS) for (const path of [report.reportPath, db]) assert.equal(statSync(path).mode & 0o777, 0o600);
   assert.deepEqual(JSON.parse(readFileSync(report.reportPath, "utf8")).outcome, "restored");
-  assert.equal(statSync(db).mode & 0o777, 0o600);
   // The restored database opens through the ordinary path and takes writes.
   const storage = await open(dir);
   try {

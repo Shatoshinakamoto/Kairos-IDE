@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { HASH_CHUNK_BYTES, resolveArtifact } from "@kairos/domain";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 const base = mkdtempSync(join(tmpdir(), "kairos-artifacts-"));
 after(() => rmSync(base, { recursive: true, force: true }));
@@ -23,8 +24,9 @@ const put = (path, body = `content of ${path}`) => {
 put(join(outside, "secret.txt"));
 symlinkSync(outside, join(workspace, "linked-dir"));
 symlinkSync(join(outside, "secret.txt"), join(workspace, "evidence", "link.txt"));
+// A FIFO is a file on Mac and Linux. Windows has none: its pipes live in \\.\pipe, outside every folder.
 const fifo = join(workspace, "evidence", "pipe");
-assert.equal(spawnSync("mkfifo", [fifo]).status, 0, "mkfifo");
+if (!IS_WINDOWS) assert.equal(spawnSync("mkfifo", [fifo]).status, 0, "mkfifo");
 const roots = { workspace, task };
 
 test("M8-C6: stage artifacts that are absent, missing, or fail containment are refused and never hashed", () => {
@@ -46,7 +48,7 @@ test("M8-C6: stage artifacts that are absent, missing, or fail containment are r
     [{ path: "evidence" }, "not_regular"],
     [{ path: "evidence/deep" }, "not_regular"],
     [{ path: join(task, "evidence") }, "not_regular"],
-    [{ path: "evidence/pipe" }, "not_regular"],
+    IS_WINDOWS ? [{ path: "\\\\.\\pipe\\kairos-artifacts-none" }, "escapes"] : [{ path: "evidence/pipe" }, "not_regular"],
     [{ path: "." }, "escapes"],
     [{ path: workspace }, "escapes"],
   ];
@@ -141,7 +143,7 @@ test("race: a file replaced at a new inode between walk and open is refused (the
   assert.match(got.reason, /changed/);
 });
 
-test("race: the file swapped for a FIFO is refused without blocking the open", () => {
+test("race: the file swapped for a FIFO is refused without blocking the open", { skip: IS_WINDOWS && "Windows has no FIFO that could take a file's place in a folder" }, () => {
   const f = raceFixture();
   const got = resolveArtifact({ path: f.rel }, roots, {
     beforeOpen: () => {

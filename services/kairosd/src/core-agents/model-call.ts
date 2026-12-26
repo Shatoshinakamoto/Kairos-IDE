@@ -108,7 +108,8 @@ export const runModel: ModelRun = (argv, stdin, options) =>
     child.on("close", (code) => {
       if (code === 0) finish(null);
       else {
-        const redact = options.redactErrors === true || basename(argv[0]!) === "copilot";
+        // SECURITY: Copilot repeats the prompt on stdout, and it must not reach a log (CWE-532). On Windows the program is copilot.exe or copilot.cmd.
+        const redact = options.redactErrors === true || /^copilot(?:\.exe|\.cmd)?$/i.test(basename(argv[0]!));
         const detail = redact ? (/authentication information|sign.in|not logged/i.test(stderr) ? "authentication required" : "") : oneLine(stderr || stdout, 200);
         finish(new ModelCallError(`${basename(argv[0]!)} exited ${String(code)}${detail ? `: ${detail}` : ""}`));
       }

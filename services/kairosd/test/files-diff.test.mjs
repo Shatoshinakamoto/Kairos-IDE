@@ -5,16 +5,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, watch, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Git, gitChildEnvironment } from "@kairos/git";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { cliDiffGit, createDiffService, DIFF_MAX_FILES } from "../dist/files-api/index.js";
 import { createHash } from "node:crypto";
+import { findProgram, IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { code, filesFixture } from "./files-helpers.mjs";
 
 const T = { timeout: 120_000 };
-const GIT = process.env["KAIROS_GIT"] ?? "/usr/bin/git";
+const GIT = process.env["KAIROS_GIT"] ?? (IS_WINDOWS ? findProgram("git") : "/usr/bin/git");
 const ENV = { ...gitChildEnvironment(process.env, {}, null), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" };
 const git = (cwd, ...args) => execFileSync(GIT, args, { cwd, env: ENV, encoding: "utf8" }).trim();
 const frameBytes = (body) => Buffer.byteLength(JSON.stringify({ v: 1, kind: "res", id: uuidv7(), type: "file.diff", ok: true, body }));
@@ -158,7 +160,7 @@ test("file.diff keeps Lane 2's root and path rules: workspace roots only, no tra
   const link = await f.diff({ path: "link.md" });
   assert.equal(link.work_text, "README.md");
   assert.ok((await f.diff()).files.some((e) => e.path === "link.md" && e.additions === 1));
-  symlinkSync("/tmp", join(f.w, "escape"));
+  symlinkSync(tmpdir(), join(f.w, "escape"), "junction");
   await assert.rejects(f.diff({ path: "escape/x.txt" }), code("E_PATH_SYMLINK"));
 });
 
@@ -323,9 +325,11 @@ test("review nit: core.fsmonitor never runs under file.diff", T, async (t) => {
   const f = await diffFixture(t);
   const marker = join(f.w, "..", "fsmonitor-ran");
   const hook = join(f.w, "..", "fsmonitor.sh");
-  writeFileSync(hook, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`);
+  // Git gives this setting to its own shell, on Windows too. A shell drops "\", and a small Git has no `touch`.
+  const forShell = (path) => (IS_WINDOWS ? path.replaceAll("\\", "/") : path);
+  writeFileSync(hook, `#!/bin/sh\n: >"${forShell(marker)}"\nexit 1\n`);
   chmodSync(hook, 0o755);
-  git(f.w, "config", "core.fsmonitor", hook);
+  git(f.w, "config", "core.fsmonitor", forShell(hook));
   writeFileSync(join(f.w, "README.md"), "changed\n");
   await f.diff();
   await f.diff({ path: "README.md" });

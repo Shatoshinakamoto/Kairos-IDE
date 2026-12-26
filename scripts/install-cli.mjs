@@ -13,6 +13,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { executableName, fileManifest, LABELS, NODE_VERSION, placeKairosServices, placeReportFailure, shellQuote, signRuntime, stageBenchmarkResults, stageRuntime, syncStableExec, verifyManifest } from "./cli-runtime.mjs";
+import { IDENTITY } from "./fork-identity.mjs";
 import { selectManager } from "./service-manager/index.mjs";
 import * as launchd from "./service-manager/launchd.mjs";
 import { waitUnloaded } from "./service-manager/launchd.mjs";
@@ -83,8 +84,8 @@ const COMMAND_MARK = "Kairos command, written by scripts/install-cli.mjs";
  */
 export function windowsCommands(version) {
   return {
-    "kairos.cmd": `@rem ${COMMAND_MARK}\r\n@"%LOCALAPPDATA%\\Kairos\\runtime\\${version}\\bin\\kairos.cmd" %*\r\n`,
-    kairos: `#!/bin/sh\n# ${COMMAND_MARK}\nexec "$(cygpath -u "$LOCALAPPDATA")/Kairos/runtime/${version}/bin/kairos" "$@"\n`,
+    "kairos.cmd": `@rem ${COMMAND_MARK}\r\n@"%LOCALAPPDATA%\\${IDENTITY.supportFolder}\\runtime\\${version}\\bin\\kairos.cmd" %*\r\n`,
+    kairos: `#!/bin/sh\n# ${COMMAND_MARK}\nexec "$(cygpath -u "$LOCALAPPDATA")/${IDENTITY.supportFolder}/runtime/${version}/bin/kairos" "$@"\n`,
   };
 }
 
@@ -462,7 +463,8 @@ export async function reportStageFailure(error, repo = REPO) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+// The real path: Node resolves links for import.meta.url, so a start through a linked folder did nothing and ended with 0.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     const options = parseArgs(process.argv.slice(2));
     if (options.help) process.stdout.write(USAGE);

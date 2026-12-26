@@ -1,6 +1,7 @@
 // KAI-091 Lane 4, M18 viewers and app composition: evidence order, the
 // visible-only file.stat poll (at most every 2 s, never overlapping), the
 // document and evidence views, and the App pieces the workbench composes.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";

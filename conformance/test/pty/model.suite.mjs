@@ -149,7 +149,7 @@ describe("model channel", () => {
     await control.set({ stall: false });
     await c.waitExit(kid.key, 30_000);
     const expected = createHash("sha256").update(Buffer.concat([payload(size, 12), Buffer.from(":DONE")])).digest("hex");
-    assert.equal(createHash("sha256").update(kid.stream.output).digest("hex"), expected, "M2 §13: no bytes lost");
+    assert.equal(createHash("sha256").update(kid.stream.written).digest("hex"), expected, "M2 §13: no bytes lost");
     assert.equal(kid.stream.overruns.length, 0);
   });
 

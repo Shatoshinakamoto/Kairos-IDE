@@ -109,7 +109,8 @@ export function observe(before, after, outsideBefore, outsideAfter) {
 }
 
 function collect(rel, prior, added, mode, obs) {
-  if (mode !== 0o600) obs.modeViolations++;
+  // Windows has no file modes, and Node reports 666 for every file there. The folder in the user's profile, which other accounts cannot read, protects the file instead.
+  if (process.platform !== "win32" && mode !== 0o600) obs.modeViolations++;
   let text = added;
   if (prior.length > 0 && !prior.endsWith("\n") && text.startsWith("\n")) text = text.slice(1);
   if (!text.endsWith("\n")) obs.partialLines++;

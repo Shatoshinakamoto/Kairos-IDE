@@ -3,9 +3,12 @@
 // never authority (M6 section 8): every trigger runs the same full rescan.
 
 import { createHash, randomUUID } from "node:crypto";
-import { constants, watch, type FSWatcher } from "node:fs";
-import { lstat, open, readFile, rename, rm } from "node:fs/promises";
+import { constants, type FSWatcher } from "node:fs";
+import { lstat, open, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { openNoFollow } from "../open-no-follow.js";
+import { replaceFile } from "../replace-file.js";
+import { watchFolder } from "../watch-folder.js";
 import type { FileIndex, ScopeFacts } from "./file-index.js";
 import { classifyPath, ensureLayout, expectedEntries, renderGenerated, type EnsureResult, type LayoutEntry, type LayoutInput } from "./layout.js";
 import { reconcile, type RescanReport } from "./reconcile.js";
@@ -13,6 +16,8 @@ import { scanContextFiles } from "./scan.js";
 
 export type RescanReason = "startup" | "reconnect" | "watcher-gap" | "watcher-hint" | "ensure" | "manual";
 
+/** How often a lost watcher is tried again. */
+const REWATCH_MS = 30_000;
 /** More hints than this in one window means the watcher cannot be trusted: do a full rescan, as for a gap. */
 export const HINT_OVERFLOW = 1024;
 /** A steady stream of hints is rescanned at least this often. */
@@ -161,23 +166,49 @@ export class ContextFiles {
    * `<support>` would otherwise rescan on every line it writes. Returns a function that stops it.
    */
   watch(): () => void {
-    let watcher: FSWatcher;
-    try {
-      watcher = watch(this.support, { recursive: true, persistent: false }, (_event, name) => {
-        const relative = name === null ? "" : String(name).replaceAll("\\", "/");
-        if (relative === "" || WATCHED_ROOTS.some((root) => relative === root || relative.startsWith(`${root}/`))) {
-          this.hint(relative);
-        }
-      });
-    } catch {
+    let watcher: FSWatcher | null = null;
+    let again: NodeJS.Timeout | null = null;
+    let stopped = false;
+    /** After the watcher was lost: watch the folder again as soon as it is back. */
+    const later = (): void => {
+      if (stopped) return;
+      again = setTimeout(() => {
+        if (start()) this.#background("watcher-gap");
+        else later();
+      }, REWATCH_MS);
+      again.unref();
+    };
+    const start = (): boolean => {
+      try {
+        watcher = watchFolder(this.support, { recursive: true, persistent: false }, (_event, name) => {
+          const relative = name === null ? "" : name.replaceAll("\\", "/");
+          if (relative === "" || WATCHED_ROOTS.some((root) => relative === root || relative.startsWith(`${root}/`))) {
+            this.hint(relative);
+          }
+        }, (deleted) => {
+          // SECURITY: a deleted folder would keep a processor core busy (CWE-835), see watch-folder.ts.
+          watcher = null;
+          this.#hints.clear();
+          // With the folder gone, no rescan now, also none that is already waiting: it would take every file for
+          // deleted. Any other failure is made good at once, as before.
+          if (deleted) this.#cancelHintTimer();
+          else this.#background("watcher-gap");
+          later();
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (!start()) {
       this.#background("watcher-gap");
-      return () => {};
+      later();
     }
-    watcher.on("error", () => {
-      this.#hints.clear();
-      this.#background("watcher-gap");
-    });
-    return () => watcher.close();
+    return () => {
+      stopped = true;
+      if (again !== null) clearTimeout(again);
+      watcher?.close();
+    };
   }
 
   /** Runs one full rescan. Triggers that arrive mid-scan coalesce into one follow-up scan. */
@@ -262,7 +293,7 @@ export class ContextFiles {
     }
     let outcome: GeneratedWrite;
     if (!present) {
-      const handle = await open(absolute, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      const handle = await openNoFollow(absolute, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
       try {
         await handle.writeFile(content, "utf8");
         await handle.sync();
@@ -291,7 +322,7 @@ export class ContextFiles {
         await rm(temp, { force: true });
         return "kept-disk";
       }
-      await rename(temp, absolute);
+      await replaceFile(temp, absolute, async () => sha256(await readFile(absolute)) === current);
       outcome = "replaced";
     }
     this.#written.set(path, sha256(content));

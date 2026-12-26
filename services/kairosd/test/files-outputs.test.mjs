@@ -69,7 +69,7 @@ test("file.outputs.list: files at every depth, newest first, path breaking ties;
   mkdirSync(join(f.outputs, ".git"));
   writeFileSync(join(f.outputs, ".git", "HEAD"), "ref");
   symlinkSync(join(f.task, "plan.md"), join(f.outputs, "plan-link.md"));
-  symlinkSync(join(f.outputs, "runs"), join(f.outputs, "runs-link"));
+  symlinkSync(join(f.outputs, "runs"), join(f.outputs, "runs-link"), "junction");
   const listed = await f.call("file.outputs.list", { task_id: f.taskId });
   assert.equal(listed.exists, true);
   assert.equal(listed.truncated, false);
@@ -116,7 +116,7 @@ test("file.outputs.read: path relative to outputs/, file.read's response; confin
   await assert.rejects(f.call("file.outputs.read", { task_id: f.taskId, path: join(f.task, "plan.md") }), code("E_PATH_TRAVERSAL"));
   // A symlink out of outputs/ is refused even when it stays inside the task folder (file.read on the task root would allow it).
   symlinkSync(join(f.task, "plan.md"), join(f.outputs, "plan-link.md"));
-  symlinkSync(f.task, join(f.outputs, "task-link"));
+  symlinkSync(f.task, join(f.outputs, "task-link"), "junction");
   symlinkSync("/etc/hosts", join(f.outputs, "hosts.md"));
   await assert.rejects(f.call("file.outputs.read", { task_id: f.taskId, path: "plan-link.md" }), code("E_PATH_SYMLINK"));
   await assert.rejects(f.call("file.outputs.read", { task_id: f.taskId, path: "task-link/data.md" }), code("E_PATH_SYMLINK"));
@@ -135,7 +135,7 @@ test("file.outputs.*: outputs/ that is a symlink or a file is refused, never fol
   const elsewhere = join(f.base, "elsewhere");
   mkdirSync(elsewhere);
   writeFileSync(join(elsewhere, "REPORT.md"), "not the task's");
-  symlinkSync(elsewhere, f.outputs);
+  symlinkSync(elsewhere, f.outputs, "junction");
   await assert.rejects(f.call("file.outputs.list", { task_id: f.taskId }), code("E_PATH_SYMLINK"));
   await assert.rejects(f.call("file.outputs.read", { task_id: f.taskId, path: "REPORT.md" }), code("E_PATH_SYMLINK"));
   await assert.rejects(f.call("file.outputs.open", { command_id: uuidv7(), task_id: f.taskId, path: "REPORT.md", action: "reveal" }), code("E_PATH_SYMLINK"));

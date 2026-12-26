@@ -4,12 +4,15 @@
 // held open past 30 s keep one command_id and make one runtime; an operation in
 // review stops retrying and shows "Needs a human" (M15 section 6.5).
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import { relaunchPlan, relaunchRuntime } from "../dist/renderer/launch-options.js";
 import { CommandError, runCommand } from "../dist/renderer/commands.js";
 
 const RUNTIME = { session_id: "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708195", runtime_epoch: 2 };
 const DIMS = { cols: 100, rows: 30 };
+// An absolute path of this system: with a drive letter on Windows, unchanged elsewhere.
+const BINARY = resolve("/abs/bin/x");
 
 test("generic Relaunch goes through session.resume with only the session_id (kairosd reruns the recorded argv)", () => {
   const plan = relaunchPlan({ provider: "generic", taskId: "t1", agentId: "a1", runtime: RUNTIME, field: "" });
@@ -20,9 +23,9 @@ test("generic Relaunch goes through session.resume with only the session_id (kai
 
 test("codex and kimi Relaunch go through session.create with agent_id; blank runs the installed CLI, a typed binary must be absolute", () => {
   for (const provider of ["codex", "kimi"]) {
-    const plan = relaunchPlan({ provider, taskId: "t1", agentId: "a1", runtime: RUNTIME, field: " /abs/bin/x " });
+    const plan = relaunchPlan({ provider, taskId: "t1", agentId: "a1", runtime: RUNTIME, field: ` ${BINARY} ` });
     assert.equal(plan.type, "session.create", provider);
-    assert.deepEqual(plan.body("c1", DIMS), { command_id: "c1", task_id: "t1", agent_id: "a1", provider, provider_options: { binary: "/abs/bin/x", argv: [] }, ...DIMS });
+    assert.deepEqual(plan.body("c1", DIMS), { command_id: "c1", task_id: "t1", agent_id: "a1", provider, provider_options: { binary: BINARY, argv: [] }, ...DIMS });
     assert.deepEqual(relaunchPlan({ provider, taskId: "t1", agentId: "a1", runtime: RUNTIME, field: "" }).body("c1", DIMS).provider_options, { argv: [] }, "KAI-099: kairosd resolves the installed CLI");
     assert.deepEqual(relaunchPlan({ provider, taskId: "t1", agentId: "a1", runtime: RUNTIME, field: "", flags: ["-m", "m1"] }).body("c1", DIMS).provider_options, { argv: ["-m", "m1"] }, "Relaunch keeps the remembered model");
     assert.equal(relaunchPlan({ provider, taskId: "t1", agentId: "a1", runtime: RUNTIME, field: "x" }).ok, false, "a bare name is never sent");
@@ -78,7 +81,7 @@ test("M15-C9: 20 Resumes and 20 Relaunches held past 30 s each make exactly one 
   const plans = [
     ...Array.from({ length: 20 }, () => ({ type: "session.resume", body: (c) => ({ command_id: c, session_id: RUNTIME.session_id }) })),
     ...Array.from({ length: 10 }, () => relaunchPlan({ provider: "generic", taskId: "t1", agentId: "a1", runtime: RUNTIME, field: "" })),
-    ...Array.from({ length: 10 }, () => relaunchPlan({ provider: "codex", taskId: "t1", agentId: "a1", runtime: RUNTIME, field: "/abs/codex" })),
+    ...Array.from({ length: 10 }, () => relaunchPlan({ provider: "codex", taskId: "t1", agentId: "a1", runtime: RUNTIME, field: BINARY })),
   ];
   for (const plan of plans) {
     const kairosd = fakeKairosd({ holdMs: 31_000 });

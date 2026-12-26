@@ -3,9 +3,9 @@
 // snapshot reads them here (M4 section 7.5). Phase 1 accepts only scope "host" with open true;
 // anything else is E_INVALID_ARGUMENT, not E_SCHEMA (state.schema.json).
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { NOTICE_FILE_MAX_BYTES, type AttentionCursor, type AttentionRecord, type CapturedStatusInputs } from "@kairos/domain";
+import { replaceFile, NOTICE_FILE_MAX_BYTES, type AttentionCursor, type AttentionRecord, type CapturedStatusInputs } from "@kairos/domain";
 import { SENT_LIMITS, kspError } from "@kairos/ksp/ksp";
 import { KspFailure, failWith, type HandlerRegistry } from "./handlers.js";
 import { receipted, type ReceiptedStorage } from "./receipted.js";
@@ -75,7 +75,7 @@ async function storeNoticeFile(support: string, key: string, commandId: string, 
   const target = join(dir, file.name);
   const temp = join(dir, `.${file.name}.${process.pid}.tmp`);
   await writeFile(temp, bytes, { mode: 0o600 });
-  await rename(temp, target);
+  await replaceFile(temp, target);
   return { name: file.name, path: `notices/${commandId}/${file.name}`, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), source_path: file.source_path };
 }
 

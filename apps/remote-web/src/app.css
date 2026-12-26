@@ -52,6 +52,8 @@ h1 { font-size: 24px; margin: 8px 0; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-dim); margin: 20px 4px 8px; display: flex; align-items: center; gap: 8px; }
 .dim { color: var(--fg-dim); }
 .fine { font-size: 13px; }
+.source-note { margin: 24px 0 8px; overflow-wrap: anywhere; }
+.source-note a { color: var(--accent); }
 .mono { font-family: Menlo, ui-monospace, monospace; font-size: 14px; }
 .error { color: var(--bad); }
 .note { color: var(--warn); }

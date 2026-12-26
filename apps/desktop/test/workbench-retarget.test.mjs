@@ -3,6 +3,7 @@
 // changes") swaps the mode's panels for that agent's in place, closes the other worktree's files,
 // and keeps lane B's file-focus sizing for the next file. The agent already shown changes nothing.
 // The snapshot's shownAgentId (the toolbar badge) always names the agent the Changes list shows.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SELECTED_AGENT_KEY, WorkbenchController } from "../dist/renderer/workbench/controller.js";

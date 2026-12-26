@@ -8,7 +8,8 @@
 // which keeps one screen per viewer.
 import { isAppProject } from "@kairos/domain/project-rules";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { BridgeContext, hostBridge, type DaemonStatus, type KairosBridge } from "./bridge.js";
+import { BridgeContext, hostBridge, type KairosBridge } from "./bridge.js";
+import { CoordinatorStart, STARTING, type StartView } from "./coordinator-start.js"; // KWB-13
 import { ListModel, type ListState } from "./load.js";
 import { joinDisplayParts } from "@kairos/domain/format-status";
 import { PlacementList } from "./queue/PlacementList.js";
@@ -86,47 +87,30 @@ export function windowIdFor(label: string | null): string {
   return label !== null && label.startsWith("workbench-") ? label : MAIN_WINDOW_ID;
 }
 
-function DaemonGate(props: { bridge: KairosBridge; onReady: () => void }) {
+/** What stands in for the workbench until kairosd is ready. Every state but a short start offers Retry (coordinator-start.ts). */
+export function DaemonGate(props: { bridge: KairosBridge; onReady: () => void }) {
   const { bridge, onReady } = props;
-  const [status, setStatus] = useState<DaemonStatus | null>(null);
+  const [view, setView] = useState<StartView>(STARTING);
+  const start = useRef<CoordinatorStart | null>(null);
   useEffect(() => {
-    let cancelled = false;
-    void bridge.daemon.status().then((s) => {
-      if (cancelled) return;
-      setStatus(s);
-      if (s.state === "ready") onReady();
-    }).catch((error: unknown) => {
-      if (!cancelled) setStatus({ state: "failed", remediation: (error as Error).message });
-    });
-    return () => {
-      cancelled = true;
-    };
+    const opened = new CoordinatorStart(bridge.daemon, { local: deviceAccess(bridge).kind === "local", onView: setView, onReady });
+    start.current = opened;
+    opened.open();
+    return () => opened.dispose();
   }, [bridge, onReady]);
-  if (status === null || status.state === "starting" || status.state === "recovering") {
-    return <div className="pane-empty">Coordinator starting…</div>;
-  }
-  if (status.state !== "ready") {
-    return (
-      <div className="pane-empty">
-        <div>
-          <p>Coordinator unavailable</p>
-          <p className="muted">{status.remediation ?? "kairosd is not running."}</p>
-          <button
-            onClick={() => {
-              setStatus({ state: "starting", remediation: null });
-              void bridge.daemon.ensureStarted().then((s) => {
-                setStatus(s);
-                if (s.state === "ready") onReady();
-              }).catch((error: unknown) => setStatus({ state: "failed", remediation: (error as Error).message }));
-            }}
-          >
-            Retry
-          </button>
-        </div>
+  if (view.state === "ready") return null;
+  const note = view.state === "starting" ? view.note : view.reason;
+  if (note === null) return <div className="pane-empty">Coordinator starting…</div>;
+  return (
+    <div className="pane-empty">
+      {/* A reason can name a long path, which has no place to break by itself. */}
+      <div role="status" style={{ maxWidth: 560, overflowWrap: "anywhere" }}>
+        <p>{view.state === "starting" ? "Coordinator starting…" : "Coordinator unavailable"}</p>
+        <p className="muted">{note}</p>
+        {view.state === "unavailable" || view.late ? <button onClick={() => start.current?.retry()}>Retry</button> : null}
       </div>
-    );
-  }
-  return null;
+    </div>
+  );
 }
 
 function browserStorage(): KeyValueStore | null {

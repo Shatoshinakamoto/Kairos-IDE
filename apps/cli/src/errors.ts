@@ -90,8 +90,14 @@ export function explainError(error: KspErr): string {
   return OWNER_CODES.has(error.code) ? `${ownerUnavailableText(error)} (${error.code})` : describeError(error);
 }
 
-/** One line for a person: code, retryability, message, and the details a person acts on. */
-export function describeError(error: KspErr): string {
+/** Request fields that hold a folder or file; the protocol's pattern for them demands a leading "/" until KWB-20. */
+const PATH_FIELD = /\/(?:path|destination|directory|repository_path|documents\/\d+)$/;
+
+/**
+ * One line for a person: code, retryability, message, and the details a person acts on.
+ * `platform`: the system this command line runs on, which is also kairosd's.
+ */
+export function describeError(error: KspErr, platform: string = process.platform): string {
   const known = ERROR_CODES[error.code] !== undefined;
   const parts = [`${error.code}${known ? "" : " (unknown code)"}`, error.retryable ? "retryable" : "not retryable", error.message];
   const details = error.details ?? {};
@@ -102,6 +108,8 @@ export function describeError(error: KspErr): string {
   if (typeof details["guidance"] === "string") parts.push(details["guidance"]);
   if (typeof details["remediation"] === "string") parts.push(details["remediation"]);
   if (typeof details["capability"] === "string") parts.push(`needs capability ${details["capability"]}`);
+  // "at /path (pattern)" alone tells nobody that C:\work was right and only Kairos is not ready for it. Remove with KWB-20.
+  if (platform === "win32" && error.code === "E_SCHEMA" && details["keyword"] === "pattern" && PATH_FIELD.test(String(details["pointer"]))) parts.push("Kairos cannot use a Windows folder or file here yet. A later version will");
   if (typeof details["pointer"] === "string") parts.push(`at ${details["pointer"] || "/"} (${String(details["keyword"] ?? "?")})`);
   return joinDisplayParts(parts);
 }

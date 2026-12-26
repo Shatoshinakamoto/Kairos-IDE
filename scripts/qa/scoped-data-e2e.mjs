@@ -29,6 +29,7 @@ import { createInterface } from "node:readline/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { defaultSupportFor } from "../service-units.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -45,15 +46,18 @@ export const FACTS = {
  * sit under a temp or scratchpad folder and must not overlap the real Kairos
  * support folder or Focus Queue's Application Support folder.
  */
-export function rootProblem(root, { home = homedir(), temp = tmpdir() } = {}) {
+export function rootProblem(root, { home = homedir(), temp = tmpdir(), support = defaultSupportFor() } = {}) {
   const abs = resolve(root);
-  const inside = (parent) => abs === parent || abs.startsWith(`${parent}${sep}`) || parent.startsWith(`${abs}${sep}`);
+  // SECURITY: Windows takes C:\Users and c:\users for one folder, so the guard must as well (CWE-178).
+  const same = (path) => (process.platform === "win32" ? path.toLowerCase() : path);
+  const under = (path, parent) => same(path).startsWith(same(`${parent}${sep}`));
+  const inside = (parent) => same(abs) === same(parent) || under(abs, parent) || under(parent, abs);
   const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-  for (const guarded of [join(home, "Library", "Application Support"), join(home, ".kairos"), join(home, ".local", "share", "kairos")]) {
+  for (const guarded of [join(home, "Library", "Application Support"), join(home, ".kairos"), join(home, ".local", "share", "kairos"), support]) {
     if (inside(guarded) || inside(real(guarded))) return `${abs} overlaps ${guarded}, where real user data lives`;
   }
   const temps = [temp, real(temp), "/tmp", "/private/tmp"];
-  if (!temps.some((t) => abs.startsWith(`${t}${sep}`)) && !abs.split(sep).includes("scratchpad")) return `${abs} is not under a temp folder (${temp}) or a scratchpad folder`;
+  if (!temps.some((t) => under(abs, t)) && !abs.split(sep).includes("scratchpad")) return `${abs} is not under a temp folder (${temp}) or a scratchpad folder`;
   return null;
 }
 

@@ -15,9 +15,10 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { IDENTITY } from "../../scripts/fork-identity.mjs";
 
-export const SERVICE_PRIVATE = "io.github.haelyra.kairos.update-drill.private";
-export const SERVICE_PUBLIC = "io.github.haelyra.kairos.update-drill.public";
+export const SERVICE_PRIVATE = `${IDENTITY.identifier}.update-drill.private`;
+export const SERVICE_PUBLIC = `${IDENTITY.identifier}.update-drill.public`;
 const ACCOUNT = "kairos-update-drill";
 const desktopDir = new URL("../../apps/desktop/", import.meta.url);
 

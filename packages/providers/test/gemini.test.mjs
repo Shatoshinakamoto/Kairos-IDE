@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { join } from 'node:path';
 import { GEMINI_CONTEXT_NAME_NOTICE, GEMINI_TRUSTED_FOLDERS_FILE, geminiAdapter, geminiContextFileName, geminiSessionIdFor, isRefusal, launchPromptText, loadManifest, resolveLaunch, statusPolicyFor, storedArgv, waitReasonsFor } from '@kairos/providers';
 const manifest = () => loadManifest().find(e => e.provider === 'gemini');
 const req = {session_id:'0193a0c0-0000-7000-8000-0000000000aa', runtime_epoch:1, binary:'/opt/homebrew/bin/gemini', cwd:'/work/agent', runtime_version:'0.73.0'};
@@ -59,12 +60,12 @@ test('Kairos context reaches Gemini through an owned trusted folder; the worktre
   const spec = geminiAdapter.launchSpec(withContext, m);
   assert.deepEqual(spec.files.map(f => f.name), ['gemini/GEMINI.md', GEMINI_TRUSTED_FOLDERS_FILE]);
   assert.equal(spec.files[0].contents, 'Synthetic engineering contract');
-  assert.deepEqual(JSON.parse(spec.files[1].contents), {[`${rt}/gemini`]:'TRUST_FOLDER'});
+  assert.deepEqual(JSON.parse(spec.files[1].contents), {[join(rt, 'gemini')]:'TRUST_FOLDER'});
   assert.ok(spec.files.every(f => f.mode === 0o600));
-  assert.deepEqual(spec.env.GEMINI_CLI_TRUSTED_FOLDERS_PATH, {literal:`${rt}/${GEMINI_TRUSTED_FOLDERS_FILE}`});
+  assert.deepEqual(spec.env.GEMINI_CLI_TRUSTED_FOLDERS_PATH, {literal:join(rt, GEMINI_TRUSTED_FOLDERS_FILE)});
   assert.deepEqual(spec.env.GEMINI_CLI_TRUST_WORKSPACE, {literal:'true'});
   assert.deepEqual(spec.env.GEMINI_CLI_NO_RELAUNCH, {literal:'true'});
-  assert.ok(storedArgv(spec).includes(`--include-directories=${rt}/gemini`));
+  assert.ok(storedArgv(spec).includes(`--include-directories=${join(rt, 'gemini')}`));
   assert.equal(storedArgv(spec).some(a => a.includes('Synthetic engineering contract')), false);
   assert.equal(spec.runtime.hooks, 'none');
   // Resume refreshes the context turn from the current file (G4), so it gets the context again.

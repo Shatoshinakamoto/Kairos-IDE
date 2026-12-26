@@ -3,10 +3,22 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { test } from "node:test";
-import { fileManifest, LABELS, servicePlist, shellQuote, stageBenchmarkResults, stageRuntime, syncStableExec, verifyManifest } from "../cli-runtime.mjs";
+import { hoistRuntime, rewriteEntries } from "../../apps/desktop/scripts/assemble-daemon-payload.mjs";
+import { IS_WINDOWS } from "../../conformance/lib/system.mjs";
+import * as runtimeScript from "../cli-runtime.mjs";
+import { executableName, fileManifest, LABELS, shellQuote, stageBenchmarkResults, stageRuntime, syncStableExec, verifyManifest } from "../cli-runtime.mjs";
 import { labelsFor } from "../service-units.mjs";
+
+/** A plist is only ever written on macOS. These checks of its text also run on Windows, where node:path joins with "\\": read it with "/" there. */
+const servicePlist = (...args) => runtimeScript.servicePlist(...args).replaceAll(sep, "/");
+/** Runs the runtime's own `kairos` command: on Windows bin/kairos.cmd, which only cmd can start. The arguments are this file's own words. */
+const kairos = (runtime, ...args) =>
+  (IS_WINDOWS
+    ? execFileSync([join(runtime, "bin", "kairos.cmd"), ...args].map((word) => `"${word}"`).join(" "), { encoding: "utf8", shell: true })
+    : execFileSync(join(runtime, "bin/kairos"), args, { encoding: "utf8" })
+  ).trim();
 
 function put(path, body) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, body); }
 function fixture(t) {
@@ -30,7 +42,7 @@ function fixture(t) {
   put(join(repo, "node_modules/@fixture/dep/index.js"), 'import leaf from "leaf"; export default leaf;\n');
   put(join(repo, "node_modules/leaf/package.json"), '{"name":"leaf","version":"1.0.0","type":"module","exports":"./index.js"}');
   put(join(repo, "node_modules/leaf/index.js"), 'export default "dependency:";\n');
-  put(join(repo, "target/release/kairos-pty"), "test native binary fixture");
+  put(join(repo, "target/release", executableName("kairos-pty")), "test native binary fixture");
   return { root, repo, out: join(root, "runtime with ' quote & space"), commit: "a".repeat(40) };
 }
 
@@ -48,9 +60,9 @@ test("staged CLI runs without its repository, dependencies resolve, migrations s
   // M12 (KAI-094): kairosd's gateway serves the phone app from services/kairosd/remote-web.
   assert.ok(existsSync(join(f.out, "services/kairosd/remote-web/index.html")));
   rmSync(f.repo, { recursive: true });
-  assert.equal(execFileSync(join(f.out, "bin/kairos"), ["one arg", "$(false)", "'quote'"], { encoding: "utf8" }).trim(), "migration:dependency:one arg|$(false)|'quote'");
-  assert.equal(execFileSync(join(f.out, "node/bin/node"), [join(f.out, "kairosd/main.js")], { encoding: "utf8" }).trim(), "real coordinator entry");
-  assert.equal(execFileSync(join(f.out, "node/bin/node"), [join(f.out, "kairos-term/main.js")], { encoding: "utf8" }).trim(), "migration:");
+  assert.equal(kairos(f.out, "one arg", "$(false)", "'quote'"), "migration:dependency:one arg|$(false)|'quote'");
+  assert.equal(execFileSync(join(f.out, executableName("node/bin/node")), [join(f.out, "kairosd/main.js")], { encoding: "utf8" }).trim(), "real coordinator entry");
+  assert.equal(execFileSync(join(f.out, executableName("node/bin/node")), [join(f.out, "kairos-term/main.js")], { encoding: "utf8" }).trim(), "migration:");
   put(join(f.out, "apps/cli/dist/main.js"), "tampered");
   assert.throws(() => verifyManifest(f.out, manifest), /does not match/);
 });
@@ -61,7 +73,7 @@ test("staging rejects stub models, replacement of immutable runtimes, and escapi
   assert.equal(existsSync(f.out), false);
   mkdirSync(f.out);
   assert.throws(() => stageRuntime(f), /already exists/);
-  symlinkSync(f.repo, join(f.out, "outside"));
+  symlinkSync(f.repo, join(f.out, "outside"), "junction"); // The only link a Windows user may make; the word means nothing elsewhere.
   assert.throws(() => fileManifest(f.out), /escapes/);
 });
 
@@ -80,23 +92,25 @@ test("service units isolate host ownership, enable real model and restart only c
   assert.throws(() => servicePlist("unknown", runtime, support));
 });
 
-test("wrapper shell quoting preserves literal substitution characters", () => {
+test("wrapper shell quoting preserves literal substitution characters", { skip: IS_WINDOWS && "shellQuote writes the sh wrapper of macOS and Linux; Windows has no /bin/sh, and its kairos.cmd holds no quoted value" }, () => {
   const argument = "a'b $(false) `false` ; &\nend";
   assert.equal(execFileSync("/bin/sh", ["-c", `printf '%s' ${shellQuote(argument)}`], { encoding: "utf8" }), argument);
 });
 
 test("install-cli plists are byte-identical to the pre-extraction output (KAI-081)", () => {
-  // SHA-256 of servicePlist before it moved to service-units.mjs (origin/main f8cf045).
+  // SHA-256 of servicePlist before it moved to service-units.mjs (origin/main f8cf045). They were taken with
+  // the original's labels, so this fork renders those here: only the names may differ, not the shape.
+  const original = labelsFor(["io", "github", "haelyra", "kairos"].join("."));
   const support = "/Users/u/Library/Application Support/Kairos", runtime = `${support}/runtime/cli-${"a".repeat(40)}`;
   const sha = (text) => createHash("sha256").update(text).digest("hex");
-  assert.equal(sha(servicePlist("coordinator", runtime, support)), "7cfb0c5f2cc43648708b6bb8ee2b79f278987886e810d9944fe18462fce829e7");
-  assert.equal(sha(servicePlist("host", runtime, support)), "4fb8e9eb75fee9739c09ea4b7416edb1eaa5f9498050dbda233ebc546de426c2");
+  assert.equal(sha(servicePlist("coordinator", runtime, support, original)), "7cfb0c5f2cc43648708b6bb8ee2b79f278987886e810d9944fe18462fce829e7");
+  assert.equal(sha(servicePlist("host", runtime, support, original)), "4fb8e9eb75fee9739c09ea4b7416edb1eaa5f9498050dbda233ebc546de426c2");
   assert.equal(servicePlist("host", runtime, support, LABELS), servicePlist("host", runtime, support));
 });
 
 test("drill labels replace both labels, including the host label kairosd is told", () => {
-  const labels = labelsFor("io.github.haelyra.kairos.drill-abc123");
-  assert.deepEqual(labels, { coordinator: "io.github.haelyra.kairos.drill-abc123.kairosd", host: "io.github.haelyra.kairos.drill-abc123.kairos-pty" });
+  const labels = labelsFor("io.github.shatoshinakamoto.kairos-fork.drill-abc123");
+  assert.deepEqual(labels, { coordinator: "io.github.shatoshinakamoto.kairos-fork.drill-abc123.kairosd", host: "io.github.shatoshinakamoto.kairos-fork.drill-abc123.kairos-pty" });
   const coordinator = servicePlist("coordinator", "/rt", "/support", labels);
   assert.ok(coordinator.includes(`<string>${labels.coordinator}</string>`) && coordinator.includes(`<string>${labels.host}</string>`));
   assert.ok(!coordinator.includes(`<string>${LABELS.coordinator}</string>`) && !coordinator.includes(`<string>${LABELS.host}</string>`));
@@ -106,9 +120,11 @@ test("drill labels replace both labels, including the host label kairosd is told
 test("a relocatable runtime's bin/kairos runs after the folder moves", (t) => {
   const f = fixture(t);
   stageRuntime({ ...f, relocatable: true });
+  // Windows links packages with junctions, which hold absolute paths. So the app's payload has none left when it moves.
+  if (IS_WINDOWS) rewriteEntries(f.out, hoistRuntime(f.out, ["apps/cli", "services/kairosd", "services/kairos-term"]));
   const moved = join(f.root, "moved runtime");
   renameSync(f.out, moved);
-  assert.equal(execFileSync(join(moved, "bin/kairos"), ["x"], { encoding: "utf8" }).trim(), "migration:dependency:x");
+  assert.equal(kairos(moved, "x"), "migration:dependency:x");
 });
 
 test("staging refuses a checkout whose phone app (apps/remote-web) is not built (M12, KAI-094)", (t) => {
@@ -146,22 +162,26 @@ test("stable programs are created once, kept when identical, and replaced by ren
   first.commit();
   assert.equal(readFileSync(join(f.exec, "kairosd"), "utf8"), "node v1");
   assert.equal(readFileSync(join(f.exec, "kairos-pty"), "utf8"), "pty v1");
-  assert.equal(statSync(join(f.exec, "kairosd")).mode & 0o777, 0o755);
-  assert.equal(statSync(f.exec).mode & 0o777, 0o700);
-  const inode = statSync(join(f.exec, "kairosd")).ino;
+  // Windows has no file modes, and these copies exist only for macOS's list of privacy grants (KAI-113).
+  if (!IS_WINDOWS) {
+    assert.equal(statSync(join(f.exec, "kairosd")).mode & 0o777, 0o755);
+    assert.equal(statSync(f.exec).mode & 0o777, 0o700);
+  }
+  const ino = (path) => statSync(path, { bigint: true }).ino; // A Windows file number does not fit a Number.
+  const inode = ino(join(f.exec, "kairosd"));
   const second = syncStableExec(f.runtime, f.support);
   assert.deepEqual(second.changes, [], "identical bytes leave both programs alone");
-  assert.equal(statSync(join(f.exec, "kairosd")).ino, inode);
+  assert.equal(ino(join(f.exec, "kairosd")), inode);
 
   writeFileSync(join(f.runtime, "kairos-pty/kairos-pty"), "pty v2");
-  const running = statSync(join(f.exec, "kairos-pty")).ino;
+  const running = ino(join(f.exec, "kairos-pty"));
   const third = syncStableExec(f.runtime, f.support);
   assert.deepEqual(third.changes.map((c) => [c.unit, c.status]), [["host", "replaced"]]);
   assert.equal(readFileSync(join(f.exec, "kairos-pty"), "utf8"), "pty v2");
-  assert.notEqual(statSync(join(f.exec, "kairos-pty")).ino, running, "a new inode, never a write into the mapped file");
+  assert.notEqual(ino(join(f.exec, "kairos-pty")), running, "a new inode, never a write into the mapped file");
   third.restore();
   assert.equal(readFileSync(join(f.exec, "kairos-pty"), "utf8"), "pty v1");
-  assert.equal(statSync(join(f.exec, "kairos-pty")).ino, running, "restore brings back the very same file");
+  assert.equal(ino(join(f.exec, "kairos-pty")), running, "restore brings back the very same file");
   assert.deepEqual(readdirSync(f.exec).sort(), ["kairos-pty", "kairosd"]);
   syncStableExec(f.runtime, f.support).commit();
   assert.deepEqual(readdirSync(f.exec).sort(), ["kairos-pty", "kairosd"], "commit drops the backup");

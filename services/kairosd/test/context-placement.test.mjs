@@ -22,6 +22,7 @@ import { TEST_MODULE, meta } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { PROMPT_MAX_BYTES } from "@kairos/context";
 import { USER_PROMPTS_QUERY } from "../dist/context/store.js";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 
 const opts = { timeout: 120_000 };
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -150,7 +151,7 @@ test("data.place writes user, project and task facts (0600), replays by command_
     const before = readFileSync(file(support, c.path), "utf8");
     const command_id = uuidv7();
     const receipt = await place(cli, { command_id, scope: c.scope, target_id: c.target_id, text: `  ${c.text} ` });
-    assert.equal(receipt.outcome, "placed");
+    assert.equal(receipt.outcome, "placed", JSON.stringify(receipt));
     assert.equal(receipt.stage, "project");
     assert.equal(receipt.code, null);
     assert.equal(receipt.added, true);
@@ -161,7 +162,7 @@ test("data.place writes user, project and task facts (0600), replays by command_
     const after = readFileSync(file(support, c.path), "utf8");
     assert.equal(after, before + `- ${c.text}\n`, "exactly one line appended, authored bytes untouched");
     assert.equal(receipt.file_bytes, Buffer.byteLength(after));
-    assert.equal(statSync(file(support, c.path)).mode & 0o777, 0o600);
+    if (!IS_WINDOWS) assert.equal(statSync(file(support, c.path)).mode & 0o777, 0o600); // Windows has no file modes: the support folder's access list keeps other accounts out (windows-acl.ts).
     placed.push({ ...c, command_id, receipt, sha: sha(after) });
   }
 
@@ -215,7 +216,7 @@ test("data.place writes user, project and task facts (0600), replays by command_
   // A symlinked scope file is refused by the write stage.
   const linked = seed.tasks[2];
   const outside = mkdtempSync(join(tmpdir(), "kd-out-"));
-  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  t.after(() => removeFolder(outside));
   writeFileSync(join(outside, "victim.md"), "victim\n");
   const linkedPath = file(support, `tasks/${linked.key}/data.md`);
   rmSync(linkedPath);
@@ -321,8 +322,8 @@ test("data.place and context.read accept the report token only; data.ensure is d
   assert.equal(ensured.ok, true, JSON.stringify(ensured.error ?? null));
   assert.ok(ensured.body.created.includes("user/data.md"));
   assert.ok(ensured.body.existing.includes(`tasks/${task.key}/data.md`));
-  assert.equal(statSync(file(support, "user/data.md")).mode & 0o777, 0o600);
-  assert.equal(statSync(support).mode & 0o777, 0o700);
+  if (!IS_WINDOWS) assert.equal(statSync(file(support, "user/data.md")).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) assert.equal(statSync(support).mode & 0o777, 0o700);
   assert.throws(() => statSync(orphan), { code: "ENOENT" });
   const replay = await cli.request("data.ensure", { command_id });
   assert.deepEqual(replay.body.created, ensured.body.created);

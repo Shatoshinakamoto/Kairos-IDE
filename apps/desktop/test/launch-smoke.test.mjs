@@ -1,6 +1,7 @@
 // The launch smoke's pure parts (KAI-079, WP14). The smoke itself launches the
 // probe app and a throwaway kairosd; it runs in ci:quick's desktop step.
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import { binaryFromCargo, checkReport, parseArgs, plist, VISIBLE_BY_MS, workspaceClosure } from "../scripts/launch-smoke.mjs";
 
@@ -57,15 +58,15 @@ test("the visibility line is the C12 budget times the 2x band, never tighter", (
 
 test("arguments need exactly one of --build and --binary", () => {
   assert.equal(parseArgs(["--build"]).build, true);
-  assert.match(parseArgs(["--binary", "/tmp/k"]).binary, /\/tmp\/k$/);
+  assert.equal(parseArgs(["--binary", "/tmp/k"]).binary, resolve("/tmp/k"));
   assert.throws(() => parseArgs([]), /exactly one/);
   assert.throws(() => parseArgs(["--build", "--binary", "/tmp/k"]), /exactly one/);
   assert.throws(() => parseArgs(["--nope"]), /Unknown/);
 });
 
 test("the throwaway unit serves the smoke's support folder under its own label", () => {
-  const text = plist("io.github.haelyra.kairos.kairosd.smoke-1", "/n/node", "/k/main.js", "/tmp/kls-a&b");
-  assert.match(text, /<key>Label<\/key><string>io\.github\.haelyra\.kairos\.kairosd\.smoke-1<\/string>/);
+  const text = plist("io.github.shatoshinakamoto.kairos-fork.kairosd.smoke-1", "/n/node", "/k/main.js", "/tmp/kls-a&b");
+  assert.match(text, /<key>Label<\/key><string>io\.github\.shatoshinakamoto\.kairos-fork\.kairosd\.smoke-1<\/string>/);
   assert.match(text, /<string>--support<\/string><string>\/tmp\/kls-a&amp;b<\/string>/);
 });
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {copilotAdapter, copilotSessionIdFor, loadManifest, COPILOT_UNTRUSTED_NOTICE} from '@kairos/providers';
 import {uuidv7} from '@kairos/storage';
-import {chmodSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
 import {createBody,fakeHost,makePipeline,makeRepo,openLaunchStore,scratch,seedRepo} from './launch-helpers.mjs';
@@ -10,6 +10,8 @@ import {HookObservationSink} from '../dist/ksp/observations.js';
 import {STORAGE_CODES} from '@kairos/storage';
 import {TranscriptDriver} from '../dist/ksp/status-drivers.js';
 import {copilotBinding,copilotFolderTrusted} from '../dist/launch/copilot.js';
+import {IS_WINDOWS} from '../../../conformance/lib/system.mjs';
+import {fakeProgram} from './fake-cli.mjs';
 const entry=loadManifest().find(e=>e.provider==='copilot');
 test('native Copilot managed pipeline selects role/context, keeps owned files out of checkout, and resumes exact ID once',async t=>{
   const store=await openLaunchStore();t.after(()=>store.close());
@@ -88,8 +90,7 @@ test('Copilot hook ingress authenticates runtime/epoch, binds deterministic pare
 
 test('Copilot binding passes the same absolute custom home with spaces to probe, child and journal reader',async t=>{
   const files=scratch('copilot home binding ');t.after(files.cleanup);
-  const home=join(files.dir,'provider home');const binary=join(files.dir,'native copilot');
-  writeFileSync(binary,'#!/bin/sh\nprintf "1.0.121\\n"\n');chmodSync(binary,0o700);
+  const home=join(files.dir,'provider home');const binary=fakeProgram(join(files.dir,'native copilot'),'console.log("1.0.121")');
   const binding=copilotBinding({env:{HOME:files.dir,COPILOT_HOME:home,PATH:'/usr/bin:/bin'},resolveBinary:()=>binary});
   const prepared=await binding.prepare({options:{}});
   assert.equal(prepared.provider_home,home);assert.deepEqual(prepared.env.COPILOT_HOME,{literal:home});
@@ -116,6 +117,15 @@ test('Copilot saved folder trust is read only, covers nested worktrees, and neve
   assert.equal(copilotFolderTrusted(home,'/repo'),null,'malformed: unknown');
   writeFileSync(config,'{not json');
   assert.equal(copilotFolderTrusted(home,'/repo'),null);
+  if(IS_WINDOWS){
+    // Windows writes the same folders with backslashes, and reads them in any case.
+    writeFileSync(config,JSON.stringify({trustedFolders:['C:\\Repos\\App','D:\\']}));
+    assert.equal(copilotFolderTrusted(home,'C:\\Repos\\App\\.worktrees\\KAI-1'),true);
+    assert.equal(copilotFolderTrusted(home,'c:\\repos\\app'),true);
+    assert.equal(copilotFolderTrusted(home,'C:\\Repos\\Apple'),false);
+    assert.equal(copilotFolderTrusted(home,'D:\\any'),true,'a whole drive');
+    return; // A folder on Windows holds no FIFO: named pipes live under \\.\pipe only.
+  }
   rmSync(config);execFileSync('/usr/bin/mkfifo',[config]);
   const start=Date.now();
   assert.equal(copilotFolderTrusted(home,'/repo'),null,'a FIFO is not read');
@@ -126,7 +136,7 @@ test('Copilot binding hands the worktree trust to the adapter: Allow all trusts 
   const files=scratch('copilot trust binding ');t.after(files.cleanup);
   const home=join(files.dir,'home');mkdirSync(home);
   writeFileSync(join(home,'config.json'),JSON.stringify({trustedFolders:['/trusted']}));
-  const binary=join(files.dir,'copilot');writeFileSync(binary,'#!/bin/sh\nprintf "GitHub Copilot CLI 1.0.121.\\n"\n');chmodSync(binary,0o700);
+  const binary=fakeProgram(join(files.dir,'copilot'),'console.log("GitHub Copilot CLI 1.0.121.")');
   const binding=copilotBinding({env:{HOME:files.dir,COPILOT_HOME:home,PATH:'/usr/bin:/bin'},resolveBinary:()=>binary});
   for (const [cwd,trusted] of [['/trusted/.worktrees/a',true],['/elsewhere/.worktrees/a',false]]) {
     const prepared=await binding.prepare({options:{},cwd});

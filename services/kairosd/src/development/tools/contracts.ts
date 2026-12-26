@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import {
   artifactsOf,
   CONTRACT_REVIEW_FILE,
@@ -383,7 +383,8 @@ export async function generateContracts(input: {
     lint[role] = lintContract(text, role, projectDir, existsSync);
   }
   const review = regularFile(projectDir, CONTRACT_REVIEW_FILE);
-  writeAtomic(review, contractReview(files, lint, output.reviewNotes, reply.model, generatedLabel(input.now)));
+  // The review names files, not folders; contractReview cuts a path at "/", which a Windows path does not hold (KWB-08).
+  writeAtomic(review, contractReview(files.map((file) => basename(file)), lint, output.reviewNotes, reply.model, generatedLabel(input.now)));
   return { files, review_file: review, model: reply.model, lint };
 }
 

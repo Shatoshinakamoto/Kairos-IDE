@@ -1,10 +1,11 @@
 // KAI-340: project archive, restore, permanent delete, preview, startup recovery, and peer sync
 // reaction orchestrator.
-import { lstat, readdir, symlink } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { APP_PROJECT_ID } from "@kairos/domain/project-rules";
 import { readVault, vaultPath } from "../vault/store.js";
 import { readBooleanSetting } from "../context/placement.js";
+import { linkTaskFolder } from "../project-setup/rekey-folders.js";
 import {
   buildArchiveBundle,
   cleanupProjectFiles,
@@ -444,7 +445,7 @@ export class ProjectLifecycleService {
           await lstat(linkPath);
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            await symlink(alias.task_key, linkPath).catch(() => {});
+            await linkTaskFolder(join(this.deps.support, "tasks"), alias.old_key, alias.task_key).catch(() => {});
           }
         }
       }

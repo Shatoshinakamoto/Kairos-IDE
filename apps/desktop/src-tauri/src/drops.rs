@@ -280,9 +280,11 @@ pub fn read(path: &Path, offset: u64, length: u64) -> Result<Vec<u8>, IpcError> 
         code: if e.kind() == std::io::ErrorKind::NotFound { E_NOT_FOUND } else { E_IO },
         message: format!("could not read {}: {e}", path.display()),
     };
-    let mut file = std::fs::File::open(path).map_err(io)?;
+    let not_a_file = || IpcError { code: E_INVALID, message: format!("{} is not a file", path.display()) };
+    // Windows refuses to open a folder at all ("Access is denied"), so say there what is really wrong.
+    let mut file = std::fs::File::open(path).map_err(|e| if path.is_dir() { not_a_file() } else { io(e) })?;
     if !file.metadata().map_err(io)?.is_file() {
-        return Err(IpcError { code: E_INVALID, message: format!("{} is not a file", path.display()) });
+        return Err(not_a_file());
     }
     file.seek(SeekFrom::Start(offset)).map_err(io)?;
     let mut out = Vec::new();
@@ -573,6 +575,11 @@ mod tests {
         assert_eq!(drops.message("workbench-2", &DragDropEvent::Over { position: at }, same), None);
     }
 
+    /// A full path of this system that no test drops. "/tmp/x" is not a full path on Windows.
+    fn full(name: &str) -> String {
+        if cfg!(windows) { format!("C:\\dropped\\{name}") } else { format!("/tmp/{name}") }
+    }
+
     #[test]
     fn only_exact_dropped_paths_are_readable() {
         let dir = scratch("grant");
@@ -584,7 +591,7 @@ mod tests {
         drops.grant([file.as_path()]);
         let text = file.to_str().unwrap();
         assert_eq!(read(&drops.granted(text).unwrap(), 0, 100).unwrap(), b"# hi\n");
-        for refused in [other.to_str().unwrap().to_string(), format!("{}/../notes.md", dir.join("x").display()), format!("{text}/"), "/etc/hosts".into()] {
+        for refused in [other.to_str().unwrap().to_string(), format!("{}/../notes.md", dir.join("x").display()), format!("{text}/"), full("never-dropped")] {
             assert_eq!(drops.granted(&refused).unwrap_err().code, E_NOT_DROPPED, "{refused}");
         }
         assert_eq!(drops.granted("notes.md").unwrap_err().code, E_INVALID);
@@ -595,14 +602,14 @@ mod tests {
     #[test]
     fn grants_keep_the_newest_and_move_a_repeat_to_the_end() {
         let drops = Drops::default();
-        let paths: Vec<PathBuf> = (0..GRANTS_MAX + 2).map(|i| PathBuf::from(format!("/tmp/f{i}"))).collect();
+        let paths: Vec<PathBuf> = (0..GRANTS_MAX + 2).map(|i| PathBuf::from(full(&format!("f{i}")))).collect();
         drops.grant(paths.iter().map(PathBuf::as_path));
-        assert!(drops.granted("/tmp/f0").is_err() && drops.granted("/tmp/f1").is_err());
-        assert!(drops.granted("/tmp/f2").is_ok());
-        drops.grant([Path::new("/tmp/f2")]);
-        drops.grant([Path::new("/tmp/new")]);
-        assert!(drops.granted("/tmp/f2").is_ok(), "a repeated drop renews its grant");
-        assert!(drops.granted("/tmp/f3").is_err());
+        assert!(drops.granted(&full("f0")).is_err() && drops.granted(&full("f1")).is_err());
+        assert!(drops.granted(&full("f2")).is_ok());
+        drops.grant([Path::new(&full("f2"))]);
+        drops.grant([Path::new(&full("new"))]);
+        assert!(drops.granted(&full("f2")).is_ok(), "a repeated drop renews its grant");
+        assert!(drops.granted(&full("f3")).is_err());
     }
 
     #[test]

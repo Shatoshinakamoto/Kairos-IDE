@@ -26,11 +26,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, w
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { IDENTITY, SERVICE_LABELS } from "./fork-identity.mjs";
 import { classifyRange, lastDrain } from "./install-tier.mjs";
 
 export const EXIT = { ok: 0, fetch: 23, notMain: 21, dirty: 22, unpushed: 24, expectedMissing: 26, runtime: 20, plan: 29, backup: 34, live: 66, restored: 62, silent: 61 };
-const LABELS = { coordinator: "io.github.haelyra.kairos.kairosd", host: "io.github.haelyra.kairos.kairos-pty" };
-const APP_ID = "io.github.haelyra.kairos";
+const LABELS = SERVICE_LABELS;
+const APP_ID = IDENTITY.identifier;
 const LIVE_STATES = "('starting','running','waiting_input','waiting_approval','blocked')";
 const DEFAULT_REPO = fileURLToPath(new URL("..", import.meta.url));
 
@@ -75,8 +76,8 @@ export function systemIo({ log = (line) => process.stdout.write(`${line}\n`) } =
       const rc = run("osascript", ["-e", `tell application id "${APP_ID}" to quit`], { timeoutS: 20 }).code;
       log(`quit Kairos.app rc=${rc}`);
     },
-    appRunning: () => run("pgrep", ["-x", "Kairos"]).code === 0,
-    killApp() { const pids = run("pgrep", ["-x", "Kairos"]).stdout.split(/\s+/).filter(Boolean); if (pids.length) run("kill", pids); },
+    appRunning: () => run("pgrep", ["-x", IDENTITY.binary]).code === 0,
+    killApp() { const pids = run("pgrep", ["-x", IDENTITY.binary]).stdout.split(/\s+/).filter(Boolean); if (pids.length) run("kill", pids); },
     coordinatorRuntime(home) {
       const plist = run("/usr/bin/plutil", ["-convert", "json", "-o", "-", join(home, "Library/LaunchAgents", `${LABELS.coordinator}.plist`)], { timeoutS: 10 });
       if (plist.code !== 0) return null;
@@ -111,7 +112,7 @@ async function kspCallMain([runtime, type, raw, timeout]) {
 }
 
 export function parseArgs(argv) {
-  const options = { repo: DEFAULT_REPO, support: join(homedir(), "Library", "Application Support", "Kairos"), state: null, expected: null, dryRun: false, home: homedir() };
+  const options = { repo: DEFAULT_REPO, support: join(homedir(), "Library", "Application Support", IDENTITY.supportFolder), state: null, expected: null, dryRun: false, home: homedir() };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (flag === "--dry-run") options.dryRun = true;
@@ -231,7 +232,7 @@ export async function drainInstall(options, io) {
     renameSync(temp, link);
   }
   function restartApp() {
-    if (!io.appRunning()) log(`reopen Kairos.app rc=${io.run("open", [join(home, "Applications/Kairos.app")]).code}`);
+    if (!io.appRunning()) log(`reopen Kairos.app rc=${io.run("open", [join(home, `Applications/${IDENTITY.product}.app`)]).code}`);
   }
 
   // Nothing can move canonical main now (agents are paused): fast-forward to the cutoff.

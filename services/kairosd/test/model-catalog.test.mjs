@@ -1,12 +1,14 @@
 // KAI-242: the provider CLIs' own model lists (models.list). The parsers read the shapes the CLIs answered
 // on 2026-12-16; fake CLIs stand in for the real ones, so no provider runs.
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import * as ksp from "@kairos/ksp/ksp";
 import { startDaemon } from "../dist/daemon.js";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 import { socketPath } from "./helpers.mjs";
 import { providerPath } from "../dist/launch/copilot.js";
 import { CATALOG_FLOOR_MS, ModelCatalog, ask, catalogSources, parseAntigravityModels, parseClaudeModels, parseCodexModels, parseCopilotModels, parseKimiModels, registerModelCatalog } from "../dist/model-catalog.js";
@@ -57,13 +59,13 @@ test("Copilot drops models the organization disabled; Antigravity joins one line
   ]);
 });
 
-/** A home with fake CLIs on ~/.local/bin; `script` is each one's node source. */
+/** A home with fake CLIs on ~/.local/bin; `scripts` holds each one's node source. `write` answers its path. */
 function fakeHome(t, scripts) {
   const home = mkdtempSync(join(tmpdir(), "mc-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const bin = join(home, ".local", "bin");
   mkdirSync(bin, { recursive: true });
-  const write = (name, source) => { writeFileSync(join(bin, name), `#!${process.execPath}\n${source}`); chmodSync(join(bin, name), 0o755); };
+  const write = (name, source) => fakeProgram(join(bin, name), source);
   for (const [name, source] of Object.entries(scripts)) write(name, source);
   return { home, write, env: { HOME: home, PATH: "/usr/bin:/bin", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" } };
 }
@@ -136,9 +138,10 @@ test("the floor, the age, concurrent callers, and a reading refreshed behind an 
 });
 
 test("ask gives up on a CLI that never answers, and stops it", async (t) => {
-  const { home } = fakeHome(t, { hang: `require("fs").writeFileSync(process.env.PIDFILE, String(process.pid)); setInterval(() => {}, 1000);` });
+  const { home, write } = fakeHome(t, {});
+  const hang = write("hang", `require("fs").writeFileSync(process.env.PIDFILE, String(process.pid)); setInterval(() => {}, 1000);`);
   const pidfile = join(home, "pid");
-  assert.equal(await ask(join(home, ".local/bin/hang"), [], { PIDFILE: pidfile }, "x\n", () => null, 1_500), null);
+  assert.equal(await ask(hang, [], { PIDFILE: pidfile }, "x\n", () => null, 1_500), null);
   const pid = Number(readFileSync(pidfile, "utf8"));
   const deadline = Date.now() + 5_000;
   for (;;) {
@@ -185,8 +188,8 @@ test("a CLI that refuses ends its read at once, and no CLI holds back the others
 test("the CLIs get the install folders on PATH, as a launch does, and a Copilot self-update is an update", async (t) => {
   const { home, env } = fakeHome(t, { copilot: "", codex: `console.log(JSON.stringify({ models: [{ slug: "m", display_name: process.env.PATH.slice(0, 70), visibility: "list" }] }))` });
   const sources = catalogSources({ env, ...NONE });
-  const path = providerPath(join(home, ".local/bin/codex"), env).split(":");
-  assert.deepEqual([path[0], path.includes("/opt/homebrew/bin")], [join(home, ".local/bin"), true], "launchd gives kairosd neither");
+  const path = providerPath(join(home, ".local/bin/codex"), env).split(delimiter);
+  assert.deepEqual([path[0], path.includes("/opt/homebrew/bin")], [join(home, ".local/bin"), !IS_WINDOWS], "launchd gives kairosd neither; Windows gets no Unix folder");
   assert.ok((await sources.find((s) => s.provider === "codex").read())[0].label.startsWith(join(home, ".local/bin")));
   const copilot = sources.find((s) => s.provider === "copilot");
   const before = await copilot.identity();

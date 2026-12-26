@@ -7,6 +7,8 @@ import { OPENCODE_MODEL_CHOICES } from "./opencode-models.js";
 import { GEMINI_MODEL_CHOICES } from "./gemini-models.js";
 import { liveModels, type ModelChoice } from "./model-catalog.js";
 export type { ModelChoice } from "./model-catalog.js";
+import { remoteHostOs } from "@kairos/domain/host";
+import { providerOffReason } from "@kairos/domain/platform-features";
 import { isProviderPermissionMode, type PermissionMode, type PermissionProvider } from "@kairos/domain/agent-permissions";
 export { PERMISSION_MODES, PERMISSION_LABELS, PERMISSION_HELP, PERMISSION_PROVIDERS, PROVIDER_PERMISSION_MODES, isPermissionMode, isProviderPermissionMode, type PermissionMode, type PermissionProvider } from "@kairos/domain/agent-permissions";
 // What Launch sends as session.create's provider_options (M16 section 5; M4
@@ -64,15 +66,21 @@ export const LAUNCH_FIELD_PLACEHOLDER: Record<LaunchProvider, string> = {
  * Splits a command line into argv: whitespace separates words, double quotes
  * group a word that contains spaces, and a backslash escapes the next
  * character. No shell runs, so there is no expansion or globbing.
+ * Where the services run on Windows a backslash separates folders, so there it
+ * escapes only a double quote: C:\Tools\run.exe must arrive as typed.
  */
 export function splitCommand(text: string): string[] | null {
+  const windows = remoteHostOs() === "windows";
   const words: string[] = [];
   let word = "";
   let inWord = false;
   let quoted = false;
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]!;
-    if (ch === "\\" && i + 1 < text.length) { word += text[++i]; inWord = true; continue; }
+    // Windows writes backslashes in front of a quote doubled: "C:\My Dir\\" ends with one.
+    const pairs = windows ? /^(?:\\\\)+(?=\\?")/.exec(text.slice(i)) : null;
+    if (pairs !== null) { word += pairs[0].slice(pairs[0].length / 2); i += pairs[0].length - 1; inWord = true; continue; }
+    if (ch === "\\" && i + 1 < text.length && (!windows || text[i + 1] === '"')) { word += text[++i]; inWord = true; continue; }
     if (ch === '"') { quoted = !quoted; inWord = true; continue; }
     if (!quoted && /\s/.test(ch)) {
       if (inWord) { words.push(word); word = ""; inWord = false; }
@@ -91,7 +99,7 @@ export type LaunchOptions = { ok: true; options: Record<string, unknown> } | { o
 const fieldKey = (provider: string) => `kairos.launch.${provider}`;
 /** The last value this device launched or relaunched the provider with (Launch and Relaunch share it). */
 export function rememberedField(provider: string): string {
-  const fallback = provider === "generic" ? LAUNCH_DEFAULTS.generic : "";
+  const fallback = provider === "generic" ? shellArgv().join(" ") : "";
   try { return globalThis.localStorage?.getItem(fieldKey(provider)) ?? fallback; }
   catch { return fallback; }
 }
@@ -103,6 +111,12 @@ export function rememberField(provider: string, value: string): void {
 export function fieldLabel(provider: string): string {
   return provider === "generic" ? LAUNCH_FIELD_LABEL.generic : `${provider === "codex" ? "Codex" : provider === "kimi" ? "Kimi" : provider === "claude" ? "Claude" : provider === "copilot" ? "Copilot" : provider === "gemini" ? "Gemini" : provider === "antigravity" ? "Antigravity" : provider === "openrouter" ? "OpenRouter" : provider === "grok" ? "Grok" : provider === "opencode" ? "OpenCode" : provider === "cursor" ? "Cursor" : provider} binary (absolute path)`;
 }
+
+/**
+ * A full path on the computer the services run on. SECURITY: on Windows `/tools/x` and `\tools\x` name a
+ * folder on whichever drive is current, so only a drive letter or a network path counts there (CWE-426).
+ */
+const isAbsoluteBinary = (path: string): boolean => (remoteHostOs() === "windows" ? /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])/.test(path) : path.startsWith("/"));
 
 /** provider_options for one launch, or the message Launch shows instead of sending. */
 export function launchOptions(provider: LaunchProvider | string, field: string): LaunchOptions {
@@ -117,7 +131,7 @@ export function launchOptions(provider: LaunchProvider | string, field: string):
   const name = provider === "codex" ? "Codex" : provider === "kimi" ? "Kimi" : provider === "claude" ? "Claude" : provider === "copilot" ? "Copilot" : provider === "gemini" ? "Gemini" : provider === "antigravity" ? "Antigravity" : provider === "openrouter" ? "OpenRouter" : provider === "grok" ? "Grok" : provider === "opencode" ? "OpenCode" : provider === "cursor" ? "Cursor" : provider;
   // KAI-099: blank means the installed CLI, which kairosd finds itself.
   if (binary === "") return { ok: true, options: { argv: [] } };
-  if (!binary.startsWith("/")) return { ok: false, message: `The ${name} binary must be an absolute path, never a command name or shell function.` };
+  if (!isAbsoluteBinary(binary)) return { ok: false, message: `The ${name} binary must be an absolute path, never a command name or shell function.` };
   return { ok: true, options: { binary, argv: [] } };
 }
 
@@ -199,6 +213,9 @@ export const LAUNCH_PROFILES: Record<LaunchProfile, LaunchProfileSpec> = {
  * personal accounts only there. Gemini stays a provider for running agents, schedules and the CLI.
  */
 export const LAUNCH_PROFILE_ORDER: readonly LaunchProfile[] = ["codex", "claude", "kimi", "copilot", "antigravity", "openrouter", "opencode", "shell"];
+/** KWB-18: the providers that can run on the computer the services run on. */
+export const launchProfiles = (): readonly LaunchProfile[] => LAUNCH_PROFILE_ORDER.filter(profileRuns);
+const profileRuns = (profile: LaunchProfile): boolean => providerOffReason(profile, remoteHostOs()) === null;
 const PROFILE_KEY = "kairos.launch.profile";
 
 export function rememberedProfileField(profile: LaunchProfile): string {
@@ -214,7 +231,7 @@ export function rememberedProfile(): LaunchProfile {
   try {
     const value = globalThis.localStorage?.getItem(PROFILE_KEY);
     // A device that last launched Gemini starts at the provider that took its place.
-    return value === "gemini" ? "antigravity" : isLaunchProfile(value) ? value : "codex";
+    return value === "gemini" ? "antigravity" : isLaunchProfile(value) && profileRuns(value) ? value : "codex";
   } catch { return "codex"; }
 }
 export function rememberProfile(profile: LaunchProfile): void {
@@ -484,9 +501,16 @@ export function profilePlan(profile: LaunchProfile, choices: LaunchChoices, prom
       return { ok: true, provider: "opencode", options: { argv: flags, ...perms, ...(first === "" ? {} : { start_args: ["--prompt", first] }) } };
     }
     case "claude": return { ok: true, provider: "claude", options: withStart({ argv: flags }) };
-    case "shell": return { ok: true, provider: "generic", options: { argv: ["/bin/zsh", "-l"] } };
+    case "shell": return { ok: true, provider: "generic", options: { argv: shellArgv() } };
   }
 }
+
+/**
+ * What the Shell choice runs on the computer the services run on. SECURITY: on Windows `/bin/zsh` would
+ * mean a folder `bin` on the drive, which other accounts may be able to create (CWE-426). The bare name
+ * is looked up on the user's search path by kairosd (resolve-binary.ts) (KWB-18; choosing a shell is KWB-21).
+ */
+const shellArgv = (): string[] => (remoteHostOs() === "windows" ? ["powershell.exe", "-NoLogo"] : LAUNCH_DEFAULTS.generic.split(" "));
 
 /** KAI-191: the plan for a cluster node. kairosd runs an agent here with the node named in its brief, and a terminal on the node. */
 export function nodePlan<P extends { options: Record<string, unknown> }>(plan: P, node: string | undefined): P {

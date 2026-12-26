@@ -3,13 +3,14 @@
 // the Save and Finish exports (M19-C4), viewports (M19-C6), long polls, and strict schemas.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { socketPath, startReady, tempSupport } from "./helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -25,7 +26,7 @@ async function setup(t) {
   assert.equal(task.ok, true, JSON.stringify(task));
   // Outside the support folder, whose files the library refuses.
   const mock = mkdtempSync(join(tmpdir(), "kairos-mock-"));
-  t.after(() => rmSync(mock, { recursive: true, force: true }));
+  t.after(() => removeFolder(mock));
   const file = join(mock, "login.html");
   writeFileSync(file, "<!doctype html><html><head><title>Login</title></head><body><h1>Hi</h1></body></html>\n");
   const call = async (type, body, ms) => {

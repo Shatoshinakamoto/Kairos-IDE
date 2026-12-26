@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
 import { connectHost } from "../dist/host-link.js";
@@ -46,9 +46,10 @@ test("launch puts ~/.local/bin, where install-cli links kairos, first on the age
   const seeded = await seedRepo(store, makeRepo(repo.dir));
   const host = fakeHost();
   // launchd's minimal PATH, as the installed kairosd has it.
-  const { pipeline } = makePipeline(store, { host, baseEnv: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: "/Users/someone" } });
+  const minimal = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+  const { pipeline } = makePipeline(store, { host, baseEnv: { PATH: minimal.join(delimiter), HOME: "/Users/someone" } });
   await pipeline.create(createBody(seeded));
-  assert.equal(host.spawns[0].env.PATH, "/Users/someone/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin");
+  assert.equal(host.spawns[0].env.PATH, [join("/Users/someone", ".local", "bin"), ...minimal].join(delimiter));
 });
 
 test("an agent gets the web proxy kairosd's own unit has, and none when it has none (KAI-191)", async (t) => {
@@ -70,9 +71,10 @@ test("an agent gets the web proxy kairosd's own unit has, and none when it has n
 });
 
 test("agentPath adds the folder once, keeps the rest in order, and leaves a homeless PATH alone", () => {
-  assert.equal(agentPath({ PATH: "/a:/Users/x/.local/bin:/b", HOME: "/Users/x" }), "/Users/x/.local/bin:/a:/b");
-  assert.equal(agentPath({ HOME: "/Users/x" }), "/Users/x/.local/bin");
-  assert.equal(agentPath({ PATH: "/usr/bin:/bin" }), "/usr/bin:/bin");
+  const bin = join("/Users/x", ".local", "bin"), list = (...folders) => folders.join(delimiter);
+  assert.equal(agentPath({ PATH: list("/a", bin, "/b"), HOME: "/Users/x" }), list(bin, "/a", "/b"));
+  assert.equal(agentPath({ HOME: "/Users/x" }), bin);
+  assert.equal(agentPath({ PATH: list("/usr/bin", "/bin") }), list("/usr/bin", "/bin"));
 });
 
 test("native PTY host accepts generated TERM/PWD and the real child sees the selected workspace", { skip: !process.env.KAIROS_PTY_BIN && "requires reviewed KAIROS_PTY_BIN under the heavy guard", timeout: 60_000 }, async (t) => {

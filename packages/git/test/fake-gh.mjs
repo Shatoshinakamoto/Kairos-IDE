@@ -1,11 +1,11 @@
 // A fake `gh` for the M9 section 7.6 tests (KAI-088 lane C). It never reaches GitHub. State lives
 // in FAKE_GH_STATE (a JSON file): `{ "auth": true|false, "prs": [...] }`. Every call appends its
 // argv and stdin to FAKE_GH_LOG, so a test can prove no token flag or value was ever passed.
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { installFakeProgram } from "./fake-program.mjs";
 
-const SCRIPT = `#!${process.execPath}
-const fs = require("node:fs");
+const SCRIPT = `const fs = require("node:fs");
 const statePath = process.env.FAKE_GH_STATE;
 const logPath = process.env.FAKE_GH_LOG;
 const args = process.argv.slice(2);
@@ -64,16 +64,13 @@ if (args[0] === "repo" && args[1] === "clone") {
 process.stderr.write("fake gh: unsupported " + args.join(" ") + "\\n"); process.exit(2);
 `;
 
-/** Writes `<dir>/bin/gh` and its state file; returns paths and a state writer. */
+/** Writes `<dir>/fake-gh-bin/gh` and its state file; returns paths and a state writer. */
 export function installFakeGh(dir, initial = { auth: true, prs: [] }) {
   const bin = join(dir, "fake-gh-bin");
-  mkdirSync(bin, { recursive: true });
-  const gh = join(bin, "gh");
-  writeFileSync(gh, SCRIPT);
-  chmodSync(gh, 0o755);
+  const { path: gh, env } = installFakeProgram(bin, "gh", SCRIPT);
   const state = join(dir, "fake-gh-state.json");
   const log = join(dir, "fake-gh-log.jsonl");
   writeFileSync(state, JSON.stringify(initial));
   writeFileSync(log, "");
-  return { bin, gh, state, log, env: { FAKE_GH_STATE: state, FAKE_GH_LOG: log }, set: (value) => writeFileSync(state, JSON.stringify(value)) };
+  return { bin, gh, state, log, env: { ...env, FAKE_GH_STATE: state, FAKE_GH_LOG: log }, set: (value) => writeFileSync(state, JSON.stringify(value)) };
 }

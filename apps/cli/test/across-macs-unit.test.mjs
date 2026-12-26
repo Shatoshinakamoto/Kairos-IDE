@@ -13,11 +13,12 @@ import { PassThrough, Writable } from "node:stream";
 import { test } from "node:test";
 import {
   EXIT, USAGE, UsageError, KspRequestError, activityLine, agentHostLine, countActivity, describeError, elsewhereLines, exitFor, explainError, hostOf, hostText,
-  launchRefusal, mirroredSessionRow, onHost, ownerResult, peerListLines, pickHost, run, seenText,
+  launchRefusal, mirroredSessionRow, onHost, ownerResult, peerListLines, pickHost, readMembers, run, seenText,
 } from "@kairos/cli";
 import { HandlerRegistry, KspFailure, KspServer } from "@kairos/kairosd";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
+import { kspAddress, prepareAddresses } from "../../../conformance/lib/system.mjs";
 import { THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
 
 const NOW = Date.parse("2026-12-17T14:30:00Z");
@@ -133,6 +134,16 @@ test("owner.request: the owner's receipt for the inner row is accepted; a wrong 
   assert.deepEqual(ownerResult(own, inner).receipt_problems, ["kept"], "a receipt for owner.request itself keeps the runner's own check");
 });
 
+test("no sync here: --host this still means this computer, also where the platform switches sync off (KWB-18)", async () => {
+  const refusing = (code, details) => ({ call: () => Promise.reject(new KspRequestError("peer.list", { code, message: "no", retryable: false, details })) });
+  for (const c of [refusing("E_UNKNOWN_TYPE"), refusing("E_NOT_READY"), refusing("E_REFUSED", { reason: "switched_off", feature: "peers", platform: "windows" })]) {
+    const read = await readMembers(c);
+    assert.deepEqual([read.members, read.available], [[], false]);
+    assert.equal(pickHost("this", read.members, read.selfLabel).self, true);
+  }
+  await assert.rejects(readMembers(refusing("E_REFUSED", { reason: "policy" })), KspRequestError, "another refusal is still an error");
+});
+
 test("peer list: live agents (distinct, live sessions only) and open attention per Mac, under each member", () => {
   const sessions = [
     { session_id: "1", runtime_epoch: 1, agent_id: "a1", state: "running" },
@@ -178,6 +189,7 @@ const SESSION = "01a28600-0000-7000-8000-0000000000e1";
 async function relayEndpoint(t) {
   const support = mkdtempSync(join(tmpdir(), "kl6-"));
   mkdirSync(join(support, "run"), { mode: 0o700 });
+  prepareAddresses(support);
   const token = randomUUID();
   writeFileSync(join(support, "run/ksp.token"), token, { mode: 0o600 });
   let server;
@@ -194,7 +206,7 @@ async function relayEndpoint(t) {
   server = new KspServer({ registry: ksp.kspRegistry(), handlers, kspToken: token, daemonEpoch: 1, daemonState: () => "ready", hostLink: () => "attached", runtimeToken: () => null,
     onInput() {}, onEvent() {}, onClose() {}, trace() {}, strictSends: true });
   listener = createServer((socket) => server.accept(socket));
-  await new Promise((resolve, reject) => { listener.once("error", reject); listener.listen(join(support, "run/ksp.sock"), resolve); });
+  await new Promise((resolve, reject) => { listener.once("error", reject); listener.listen(kspAddress(support), resolve); });
   t.after(async () => {
     for (const c of server.connections) c.socket.destroy();
     await new Promise((resolve) => listener.close(() => resolve()));

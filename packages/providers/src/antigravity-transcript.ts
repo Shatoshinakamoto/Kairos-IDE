@@ -8,10 +8,10 @@
 // an answered, skipped or cancelled one too, gets a `GENERIC` result. A turn cancelled or failed while
 // the model is answering may leave no line at all, which the status line covers.
 import { createHash } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, readSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { makeObservation, type Observation } from "@kairos/domain";
+import { makeObservation, openReadNoFollowSync, type Observation } from "@kairos/domain";
 import type { TranscriptContext, TranscriptPrompt, TranscriptReader, TranscriptSource } from "./adapter.js";
 import { gatedValue, statusPolicyFor, type ManifestEntry } from "./manifest.js";
 
@@ -110,7 +110,7 @@ export function createAntigravityTranscriptReader(path: string, ctx: TranscriptC
       const confined = antigravityTranscriptPath(realpathSync(ctx.provider_home), expected);
       if (confined === null || realpathSync(path) !== confined) throw Object.assign(new Error("unconfined transcript"), { code: "E_JOURNAL_PATH" });
       // NONBLOCK avoids hanging on a planted FIFO; NOFOLLOW and the descriptor check fence replacement races.
-      fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      fd = openReadNoFollowSync(path);
       const stat = fstatSync(fd); const named = lstatSync(path);
       if (!stat.isFile() || stat.dev !== named.dev || stat.ino !== named.ino) throw Object.assign(new Error("transcript replaced while opening"), { code: "E_JOURNAL_PATH" });
       const current = `${stat.dev}:${stat.ino}`;

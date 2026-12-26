@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 // KAI-240: turns a failed install step or agent sign-in into a GitHub issue.
 //
+// In this fork it only saves the report to a file (KWB-03). The original files it as a public issue on
+// its author's repository. A fork's failures do not belong there, so FILING is off: no program is
+// started for a report, nothing is sent, and no option, saved choice or variable turns it on. The rest
+// of this comment describes what happens when a build has it on.
+//
 // The issue is public and comes from the user's own GitHub account, so it is filed only with
 // their consent: a saved choice (`--mode auto`, or the walkthrough's checkbox), `--yes`, or an
 // answer at the prompt after the whole text is shown. Without consent or a GitHub sign-in the
@@ -10,7 +15,7 @@
 // home folders. The same failure is filed once: a fingerprint is looked up in this computer's
 // own record, then in the repository's open issues.
 //
-// It imports only node: modules and runs on Node 16 or later, because the failed step may be the
+// It imports only node: modules and the fork's name, and runs on Node 16 or later, because the failed step may be the
 // one that installs the pinned Node. It never throws, and never changes the caller's exit code.
 //
 // Usage: node scripts/report-failure.mjs --stage <slug> [--exit-code N] [--log <file>] [--yes] [--dry-run]
@@ -22,8 +27,27 @@ import { homedir, hostname, release, userInfo } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { IDENTITY } from "./fork-identity.mjs";
 
-export const REPOSITORY = "haelyra/Kairos-IDE";
+/** KWB-03: whether reports may be filed at all. Only a change of this line turns it on. */
+export const FILING = false;
+const slug = (url) => new URL(url).pathname.replace(/^\/|\/$|\.git$/g, "");
+/** Where a build with FILING on would file: the fork's own repository. */
+export const REPOSITORY = slug(IDENTITY.repository);
+
+/**
+ * The repository to file in.
+ * SECURITY: the original author's account is refused by name, whatever KAIROS_REPORT_REPOSITORY says,
+ * so no setting can send this fork's reports to somebody who does not maintain it (CWE-441, CWE-201).
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {string} "owner/name"
+ */
+export function targetRepository(env = process.env) {
+  const wanted = env.KAIROS_REPORT_REPOSITORY || REPOSITORY;
+  if (!/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(wanted)) throw new Error("KAIROS_REPORT_REPOSITORY must be owner/name");
+  if (wanted.split("/")[0].toLowerCase() === slug(IDENTITY.upstream).split("/")[0].toLowerCase()) throw new Error("this fork does not file reports with the original author");
+  return wanted;
+}
 export const USAGE = "Usage: node report-failure.mjs --stage <slug> [--exit-code N] [--log <file>] [--yes] [--dry-run]\n       node report-failure.mjs --mode auto|ask|off\n";
 /** auto: file without asking. ask: show the text and ask (the default). off: only save the report. */
 export const MODES = ["auto", "ask", "off"];
@@ -177,9 +201,9 @@ function kairosVersion(env) {
 /** Mirrors defaultSupport in services/kairosd/src/paths.ts. */
 export function reportsDir(env = process.env, platform = process.platform, home = homedir()) {
   const support = env.KAIROS_SUPPORT
-    || (platform === "darwin" ? join(home, "Library", "Application Support", "Kairos")
-      : platform === "win32" ? join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "Kairos")
-        : join(env.XDG_DATA_HOME || join(home, ".local", "share"), "kairos"));
+    || (platform === "darwin" ? join(home, "Library", "Application Support", IDENTITY.supportFolder)
+      : platform === "win32" ? join(env.LOCALAPPDATA || join(home, "AppData", "Local"), IDENTITY.supportFolder)
+        : join(env.XDG_DATA_HOME || join(home, ".local", "share"), IDENTITY.unixFolder));
   return join(support, "reports");
 }
 
@@ -253,7 +277,7 @@ export async function reportFailure(options) {
   try { return await flow(options); } catch (error) { return { outcome: "failed", url: null, file: null, error: firstLine(redact(error?.message ?? error)) }; }
 }
 
-async function flow({ stage, exitCode, log, logText, yes = false, dryRun = false, env = process.env, out = process.stderr, github, interactive = process.stdin.isTTY === true && process.stderr.isTTY === true, ask = askOnTerminal, details, who = identity() }) {
+async function flow({ stage, exitCode, log, logText, yes = false, dryRun = false, env = process.env, out = process.stderr, github, interactive = process.stdin.isTTY === true && process.stderr.isTTY === true, ask = askOnTerminal, details, who = identity(), filing = FILING }) {
   if (!STAGE.test(stage ?? "")) throw new Error(`Unknown stage ${JSON.stringify(stage)}`);
   const say = (text) => out.write(`${text}\n`);
   let text = logText ?? "";
@@ -264,8 +288,10 @@ async function flow({ stage, exitCode, log, logText, yes = false, dryRun = false
   const result = (outcome, extra = {}) => ({ outcome, url: null, file, id: report.id, ...extra });
   if (dryRun) { say(`Title: ${report.title}\n\n${report.body}`); return result("dry-run", { file: null, title: report.title, body: report.body }); }
   writePrivate(file, `# ${report.title}\n\n${report.body}`);
-  const repository = env.KAIROS_REPORT_REPOSITORY || REPOSITORY;
   const saved = `The report is saved at ${file}`;
+  // SECURITY: this comes before anything that reads a saved choice, a flag or GitHub's own program (KWB-03).
+  if (!filing) { say(`${saved}. This fork sends no reports. Please do not report it to the original Kairos either: it is not their program. Read the file before you pass it on.`); return result("saved"); }
+  const repository = targetRepository(env);
   const mode = readMode(dir, env);
   const filed = join(dir, `${report.id}.url`);
   try { const url = readFileSync(filed, "utf8").trim(); say(`Already reported: ${url}`); return result("exists", { url }); } catch { /* not filed from here */ }

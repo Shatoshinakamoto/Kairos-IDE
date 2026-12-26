@@ -17,6 +17,7 @@ import { openStorage, uuidv7 } from "@kairos/storage";
 import { createLaunchContextSource } from "../dist/launch/context.js";
 import { socketPath, startKairosd, startReady, tempSupport } from "./helpers.mjs";
 import { seedIdentityStore } from "./identity-store.mjs";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 const opts = { timeout: 120_000 };
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -90,7 +91,7 @@ test("M6-C13 at the daemon: startup creates every project, task and user file, e
   for (const path of paths) {
     const absolute = abs(support, path);
     assert.ok(existsSync(absolute), `${path} exists after startup`);
-    assert.equal(statSync(absolute).mode & 0o777, 0o600, `${path} is 0600`);
+    if (!IS_WINDOWS) assert.equal(statSync(absolute).mode & 0o777, 0o600, `${path} is 0600`); // Windows has no file modes: the support folder's access list keeps other accounts out (windows-acl.ts).
     if (path.endsWith(".json")) assert.equal(typeof JSON.parse(readFileSync(absolute, "utf8")), "object", `${path} parses`);
   }
   for (const task of seed.tasks) assert.ok(statSync(join(support, "tasks", task.key, "evidence")).isDirectory());

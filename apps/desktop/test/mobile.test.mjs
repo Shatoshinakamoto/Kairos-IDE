@@ -2,6 +2,7 @@
 // guard that keeps the phone layout from drifting: a new desktop view file
 // under src/renderer fails here until it has a row in mobile/parity.ts (or is
 // listed as shared), and every row must point at files that exist.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";

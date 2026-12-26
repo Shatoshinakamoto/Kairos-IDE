@@ -15,8 +15,9 @@
 //   browser token that reaches the API.
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { replaceFile } from "@kairos/domain";
 import { kspError, type KspErr } from "@kairos/ksp/ksp";
 import { FRAME_PATH, type HttpAnswer } from "./frame.js";
 import { SHELL_CSS, SHELL_JS } from "./browser-shell.generated.js";
@@ -261,7 +262,7 @@ async function writeAtomic(path: string, text: string): Promise<void> {
     await handle.close();
   }
   try {
-    await rename(temp, path);
+    await replaceFile(temp, path);
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

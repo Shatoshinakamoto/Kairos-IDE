@@ -1,9 +1,9 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Kairos",
-  "mainBinaryName": "Kairos",
+  "productName": "Kairos Fork",
+  "mainBinaryName": "KairosFork",
   "version": "0.0.0",
-  "identifier": "io.github.haelyra.kairos",
+  "identifier": "io.github.shatoshinakamoto.kairos-fork",
   "build": {
     "frontendDist": "../dist-renderer",
     "devUrl": "http://localhost:5173",
@@ -15,7 +15,7 @@
     "windows": [
       {
         "label": "workbench",
-        "title": "Kairos",
+        "title": "Kairos Fork",
         "width": 1280,
         "height": 800,
         "minWidth": 640,
@@ -37,7 +37,9 @@
     "active": true,
     "targets": ["app"],
     "category": "DeveloperTool",
-    "copyright": "Copyright © 2026 Haelyra",
+    "publisher": "Shatoshinakamoto (unofficial fork)",
+    "homepage": "https://github.com/Shatoshinakamoto/Kairos-IDE",
+    "copyright": "Copyright © 2026 Haelyra. Modified by an unofficial fork that is not affiliated with Haelyra. AGPL-3.0-only.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "macOS": {
       "minimumSystemVersion": "15.0",

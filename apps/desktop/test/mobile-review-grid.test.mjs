@@ -1,5 +1,6 @@
 // KAI-186: the phone's five tabs, the Review tab (the selected task's changes, unified diffs), and
 // the Agent tab's pinch-out session grid (Orchestrator first, then agents, live previews capped).
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";

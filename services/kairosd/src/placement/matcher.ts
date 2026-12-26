@@ -15,8 +15,9 @@
 // be measured later against what the user did with the task. Any failure means no match: the launch
 // creates its task as before, and is never refused because matching failed.
 import { constants } from "node:fs";
-import { appendFile, lstat, mkdir, open } from "node:fs/promises";
+import { appendFile, lstat, mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { openNoFollow } from "@kairos/context";
 import { stepById, type DevelopmentProcess } from "@kairos/domain/development";
 import type { MatchScope } from "@kairos/domain";
 import {
@@ -70,7 +71,7 @@ async function readStrategyFile(support: string, id: StrategyId): Promise<string
   const path = join(support, USER_FOLDER, strategyFilePath(id));
   let handle;
   try {
-    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await openNoFollow(path, constants.O_RDONLY);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
@@ -95,13 +96,13 @@ export async function seedStrategyFiles(support: string): Promise<string[]> {
     const text = defaultStrategyFile(strategy);
     if (text === null) continue;
     try {
-      const handle = await open(join(user, strategyFilePath(strategy.id)), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      const handle = await openNoFollow(join(user, strategyFilePath(strategy.id)), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
       try { await handle.writeFile(text, "utf8"); } finally { await handle.close(); }
       written.push(strategy.id);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       if (await readStrategyFile(support, strategy.id) !== legacyStrategyFile(strategy)) continue;
-      const handle = await open(join(user, strategyFilePath(strategy.id)), constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW);
+      const handle = await openNoFollow(join(user, strategyFilePath(strategy.id)), constants.O_WRONLY | constants.O_TRUNC);
       try { await handle.writeFile(text, "utf8"); } finally { await handle.close(); }
       written.push(strategy.id);
     }

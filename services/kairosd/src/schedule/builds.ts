@@ -4,9 +4,11 @@
 // reads them. It names each job's task and agent, and estimates times from past runs: the median of
 // the same job's last runs, else of runs of its kind, else nothing (the client then says so).
 // BuildWatch pushes a schedule.updated event when the set of jobs changes, so the app never polls.
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, watch, type FSWatcher } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, type FSWatcher } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
+import { watchFolder } from "@kairos/context";
+import { UNIX_FOLDER } from "@kairos/domain/fork-identity";
 
 const LOCK = "ci-local.lock";
 const QUEUE = "ci-local.lock.queue";
@@ -49,9 +51,9 @@ export type BuildOwnersQuery = { sessions: string[]; agents: string[]; keys: str
 /** The same folder scripts/ci-guard.mjs uses (defaultCacheDir). */
 export function buildCacheDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home = homedir()): string {
   if (env["KAIROS_CI_CACHE"]) return env["KAIROS_CI_CACHE"];
-  if (platform === "darwin") return join(home, "Library", "Caches", "kairos");
-  if (platform === "win32") return join(env["LOCALAPPDATA"] || join(home, "AppData", "Local"), "kairos", "Cache");
-  return join(env["XDG_CACHE_HOME"] || join(home, ".cache"), "kairos");
+  if (platform === "darwin") return join(home, "Library", "Caches", UNIX_FOLDER);
+  if (platform === "win32") return join(env["LOCALAPPDATA"] || join(home, "AppData", "Local"), UNIX_FOLDER, "Cache");
+  return join(env["XDG_CACHE_HOME"] || join(home, ".cache"), UNIX_FOLDER);
 }
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
@@ -116,10 +118,11 @@ export function readHistory(dir: string): PastRun[] {
 }
 
 const TASK_PREFIX = /^([A-Z][A-Z0-9]{1,9}-\d+)\b[\s:]*/;
-const AGENT_WORKTREE = /\/agents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/;
+// A job's folder comes with "\" on Windows.
+const AGENT_WORKTREE = /[\\/]agents[\\/]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[\\/]|$)/;
 const label = (t: BuildTicket): string => t.job ?? (t.commit === undefined ? "Heavy job" : `ci:local ${t.commit.slice(0, 8)}`);
 /** The task a label names ("KAI-236 ios build d634d9f"), else the one its worktree folder names. */
-export const taskKeyOf = (t: BuildTicket): string | null => TASK_PREFIX.exec(label(t))?.[1] ?? /\/\.worktrees\/([a-z][a-z0-9]{1,9}-\d+)\//.exec(t.cwd ?? "")?.[1]?.toUpperCase() ?? null;
+export const taskKeyOf = (t: BuildTicket): string | null => TASK_PREFIX.exec(label(t))?.[1] ?? /[\\/]\.worktrees[\\/]([a-z][a-z0-9]{1,9}-\d+)[\\/]/.exec(t.cwd ?? "")?.[1]?.toUpperCase() ?? null;
 export const agentIdOf = (t: BuildTicket): string | null => AGENT_WORKTREE.exec(t.cwd ?? "")?.[1] ?? null;
 
 export function kindOf(t: BuildTicket): BuildKind {
@@ -224,6 +227,7 @@ export function createBuildSource(o: BuildSourceOptions): BuildSource {
   let dirWatcher: FSWatcher | null = null;
   let queueWatcher: FSWatcher | null = null;
   let closed = false;
+  let started = false;
   const settling = new Set<NodeJS.Timeout>();
 
   const soon = (): void => {
@@ -233,8 +237,12 @@ export function createBuildSource(o: BuildSourceOptions): BuildSource {
   };
   const watched = (path: string, onName: (name: string | null) => void): FSWatcher | null => {
     try {
-      const w = watch(path, { persistent: false }, (_event, name) => onName(name === null ? null : String(name)));
-      w.on("error", () => w.close());
+      // Closed by itself when the folder is deleted (CWE-835, see watch-folder.ts); look() then watches again.
+      const w: FSWatcher = watchFolder(path, { persistent: false }, (_event, name) => onName(name), () => {
+        if (queueWatcher === w) queueWatcher = null;
+        if (dirWatcher === w) dirWatcher = null;
+        soon();
+      });
       const settle = setTimeout(() => { settling.delete(settle); look(); }, WATCH_SETTLE_MS);
       settle.unref();
       settling.add(settle);
@@ -243,14 +251,21 @@ export function createBuildSource(o: BuildSourceOptions): BuildSource {
   };
   const look = (): void => {
     if (closed) return;
-    if (queueWatcher === null && existsSync(join(o.dir, QUEUE))) queueWatcher = watched(join(o.dir, QUEUE), soon);
+    if (o.watch !== false) {
+      // The folder also holds every job's logs: only the lock and the queue matter here.
+      if (started && dirWatcher === null && existsSync(o.dir)) dirWatcher = watched(o.dir, (name) => { if (name === null || name.startsWith(LOCK)) soon(); });
+      const there = existsSync(join(o.dir, QUEUE));
+      if (queueWatcher !== null && !there) { queueWatcher.close(); queueWatcher = null; }
+      if (queueWatcher === null && there) queueWatcher = watched(join(o.dir, QUEUE), soon);
+    }
     const q = queue();
     const next = signature(q);
     const changed = next !== last;
     last = next;
     if (recheck !== null) clearTimeout(recheck);
     recheck = null;
-    if (o.watch !== false && (q.running !== null || q.waiting.length > 0)) {
+    // Also while the folder itself is missing, or nothing would ever notice that it is back.
+    if (o.watch !== false && (q.running !== null || q.waiting.length > 0 || (started && dirWatcher === null))) {
       recheck = setTimeout(look, BUILD_RECHECK_MS);
       recheck.unref();
     }
@@ -269,9 +284,8 @@ export function createBuildSource(o: BuildSourceOptions): BuildSource {
     check: look,
     start() {
       last = signature(queue());
-      if (o.watch === false || !existsSync(o.dir)) return;
-      // The folder also holds every job's logs: only the lock and the queue matter here.
-      dirWatcher = watched(o.dir, (name) => { if (name === null || name.startsWith(LOCK)) soon(); });
+      if (o.watch === false) return;
+      started = true;
       look();
     },
     close() {

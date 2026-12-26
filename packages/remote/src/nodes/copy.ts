@@ -8,6 +8,7 @@ import { Transform, Writable, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
 import { NodeError, ROOT, ended, killGroup, isJobName, lastLine, shLine, spawnOnNode, unreachable, type NodeConfig, type NodeStreams } from "./jobs.js";
+import { requireNodes } from "./ssh.js";
 
 const TAR = "/usr/bin/tar";
 
@@ -60,6 +61,7 @@ COPYFILE_DISABLE=1 exec tar --no-xattrs -czf - "$@"
 `;
 
 function check(dir: string, paths: readonly string[]): void {
+  requireNodes(); // Before tar runs: no connection would follow.
   if (!isJobName(dir)) throw new TypeError(`not a work folder name: ${JSON.stringify(dir)}`);
   if (paths.length === 0 || paths.some((path) => path === "" || path.includes("\0"))) throw new TypeError("name at least one path");
 }

@@ -10,6 +10,7 @@ import { after, before, test } from "node:test";
 import { genericAdapter, HOOK_TOKEN_PLACEHOLDER, resolveLaunch, loadManifest, selectEntry } from "@kairos/providers";
 import { STORAGE_CODES } from "@kairos/storage";
 import { openIdentityStore, seed, toRunning } from "./identity-helpers.mjs";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 
 const dist = (path) => import(new URL(`../dist/${path}`, import.meta.url).href);
 const { readCoreSettings, updateCoreSettings, placementModel, extractionModel } = await dist("core-agents/settings.js");
@@ -302,8 +303,10 @@ test("a generic launch with prompt_hook gains --settings with a token-templated 
   assert.deepEqual(spec.argv.at(-1), { literal: "hello" }, "the launch prompt stays last");
   const template = spec.argv[4].with_hook_token;
   const settings = JSON.parse(template);
-  const command = settings.hooks.UserPromptSubmit[0].hooks[0].command;
-  assert.ok(command.includes(HOOK_TOKEN_PLACEHOLDER) && command.includes("'/S/client.mjs'") && command.includes("--session 's1' --epoch 2"));
+  const hook = settings.hooks.UserPromptSubmit[0].hooks[0];
+  // Windows: Claude starts the hook itself from an argument list, so no shell reads it there.
+  if (IS_WINDOWS) assert.deepEqual([hook.command, ...hook.args], ["/usr/bin/node", "/S/client.mjs", "--socket", "/S/ksp.sock", "--token", HOOK_TOKEN_PLACEHOLDER, "--session", "s1", "--epoch", "2"]);
+  else assert.ok(hook.command.includes(HOOK_TOKEN_PLACEHOLDER) && hook.command.includes("'/S/client.mjs'") && hook.command.includes("--session 's1' --epoch 2"));
   const resolved = resolveLaunch(spec, entry, { PATH: "/bin" }, { reportToken: "r".repeat(64), hookToken: "a".repeat(64), secret: () => "" });
   assert.ok(resolved.argv[4].includes("a".repeat(64)) && !resolved.argv[4].includes(HOOK_TOKEN_PLACEHOLDER));
   const plain = genericAdapter.launchSpec({ session_id: "s1", runtime_epoch: 2, cwd: "/w", argv: ["/bin/zsh"] }, entry);
@@ -409,7 +412,7 @@ test("KAI-159: a valid notification setting saves; an invalid one names its prob
     assert.equal(settings["notify.enabled"], false);
     assert.equal(settings["notify.imessage.to"], "+15550100");
   } finally {
-    rmSync(support, { recursive: true, force: true });
+    removeFolder(support);
   }
 });
 
@@ -427,7 +430,7 @@ test("KAI-166: sessions.idle_suspend_minutes is off by default, takes whole minu
     writeFileSync(join(dir, "settings.json"), JSON.stringify({ "sessions.idle_suspend_minutes": 0 }));
     assert.equal(readCoreSettings(dir)["sessions.idle_suspend_minutes"], null, "a bad stored value reads as off");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeFolder(dir);
   }
 });
 
@@ -443,14 +446,14 @@ test("KAI-178: sessions.max_agents is Auto by default, takes whole numbers from 
     writeFileSync(join(dir, "settings.json"), JSON.stringify({ "sessions.max_agents": 4000 }));
     assert.equal(readCoreSettings(dir)["sessions.max_agents"], null, "a bad stored value reads as Auto");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeFolder(dir);
   }
 });
 
 test("multibyte launch and capped native copies produce one capture in either arrival order",async t=>{
  const {StringDecoder}=await import('node:string_decoder');
  for(const nativeFirst of [false,true]){
-  const dir=support();t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const dir=support();t.after(()=>removeFolder(dir));
   updateCoreSettings(dir,{"capture.enabled":false,"placement.enabled":false,"activity.enabled":false});
   const {agents}=fakeWorld(dir,answers);
   const full='  '+ '界🙂'.repeat(9000);const capped=new StringDecoder('utf8').write(Buffer.from(full).subarray(0,61440));

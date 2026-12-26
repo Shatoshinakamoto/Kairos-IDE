@@ -13,7 +13,7 @@
 // This module loads at step 4 with storage (see ksp/context-register.ts for the pre-lock part).
 import { createHash } from "node:crypto";
 import { constants, readFileSync } from "node:fs";
-import { chmod, lstat, open, readdir, rm } from "node:fs/promises";
+import { chmod, lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   ATTRIBUTE_COMMAND,
@@ -23,6 +23,8 @@ import {
   createCaptureEngine,
   createProjectStage,
   isScope,
+  leavesRoot,
+  openNoFollow,
   resolveTarget,
   scopePath,
   type CaptureEngine,
@@ -203,9 +205,11 @@ async function readScopeFile(support: string, relativePath: string): Promise<{ b
     }
     if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${parts.slice(0, i + 1).join("/")} is not a plain directory`);
   }
+  // SECURITY: the walk above cannot see every junction of Windows (CWE-59).
+  if (await leavesRoot(support, join(support, ...parts.slice(0, -1)))) throw new Error(`${relativePath} leads outside the support folder`);
   let handle;
   try {
-    handle = await open(join(support, ...parts), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    handle = await openNoFollow(join(support, ...parts), constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return missing;
     throw error;
@@ -424,7 +428,7 @@ export function createContextService(options: PlacementOptions): ContextService 
         continue;
       }
       try {
-        const handle = await open(checked.absolute, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+        const handle = await openNoFollow(checked.absolute, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
         await handle.close();
         created.push(rel);
       } catch (error) {

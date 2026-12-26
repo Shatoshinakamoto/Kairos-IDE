@@ -1,0 +1,15 @@
+<!-- The fork's own icon (KWB-02): a branch that leaves a line, on plain teal. Drawn for this fork and not
+     derived from the original's icon. Every other icon file comes from this one; docs/fork/features/fork-identity.md
+     has the commands. A drawing only: no script, no link, no outside file. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#0f5257"/>
+  <g fill="none" stroke="#f4f7f5" stroke-width="72" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M384 372 V652"/>
+    <path d="M640 372 V404 C640 512 384 500 384 620"/>
+  </g>
+  <g fill="#0f5257" stroke="#f4f7f5" stroke-width="56">
+    <circle cx="384" cy="304" r="76"/>
+    <circle cx="384" cy="720" r="76"/>
+    <circle cx="640" cy="304" r="76" fill="#f2b134"/>
+  </g>
+</svg>

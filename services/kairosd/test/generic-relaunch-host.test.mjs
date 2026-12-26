@@ -37,7 +37,7 @@ function signalOwned(row, signal) {
 }
 
 test("owned host loss permits one explicit generic relaunch through concurrent actual CLI commands and durable receipt replay", { timeout: 60_000, skip: !process.env.KAIROS_PTY_BIN }, async (t) => {
-  assert.equal(process.version, "v24.22.2");
+  assert.equal(process.version, "v24.24.0");
   const node = realpathSync(process.env.KAIROS_PINNED_NODE ?? process.execPath), native = realpathSync(process.env.KAIROS_PTY_BIN);
   assert.equal(node, realpathSync(process.execPath)); assert.ok(existsSync(MODEL));
   const clients = [], commands = [], hosts = [], owned = [];

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PassThrough, Writable } from "node:stream";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   BIN,
   FRAME_BINARY,
@@ -17,7 +18,7 @@ import {
 import { createEngineTerminal } from "@kairos/terminal-state/testing";
 import { runTerminalModelProcess } from "../model-process.mjs";
 
-const ENTRY = new URL("../main.mjs", import.meta.url);
+const ENTRY = fileURLToPath(new URL("../main.mjs", import.meta.url));
 const SESSION_ID = "12345678-1234-4234-8234-123456789abc";
 const PALETTE = {
   fg: "#d0d0d0",
@@ -29,7 +30,7 @@ const PALETTE = {
 
 class ModelClient {
   constructor() {
-    this.child = spawn(process.execPath, [ENTRY.pathname], { stdio: ["pipe", "pipe", "pipe"] });
+    this.child = spawn(process.execPath, [ENTRY], { stdio: ["pipe", "pipe", "pipe"] });
     this.decoder = new FrameDecoder();
     this.messages = [];
     this.waiters = [];

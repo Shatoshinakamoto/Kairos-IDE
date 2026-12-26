@@ -24,11 +24,12 @@
 // service does no I/O at all. Work runs one file at a time and yields between files, so it never
 // holds the storage writer for long and stays out of the way of interactive work.
 import { createHash, randomUUID } from "node:crypto";
-import { watch, type Dirent, type FSWatcher } from "node:fs";
+import { type Dirent, type FSWatcher } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { moveRekeyedFolders } from "../../project-setup/rekey-folders.js";
 import { hostname } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
+import { leavesRoot, watchFolder } from "@kairos/context";
 import { APP_PROJECT_ID } from "@kairos/domain";
 import { BlobStore } from "@kairos/library";
 import type { PeerHandle, PeerLinks } from "../../remote/peer/contract.js";
@@ -312,14 +313,19 @@ export class SyncFilesService {
   #startWatch(): void {
     if (this.#watcher !== null || this.#o.manual) return;
     try {
-      this.#watcher = watch(this.#o.support, { recursive: true, persistent: false }, (_event, name) => {
-        const relative = name === null ? "" : String(name).replaceAll("\\", "/");
+      this.#watcher = watchFolder(this.#o.support, { recursive: true, persistent: false }, (_event, name) => {
+        const relative = name === null ? "" : name.replaceAll("\\", "/");
         if (SCOPE_ROOTS.some((root) => relative === root || relative.startsWith(`${root}/`))) this.hint(relative);
-      });
-      this.#watcher.on("error", () => {
+      }, (deleted) => {
+        // Closed by itself. The next tick watches again, and its scan finds what was missed.
         this.#stopWatch();
         this.#fullScanWanted = true;
-        this.#flushHints();
+        if (!deleted) return this.#flushHints();
+        // The folder is gone: nothing that is waiting may read it now.
+        if (this.#hintTimer !== null) clearTimeout(this.#hintTimer);
+        this.#hintTimer = null;
+        this.#firstHintAt = null;
+        this.#hints.clear();
       });
     } catch (error) {
       this.#trace("sync.files.watch_failed", { message: errText(error) });
@@ -854,7 +860,9 @@ export class SyncFilesService {
       }
       if (info.isSymbolicLink() || !info.isDirectory()) return true;
     }
-    return false;
+    // SECURITY: the walk above cannot see every junction of Windows; behind one, sync would send, change or delete
+    // files that are not the project's (CWE-59).
+    return leavesRoot(this.#o.support, join(this.#o.support, ...parts));
   }
 
   async #folderExists(located: Located): Promise<boolean> {
@@ -1234,7 +1242,7 @@ export class SyncFilesService {
    */
   async ensureLocal(absolute: string): Promise<void> {
     if (this.#closed || !this.#o.enabled()) return;
-    const prefix = `${this.#o.support}/`;
+    const prefix = `${this.#o.support}${sep}`; // The caller's path is the system's own; #locatePath takes both slashes.
     if (!absolute.startsWith(prefix)) return;
     try {
       const located = this.#locatePath(await this.#loadOwners(), absolute.slice(prefix.length));

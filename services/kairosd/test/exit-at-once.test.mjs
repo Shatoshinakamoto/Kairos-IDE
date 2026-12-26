@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startDaemon } from "../dist/daemon.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
-import { client, socketPath, tempSupport, trackHost } from "./helpers.mjs";
+import { client, scriptedHost, socketPath, startedHostPid, tempSupport, trackHost } from "./helpers.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 import { makeRepo, migrationsWithPending, scratch } from "./launch-helpers.mjs";
 
@@ -36,11 +36,11 @@ async function boot(t, hostBin) {
   const host = {};
   trackHost(t, host);
   daemon = await startDaemon({
-    support, supportOverridden: true, version: "test", hostBin, strictKsp: true, testNoContextWatch: true, migrationsDir: schema.dir,
-    echo: (line) => { const e = JSON.parse(line); if (e.event === "host.start") host.pid = e.pid; },
+    support, supportOverridden: true, version: "test", ...scriptedHost(t, support, hostBin), strictKsp: true, testNoContextWatch: true, migrationsDir: schema.dir,
+    echo: (line) => { const e = JSON.parse(line); if (e.event === "host.start") host.pid = startedHostPid(support, e); },
     testReports: { timers: false, resultsRoot: null }, testSchedules: { timers: false },
   });
-  const c = await client.connect(socketPath(support));
+  const c = await client.connect(socketPath(support), { timeoutMs: 20_000 }); // Git and the host start slowly on a busy Windows computer; the order of the answers is the subject.
   t.after(() => c.close());
   assert.equal((await c.request("hello", client.helloBody(client.readToken(support), { role: "cli", capabilities: ["terminal.stream", "event.push"] }))).ok, true);
   const launch = async (body) => {

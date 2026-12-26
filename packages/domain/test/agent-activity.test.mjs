@@ -31,6 +31,11 @@ test("launchLabels reads the CLI, model, and effort from each adapter's provider
     ["generic", { argv: ["/bin/zsh", "-l", "-c", "claude --model sonnet --effort low"] }, L("claude", "sonnet", "low")],
     ["generic", { argv: ["/bin/zsh", "-lc", "npm run dev"] }, L("npm")],
     ["generic", { argv: ["/usr/local/bin/aider", "--model", "x"] }, L("aider")],
+    // Windows: the shell that Kairos starts there, and programs with their folder and ending (KWB-08).
+    ["generic", { argv: ["powershell.exe", "-NoLogo"] }, L("shell")],
+    ["generic", { argv: ["C:\\Windows\\System32\\cmd.exe", "/c", "dir"] }, L("shell")],
+    ["generic", { argv: ["C:\\Program Files\\Git\\bin\\bash.exe", "-lc", "claude --model opus"] }, L("claude", "opus")],
+    ["generic", { argv: ["C:\\Users\\me\\.local\\bin\\Claude.EXE", "--effort", "low"] }, L("claude", null, "low")],
     // Unusable shapes label nothing rather than refuse: the adapters own argv validation.
     ["generic", { argv: [] }, L(null)],
     ["generic", {}, L(null)],

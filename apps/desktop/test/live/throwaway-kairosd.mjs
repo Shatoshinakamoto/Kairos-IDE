@@ -1,7 +1,7 @@
 // A throwaway kairosd plus Rust PTY host for live 1.9a app runs (KAI-056).
 // Never touches the installed kairosd: the support folder, the plists, and a
 // copy of the host binary live under --root, and both units carry test labels
-// (io.github.haelyra.kairos.test-kai056.<tag>.*), so nothing loads at login.
+// (io.github.shatoshinakamoto.kairos-fork.test-kai056.<tag>.*), so nothing loads at login.
 // The host runs --model process with kairos-term as its model, so attaches get
 // real snapshots (M15-C1); --model none matches a Phase 1 default host.
 //

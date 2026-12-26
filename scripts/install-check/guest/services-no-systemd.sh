@@ -1,6 +1,6 @@
 # A container with no init system: the installer must say the services are not running, and how to start them.
 set -eu
-fail() { echo "NOT OK: $*"; tail -n 30 ~/.local/share/kairos/logs/* 2>/dev/null; exit 1; }
+fail() { echo "NOT OK: $*"; tail -n 30 "$KAIROS_DATA"/logs/* 2>/dev/null; exit 1; }
 cd ~/kairos
 code=0; bash scripts/install.sh --only services --yes > ~/no-systemd.log 2>&1 || code=$?
 cat ~/no-systemd.log

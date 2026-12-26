@@ -15,6 +15,7 @@ import { cacheScratch } from "../../../services/kairosd/test/helpers.mjs";
 import { openIdentityStore, toRunning, trigger } from "../../../services/kairosd/test/identity-helpers.mjs";
 import { migrationsWithPending } from "../../../services/kairosd/test/migrations-pending.mjs";
 import { makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { kspAddress, ptyAddress } from "../../../conformance/lib/system.mjs";
 
 const MAIN = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 const alive = (pid) => {
@@ -67,7 +68,7 @@ test("real CLI task-status text reads resolved live and ended generations; unfil
     await stopOwned(hostPid, () => {
       assert.ok(inspect(hostPid, "txt").split("\n").includes(`n${reviewedHost}`), "host executable identity changed");
       const args = argsFor(hostPid);
-      assert.equal(args[args.indexOf("--endpoint") + 1], join(support, "run", "pty.sock"), "host endpoint identity changed");
+      assert.equal(args[args.indexOf("--endpoint") + 1], ptyAddress(support), "host endpoint identity changed");
     });
     if (providerPid !== null) {
       assert.ok(Number.isInteger(providerPid) && providerPid > 1, "invalid fixture provider PID");
@@ -125,7 +126,7 @@ setInterval(() => {}, 1000);
     traces.push(event);
     if (event.event === "host.start") hostPid = event.pid;
   } });
-  client = await ksp.KspClient.connect(join(support, "run", "ksp.sock"), { strict: true });
+  client = await ksp.KspClient.connect(kspAddress(support), { strict: true });
   const hello = await client.hello({ token: readFileSync(join(support, "run", "ksp.token"), "utf8"), role: "cli", capabilities: [] });
   assert.equal(hello.ok, true);
   const waitFor = async (read) => {

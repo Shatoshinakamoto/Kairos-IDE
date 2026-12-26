@@ -53,6 +53,7 @@ import {
   type TicketRow,
 } from "./storage.js";
 import { DevelopmentStorageRedirected, type DevelopmentStoreInternal } from "./store.js";
+import { leavesFolder } from "./tools/files.js";
 
 export interface DevelopmentStorage {
   command(name: string, args: unknown, meta: CommandMeta): Promise<CommandOutcome>;
@@ -110,7 +111,7 @@ const isRegularFile = (path: string): boolean => {
 
 /** A project file named by `fileNameForArtifact`, which may hold subfolders but never leaves the project. */
 function projectFileExists(projectDir: string, file: string): boolean {
-  if (file.startsWith("/") || file.split("/").includes("..")) return false;
+  if (leavesFolder(file)) return false; // SECURITY: "..\" leaves the folder on Windows, too (CWE-22).
   return isRegularFile(join(projectDir, file));
 }
 

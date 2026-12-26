@@ -4,12 +4,13 @@
 // schedule launches a generic session wrapped in script(1), and when that session ends its run
 // records the exit code and output tail.
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { commandArgv } from "@kairos/domain/schedule";
 import { uuidv7 } from "@kairos/storage";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore, seed, toRunning, trigger } from "./identity-helpers.mjs";
 import { createScheduleService } from "../dist/schedule/service.js";
 import { SCHEDULE_HANDLER_MODULE } from "../dist/schedule/store.js";
@@ -211,7 +212,7 @@ test("a command schedule: no prompt, argv and cwd stored, the command line as it
 
 test("a command run: a generic session in script(1); its exit code and output tail are recorded when the session ends", async (t) => {
   const logDir = mkdtempSync(join(tmpdir(), "kairos-schedule-logs-"));
-  t.after(() => rmSync(logDir, { recursive: true, force: true }));
+  t.after(() => removeFolder(logDir));
   let store;
   const sessions = [];
   const d = await boot(t, {

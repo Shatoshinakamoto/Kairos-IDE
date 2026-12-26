@@ -9,15 +9,18 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { APP_PROJECT_ID } from "@kairos/domain/project-rules";
 import { uuidv7 } from "@kairos/storage";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 import {
   buildArchiveBundle,
   cleanupProjectFiles,
   extractArchiveBundle,
+  findTaskAliasSymlinks,
   verifyArchiveBundle,
   assertSafeRelPath,
   resolveArchivePath,
 } from "../dist/project-lifecycle/bundle.js";
+import { linkTaskFolder } from "../dist/project-setup/rekey-folders.js";
 import { PROJECT_LIFECYCLE_HANDLER_MODULE, ProjectLifecycleError, ProjectLifecycleService } from "../dist/project-lifecycle/index.js";
 
 const SEED_MODULE = new URL("./fixtures/lifecycle-seed.mjs", import.meta.url).href;
@@ -35,9 +38,26 @@ test("assertSafeRelPath rejects traversal, absolutes, NUL, and vault paths", () 
   assert.equal(assertSafeRelPath("tasks/KAI-1/plan.md"), "tasks/KAI-1/plan.md");
 });
 
+test("the link a rekeyed task leaves behind is found, also when Windows allowed a junction only (KWB-08)", async (t) => {
+  const support = tempSupport();
+  t.after(() => removeFolder(support));
+  const tasks = join(support, "tasks");
+  for (const key of ["BB-001", "BB-002"]) mkdirSync(join(tasks, key), { recursive: true });
+  // The plain link is refused, so the second kind is made, which holds the whole path.
+  const noPlainLinks = async (target, path, type) => {
+    if (type === undefined) throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    symlinkSync(target, path, type);
+  };
+  await linkTaskFolder(tasks, "AA-001", "BB-001", "win32", noPlainLinks);
+  await linkTaskFolder(tasks, "AA-002", "BB-002", "win32", noPlainLinks);
+  assert.deepEqual(await findTaskAliasSymlinks(support, ["BB-001"]), ["AA-001"]);
+  assert.deepEqual((await findTaskAliasSymlinks(support, ["BB-001", "BB-002"])).sort(), ["AA-001", "AA-002"]);
+  assert.deepEqual(await findTaskAliasSymlinks(support, []), []);
+});
+
 test("cold-storage bundle round-trip, tamper rejection, and symlink refusal", async (t) => {
   const support = tempSupport();
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   const projectId = uuidv7();
   const srcFile = join(support, "sample.md");
   writeFileSync(srcFile, "# Hello Archive\n", "utf8");
@@ -110,13 +130,17 @@ test("migration 0033 trigger guards allow purge ONLY for guarded project_id", as
 
 test("full archive -> restore (with prefix collision) -> delete lifecycle", async (t) => {
   const support = tempSupport();
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  // The database closes first: Windows cannot delete the folder while its files are open.
+  let store;
+  t.after(async () => {
+    await store?.close();
+    removeFolder(support);
+  });
   const externalRepo = mkdtempSync(join(tmpdir(), "kairos-external-repo-"));
-  t.after(() => rmSync(externalRepo, { recursive: true, force: true }));
+  t.after(() => removeFolder(externalRepo));
   writeFileSync(join(externalRepo, "code.ts"), "export const keep = true;\n", "utf8");
 
-  const store = await openIdentityStore({ supportDir: support, modules: [PROJECT_LIFECYCLE_HANDLER_MODULE, SEED_MODULE] });
-  t.after(() => store.close());
+  store = await openIdentityStore({ supportDir: support, modules: [PROJECT_LIFECYCLE_HANDLER_MODULE, SEED_MODULE] });
   const { storage } = store;
 
   const exec = (sql, ...params) => storage.apply("test.exec", { sql, params });

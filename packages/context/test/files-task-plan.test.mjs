@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { checkPath, ensureLayout, fillTaskPlan, isSeededTaskPlan, LayoutError } from "@kairos/context";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 const PLAN = "# KAI-7: Nightly import\n\n- **What:** A nightly import.\n- **Why:** Reports need it.\n- **How:** Add stages.\n";
 const input = (title) => ({ projects: [{ projectId: "alpha" }], tasks: [{ taskId: "KAI-7", projectId: "alpha", ...(title === undefined ? {} : { title }) }] });
@@ -34,7 +35,8 @@ test("the unedited M6 seed is replaced, whatever title the seed used", async () 
     assert.equal(isSeededTaskPlan("KAI-7", await readFile(path, "utf8")), true);
     assert.equal(await fillTaskPlan(support, "KAI-7", PLAN), "replaced_seed");
     assert.equal(await readFile(path, "utf8"), PLAN);
-    assert.equal((await lstat(path)).mode & 0o777, 0o600);
+    // Windows has no file modes. There the folder in the user's profile keeps other accounts out.
+    if (!IS_WINDOWS) assert.equal((await lstat(path)).mode & 0o777, 0o600);
     assert.deepEqual((await readdir(join(support, "tasks", "KAI-7"))).filter((f) => f.endsWith(".tmp")), [], "no temp file is left");
   }
 });
@@ -63,7 +65,7 @@ test("an absent plan is created owner-only; a second fill keeps it", async () =>
   assert.equal(await fillTaskPlan(support, "KAI-7", PLAN), "created");
   const path = join(support, "tasks", "KAI-7", "plan.md");
   assert.equal(await readFile(path, "utf8"), PLAN);
-  assert.equal((await lstat(path)).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) assert.equal((await lstat(path)).mode & 0o777, 0o600);
   assert.equal(await fillTaskPlan(support, "KAI-7", "# other\n"), "kept");
   assert.equal(await readFile(path, "utf8"), PLAN);
 });

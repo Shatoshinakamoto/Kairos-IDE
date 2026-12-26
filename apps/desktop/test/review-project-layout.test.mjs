@@ -3,6 +3,7 @@
 // hierarchy and the file beside it, never framed by the selected task's Changes, Evidence or
 // terminal. KAI-241 (the maintainer, 2026-12-16): that layout is the project view, whose tabs are Main branch,
 // Worktree and Docs; the project folder's files are in Docs. The badge names the project. An agent or task pick afterwards rebuilds Review for it.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WorkbenchController } from "../dist/renderer/workbench/controller.js";

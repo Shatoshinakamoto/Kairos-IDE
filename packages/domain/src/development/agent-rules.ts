@@ -4,7 +4,8 @@
 // equivalent. Focus Queue rules with no Kairos feature behind them (priority reviews, decision
 // trees, auto-decide) are left out. Pure and browser-safe.
 import type { AgentContractRole } from "./model.js";
-import { THIS_HOST } from "../host.js";
+import { LOCAL_HOST, THIS_HOST } from "../host.js";
+import { offReason } from "../platform-features.js";
 
 export const KAIROS_ORCHESTRATOR_RULES_TITLE = "Kairos orchestrator rules:";
 
@@ -28,16 +29,28 @@ export const KAIROS_ORCHESTRATOR_RULES_LINES: readonly string[] = [KAIROS_ORCHES
 export const KAIROS_VAULT_LINE = "Secrets & env vars: never ask the user to paste secrets in chat or write them to files. Run `kairos vault list` to see project secret/env names, `kairos vault run [--keys K1,K2] -- <cmd>` (or `--sh \"<cmd>\"` / `{{VAULT:KEY}}`) to execute commands with secrets injected safely without seeing values, and `kairos vault request <KEY> --reason \"<why>\"` if one is missing.";
 
 /**
+ * The line about secrets for agents on `platform` (process.platform or a HostOs). Where the Vault is
+ * switched off (KWB-18) the rule against pasted secrets stays, and no command is named that kairosd refuses.
+ */
+export function vaultLine(platform: string): string {
+  const off = offReason("vault", platform);
+  return off === null ? KAIROS_VAULT_LINE
+    : `Secrets & env vars: never ask the user to paste secrets in chat or write them to files. ${off} If a command needs a secret, name the environment variable that is missing and let the user set it outside Kairos.`;
+}
+
+/**
  * The `kairos` CLI usage one role's agents get. One source for both places it appears: the launch
  * brief below, and the `## Kairos CLI` section of the role's contract file (KAI-255, contract.ts),
- * where `taskKey` stays the placeholder `<KEY>`.
+ * where `taskKey` stays the placeholder `<KEY>`. `platform` is the system kairosd and the agent run on:
+ * the lines leave out what is switched off there.
  */
-export function kairosCliLines(role: AgentContractRole, taskKey = "<KEY>"): string[] {
+export function kairosCliLines(role: AgentContractRole, taskKey = "<KEY>", platform: string = LOCAL_HOST): string[] {
+  const commands = offReason("schedule_commands", platform) === null;
   return [
     "The `kairos` CLI drives Kairos from this shell; `kairos --help` lists every command.",
     `Sub-agents are Kairos agents: \`kairos session create --task ${taskKey} --provider claude --prompt "<brief>"\`, not your CLI's in-process subagents.`,
     "Scheduling: `kairos schedule add <TASK> <title> <prompt> --in <min>|--at \"<HH:mm|yyyy-MM-dd HH:mm>\" [--every <min>] [--provider <name>]` registers a future agent launch; add `--resume-agent <AGENT-ID> (--latest-at <time>|--grace-minutes <min>)` for one prompt to that exact live session, never a launch or reopen. `schedule list [<TASK>]`, `cancel <ID>`, `retime <ID> --in|--at`. They fire with the app closed. Register any future run you promise.",
-    "Launch options (session create and schedule add): `--role`, `-- <provider args>`, `--exit-when-idle <min>`. A schedule also takes `--permissions <mode>`, `--window-end <time> --on-late skip|next-day`, or `--command -- <argv>` to run a command, not an agent. `kairos agent get <id>` shows the revision `agent update` needs.",
+    `Launch options (session create and schedule add): \`--role\`, \`-- <provider args>\`, \`--exit-when-idle <min>\`. A schedule also takes \`--permissions <mode>\`${commands ? ", `--window-end <time> --on-late skip|next-day`, or `--command -- <argv>` to run a command, not an agent" : " or `--window-end <time> --on-late skip|next-day`"}. \`kairos agent get <id>\` shows the revision \`agent update\` needs.`,
     // KAI-155: the one way an agent reaches the user mid-run; a contract's "raise `attention`" means this.
     "Notify: `kairos notify --title <t> --body <text> [--file <md>]` alerts the user now (Mac banner; email or iMessage reach the phone, per Settings › Notifications); --task defaults to yours. Use it to raise `attention`: a decision, a blocker, or finished work someone waits on, never routine progress.",
     // KAI-231: how a notice reads. Its own line, so each brief line stays within its 450-byte budget.
@@ -45,7 +58,7 @@ export function kairosCliLines(role: AgentContractRole, taskKey = "<KEY>"): stri
     // KAI-231: notice lifetime and viewing expectation.
     "Notify auto-clear: notices auto-clear 3d after viewed (clicking the task counts as viewed). Keeping the default is recommended so the user sees it; pass `--auto-clear <N[m|h|d]|off>` only when needed.",
     // KAI-298: the Project Vault. Every role gets it; values never reach the agent, the chat, or a file.
-    KAIROS_VAULT_LINE,
+    vaultLine(platform),
     // KAI-255: the commands an orchestrator follows its agents with.
     ...(role === "orchestrator" ? [`Supervising: \`kairos session list --task ${taskKey}\` shows each agent's state, \`kairos agent get <id>\` its role, revision, and session, \`kairos workspace inspect --agent <id>\` its worktree and branch. \`kairos agent message <id> "<text>"\` types into a live agent once it waits for input. \`kairos agent update <id> --revision <N> --resolve completed\` closes out a finished one. \`kairos task create\` prints the new task's plan.md path.`] : []),
   ];

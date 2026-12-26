@@ -4,8 +4,9 @@
 // belongs to a migration that failed: it stays until the database opens again. Weekly and pre-upgrade
 // copies are no longer taken; the sweep still clears old ones. fq-import and manual copies belong to
 // the flows that made them and are never deleted here.
-import { closeSync, fsyncSync, openSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { flushFolder } from "./flush.js";
 
 /** Backup folders under `<support>/backups/` that the retention sweep owns. */
 export const MANAGED_KINDS = ["daily", "weekly", "pre-migration", "pre-upgrade"] as const;
@@ -83,17 +84,6 @@ export interface SweepReport {
   failed: { path: string; message: string }[];
 }
 
-function fsyncDir(dir: string): void {
-  // Windows refuses to flush a folder (EPERM); NTFS journals the rename itself.
-  if (process.platform === "win32") return;
-  const fd = openSync(dir, "r");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
 /** Lists, plans, and deletes. A file that cannot be deleted is reported, never retried in a loop. */
 export function sweepBackups(supportDir: string, policy: RetentionPolicy): SweepReport {
   const plan = planRetention(listBackups(supportDir), policy);
@@ -110,7 +100,7 @@ export function sweepBackups(supportDir: string, policy: RetentionPolicy): Sweep
       failed.push({ path: entry.path, message: (error as Error).message });
     }
   }
-  for (const dir of dirs) fsyncDir(dir);
+  for (const dir of dirs) flushFolder(dir);
   return { kept: plan.keep.length + failed.length, removed, removedBytes: removed.reduce((sum, r) => sum + r.bytes, 0), failed };
 }
 

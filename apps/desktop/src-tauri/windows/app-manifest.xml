@@ -1,0 +1,17 @@
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <!-- Windows reads this before it starts the app and its test programs (build.rs puts it there). It asks for
+       version 6 of the Common Controls. Without it Windows loads version 5.82, which has no TaskDialogIndirect,
+       and the program ends at once with 0xc0000139. It is the same as Tauri's own default. -->
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+        type="win32"
+        name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0"
+        processorArchitecture="*"
+        publicKeyToken="6595b64144ccf1df"
+        language="*"
+      />
+    </dependentAssembly>
+  </dependency>
+</assembly>

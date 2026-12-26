@@ -24,6 +24,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { IDENTITY } from "../../scripts/fork-identity.mjs";
 
 /** M13 section 9.1 "Content security policy", the shipped policy. */
 export const EXPECTED_CSP = "default-src 'none'; script-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -37,7 +38,7 @@ const directive = (csp, name) => csp.split(";").map((part) => part.trim()).find(
 export function launchOnce(app, { timeoutMs = 60_000, env = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "kairos-probe-"));
   const report = join(dir, "report.json");
-  const executable = join(app, "Contents", "MacOS", "Kairos");
+  const executable = join(app, "Contents", "MacOS", IDENTITY.binary);
   return new Promise((resolve, reject) => {
     const spawnedAt = Date.now();
     const child = spawn(executable, [], { env: { ...process.env, ...env, KAIROS_PROBE_REPORT: report, KAIROS_PROBE_OUT: join(dir, "webview.jsonl") }, stdio: ["ignore", "pipe", "pipe"] });
@@ -66,7 +67,7 @@ export function launchOnce(app, { timeoutMs = 60_000, env = {} } = {}) {
 
 /** Facts read from the bundle itself, not from the running app. */
 export function readBundleFacts(app) {
-  const entitlements = spawnSync("/usr/bin/codesign", ["-d", "--entitlements", "-", "--xml", join(app, "Contents", "MacOS", "Kairos")], { encoding: "utf8" });
+  const entitlements = spawnSync("/usr/bin/codesign", ["-d", "--entitlements", "-", "--xml", join(app, "Contents", "MacOS", IDENTITY.binary)], { encoding: "utf8" });
   const xml = (entitlements.stdout ?? "").trim();
   return { appEntitlements: xml.includes("<key>") ? xml : null, codesignExit: entitlements.status };
 }

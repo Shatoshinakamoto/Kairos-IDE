@@ -3,11 +3,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
-import { dirname, join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { activateUnits, waitUnloaded, assertManagedLink, assertNoLiveHost, InUse, openTasks, openTerminals, parseArgs, placeOf, probeHostEndpoint, probeProblem, readinessArgs, rustArtifact, verifySource, writeAtomic, terminalsInUse } from "../install-cli.mjs";
 import { defaultSupportFor, LABELS } from "../service-units.mjs";
+import { IS_WINDOWS, socketAddress } from "../../conformance/lib/system.mjs";
 
 const COMMIT = "a".repeat(40);
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -21,6 +22,15 @@ test("installer refuses incomplete arguments and requires an exact reviewed comm
   assert.equal(parseArgs(["--help"]).help, true);
   for (const args of [[], ["--commit", "HEAD"], ["--commit"], ["--force"], ["--bin-dir", "--commit", COMMIT]]) assert.throws(() => parseArgs(args));
   assert.equal(parseArgs(["--commit", COMMIT]).commit, COMMIT);
+});
+
+test("the installer and the version command also run through a linked folder", (t) => {
+  const linked = join(temp(t), "linked");
+  symlinkSync(REPO_ROOT, linked, process.platform === "win32" ? "junction" : "dir");
+  const start = (...args) => spawnSync(process.execPath, [join(linked, "scripts", args[0]), ...args.slice(1)], { encoding: "utf8" });
+  // Before, both did nothing and ended with 0, so install.ps1 went on as if the services were installed.
+  assert.match(start("install-cli.mjs", "--help").stdout, /^Usage: /);
+  assert.match(start("version.mjs").stdout, /^\d+\.\d+\.\d+/);
 });
 
 test("source gate refuses dirty, unpublished, non-main and feature-worktree installations", (t) => {
@@ -42,7 +52,7 @@ test("source gate refuses dirty, unpublished, non-main and feature-worktree inst
   assert.throws(() => verifySource(feature, COMMIT, execute), /canonical checkout/);
 });
 
-test("activation never overwrites an unrelated executable or dangling foreign link", (t) => {
+test("activation never overwrites an unrelated executable or dangling foreign link", { skip: IS_WINDOWS && "on Windows the command is two small files, not a link; windows-install.test.mjs holds the same promise for them" }, (t) => {
   const root = temp(t), command = join(root, "kairos"), support = join(root, "support");
   assert.doesNotThrow(() => assertManagedLink(command, support));
   writeFileSync(command, "user content");
@@ -56,10 +66,12 @@ test("activation never overwrites an unrelated executable or dangling foreign li
 test("readiness pins both endpoint overrides and Cargo provenance uses the reported native artifact", () => {
   const args = readinessArgs("/intended/support");
   assert.equal(args[args.indexOf("--support") + 1], "/intended/support");
-  assert.equal(args[args.indexOf("--socket") + 1], "/intended/support/run/ksp.sock");
+  assert.equal(args[args.indexOf("--socket") + 1], join("/intended/support", "run", "ksp.sock"));
+  // On Windows the installer names kairosd's pipe instead.
+  assert.equal(readinessArgs("/intended/support", undefined, "\\\\.\\pipe\\x").at(-1), "\\\\.\\pipe\\x");
   const artifact = { reason: "compiler-artifact", target: { name: "kairos-pty", kind: ["bin"] }, executable: "/build/aarch64-apple-darwin/release/kairos-pty" };
   const output = `${JSON.stringify({ reason: "build-finished", success: true })}\n${JSON.stringify(artifact)}\n`;
-  assert.equal(rustArtifact(output, "/build"), artifact.executable);
+  assert.equal(rustArtifact(output, "/build"), resolve(artifact.executable));
   assert.throws(() => rustArtifact(output, "/other"), /outside/);
   assert.throws(() => rustArtifact("", "/build"), /exactly one/);
   assert.throws(() => rustArtifact(`${output}${JSON.stringify(artifact)}`, "/build"), /exactly one/);
@@ -139,8 +151,10 @@ test("failed atomic replacement preserves the old file and allows restoration im
 });
 
 test("a live direct host without a launchd PID refuses installation without sending protocol data", async (t) => {
-  const support = temp(t), endpoint = join(support, "run/pty.sock");
-  mkdirSync(dirname(endpoint));
+  // On Windows the installer passes the host's pipe, because a server cannot listen on a file there.
+  const support = temp(t), endpoint = socketAddress(join(support, "run/pty.sock"));
+  const check = () => (IS_WINDOWS ? assertNoLiveHost(support, { pid: 0, loaded: false }, undefined, endpoint) : assertNoLiveHost(support, { pid: 0, loaded: false }));
+  mkdirSync(join(support, "run"));
   let received = 0;
   const peers = new Set();
   const server = createServer((socket) => {
@@ -154,12 +168,12 @@ test("a live direct host without a launchd PID refuses installation without send
   });
   assert.equal(await probeHostEndpoint(endpoint), false);
   await new Promise((resolveListen, reject) => { server.once("error", reject); server.listen(endpoint, resolveListen); });
-  await assert.rejects(assertNoLiveHost(support, { pid: 0, loaded: false }), /direct or development PTY host/);
+  await assert.rejects(check(), /direct or development PTY host/);
   assert.equal(received, 0);
   assert.equal(server.listening, true, "installer leaves the host running");
   for (const socket of peers) socket.destroy();
   await new Promise((resolveClose) => server.close(resolveClose));
-  await assert.doesNotReject(assertNoLiveHost(support, { pid: 0, loaded: false }));
+  await assert.doesNotReject(check());
 });
 
 test("an update from a checkout replaces a host with no open terminal, and refuses one that has any (KAI-240)", async (t) => {
@@ -235,18 +249,25 @@ test("a drill must name all of its own places, so it never touches the user's Ka
   assert.throws(() => placeOf(drill, "linux"), /on macOS/);
 });
 
-test("install.sh: Kairos in use is exit 4 with no report offered; a real failure still offers one (KAI-240)", (t) => {
+// Windows has install.ps1 in its place. PowerShell comes with Windows, but not with Wine, whose stand-in runs nothing.
+const powershell = (...args) => spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", ...args], { encoding: "utf8" });
+const NO_POWERSHELL = IS_WINDOWS && powershell("-Command", "Write-Output works").stdout?.trim() !== "works" && "no PowerShell";
+test("install.sh: Kairos in use is exit 4 with no report offered; a real failure still offers one (KAI-240)", { skip: NO_POWERSHELL }, (t) => {
   const repo = temp(t), scripts = join(repo, "scripts");
   mkdirSync(scripts);
-  for (const name of ["install.sh", "dependencies.json"]) writeFileSync(join(scripts, name), readFileSync(join(REPO_ROOT, "scripts", name)));
+  for (const name of [IS_WINDOWS ? "install.ps1" : "install.sh", "dependencies.json"]) writeFileSync(join(scripts, name), readFileSync(join(REPO_ROOT, "scripts", name)));
   writeFileSync(join(scripts, "report-failure.mjs"), `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(join(repo, "reported"))}, "");`);
   const attempt = (code) => {
     writeFileSync(join(scripts, "install-cli.mjs"), `console.error("KAI-7 Private title"); process.exit(${code});`);
+    if (IS_WINDOWS) {
+      const run = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(scripts, "install.ps1"), "-Only", "services", "-Yes"], { encoding: "utf8", env: { ...process.env, HOME: repo, LOCALAPPDATA: join(repo, "data") } });
+      return { status: run.status, stderr: run.stdout + run.stderr }; // PowerShell writes to the screen by its standard output.
+    }
     return spawnSync("bash", [join(scripts, "install.sh"), "--only", "services", "--yes"], { encoding: "utf8", env: { ...process.env, HOME: repo, XDG_DATA_HOME: join(repo, "data") } });
   };
   const busy = attempt(4);
   assert.equal(busy.status, 4, busy.stderr);
-  assert.match(busy.stderr, /Not installed yet: Kairos is in use.*--from services/);
+  assert.match(busy.stderr, IS_WINDOWS ? /Not installed yet: Kairos is in use.* -From services/ : /Not installed yet: Kairos is in use.* --from services/);
   assert.equal(existsSync(join(repo, "reported")), false, "nothing is offered to GitHub");
   assert.equal(attempt(1).status, 1);
   assert.equal(existsSync(join(repo, "reported")), true);

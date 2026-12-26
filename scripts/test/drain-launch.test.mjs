@@ -25,7 +25,7 @@ test("launch refuses while a drain job runs, clears a finished one and registers
   assert.ok(result.state.startsWith(join(home, "Library/Caches/kairos/drain-")), "the plist lives in the state directory, never in LaunchAgents");
   assert.match(plist, new RegExp(`<string>${LABEL}</string>`));
   assert.match(plist, /<string>--job<\/string><string>--state<\/string>/);
-  assert.match(plist, new RegExp(`<string>--expected</string><string>${SHA}</string><string>--notify-task</string><string>KAI-9</string><string>--kairos</string><string>${process.execPath}</string>`));
+  assert.ok(plist.includes(`<string>--expected</string><string>${SHA}</string><string>--notify-task</string><string>KAI-9</string><string>--kairos</string><string>${process.execPath}</string>`), plist);
 });
 
 test("the report names what was installed, what arrived late and what is carried", () => {
@@ -54,7 +54,7 @@ test("a coordinator from before KAI-220 is drained without the pause; an unknown
   assert.equal(coordinatorCanPause(join(root, "empty")), null);
 
   const options = { ...parseArgs(["--home", root, "--expected", SHA, "--kairos", process.execPath]), state: "/s" };
-  const scripts = (argv) => argv.filter((arg) => /drain(-install)?\.mjs$/.test(arg)).map((arg) => arg.split("/").pop());
+  const scripts = (argv) => argv.filter((arg) => /drain(-install)?\.mjs$/.test(arg)).map((arg) => arg.split(/[\\/]/).pop());
   const old = innerCommand(options, false, "node");
   assert.equal(old.pause, "skipped");
   assert.deepEqual(scripts(old.argv), ["drain-install.mjs"]);

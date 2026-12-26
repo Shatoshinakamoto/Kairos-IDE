@@ -5,12 +5,13 @@
 // project. Seen live 2026-12-18: B seeded blank starter files for A's projects, recorded them with a
 // later clock, and they replaced A's real ones. Nothing here reaches a real Mac or the live kairosd.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { startDaemon } from "../dist/daemon.js";
 import { wellKnownHost } from "../dist/remote/peer/discovery.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { client, socketPath } from "./helpers.mjs";
 import { engineBackedIdentity } from "./peer-helpers.mjs";
 import { OWNER, cmd, fakeAdapter, http, ownSupport, webDir } from "./remote-helpers.mjs";
@@ -129,7 +130,7 @@ async function bootMac(t, net, { name, label }) {
   };
   t.after(async () => {
     await mac.stop();
-    rmSync(dirname(support), { recursive: true, force: true });
+    removeFolder(dirname(support));
   });
   net.macs.set(dns, mac);
   await mac.start();

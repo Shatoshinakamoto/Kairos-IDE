@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { commands, MANIFESTS } from "../rust-checks.mjs";
+import { commands, MANIFESTS, WINDOWS_TARGET } from "../rust-checks.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const lintTable = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8").split("[lints.rust]")[1];
@@ -25,6 +25,19 @@ test("clippy denies warnings for both shipped crates, tests included", () => {
   assert.equal(commands("clippy", ["pty"]).length, 1);
   assert.throws(() => commands("clippy", ["nope"]), /unknown crate nope/);
   assert.throws(() => commands("build"), /usage/);
+});
+
+test("the Windows code of both crates can be linted from any system (KWB-07)", () => {
+  const lists = commands("clippy", [], { windows: true });
+  assert.equal(lists.length, 2);
+  for (const args of lists) {
+    assert.equal(args[args.indexOf("--target") + 1], WINDOWS_TARGET);
+    // The option belongs to cargo, so it must stand before the "--" that starts clippy's own.
+    assert.ok(args.indexOf("--target") < args.indexOf("--"));
+  }
+  for (const args of commands("clippy")) assert.ok(!args.includes("--target"));
+  // An option that belongs to the other check is refused, not ignored: a lint that skipped --windows would look green.
+  assert.throws(() => commands("clippy", ["--windws"]), /unknown crate --windws/);
 });
 
 test("both shipped crates carry the same lint table", () => {

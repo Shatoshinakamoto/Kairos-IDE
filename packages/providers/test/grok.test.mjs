@@ -1,6 +1,7 @@
 // KAI-344: Grok Build CLI. Argument and screen shapes are grok 1.0.116's, from stub-driven TUI runs (2026-12-21).
 // The Grok modules are imported by file, so these tests run before the package index exports them.
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { isRefusal, isRejection, launchPromptText, loadManifest, manifestProblems, resolveLaunch, selectEntry, statusPolicyFor, storedArgv } from "@kairos/providers";
 import { grokAdapter, grokBasePrompt, grokInputIsReady, grokSessionIdFor, GROK_STALE_CONTEXT_NOTICE, GROK_SYSTEM_PROMPT_FILE, GROK_SYSTEM_PROMPT_MAX_BYTES } from "../dist/grok.js";
@@ -76,7 +77,7 @@ test("owned, unreviewed and malformed arguments are refused", () => {
 test("a resume names the recorded session, replaces the old context, and never replays the prompt", () => {
   const saved = "You are Grok 4.6.\n\n<human_rules>\nOLD contract\n</human_rules>";
   const spec = grokAdapter.resumeSpec({ ...withContext, provider_session_id: session, saved_system_prompt: saved, start_args: ["--", "MUST NOT REPLAY"] }, m);
-  assert.deepEqual(storedArgv(spec), [req.binary, "--resume", session, "--permission-mode", "default", "--system-prompt-file", `${rt}/${GROK_SYSTEM_PROMPT_FILE}`, "--rules=Synthetic engineering contract"]);
+  assert.deepEqual(storedArgv(spec), [req.binary, "--resume", session, "--permission-mode", "default", "--system-prompt-file", join(rt, GROK_SYSTEM_PROMPT_FILE), "--rules=Synthetic engineering contract"]);
   assert.deepEqual(spec.files, [{ name: GROK_SYSTEM_PROMPT_FILE, contents: "You are Grok 4.6.\n", mode: 0o600 }]);
   assert.equal(spec.context_in_conversation, undefined);
   // Without the saved prompt the old context stays, and the launch says so instead of claiming the new one.

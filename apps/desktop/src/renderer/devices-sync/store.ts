@@ -16,6 +16,7 @@ import { parseCatalog, parseConflicts, parseGithub, parsePeers, parsePeerState, 
 import type { AddProgress, CatalogProject, ConflictFile, GithubState, Host, Peers, PhoneDevice, ProposedRepo, RowState, SyncStatus } from "./types.js";
 import type { InstallStatus } from "../updates/store.js";
 import { remoteHost } from "@kairos/domain/host";
+import { offHere } from "@kairos/domain/platform-features";
 
 export const SYNC_POLL_MS = 5_000;
 /** Codes that mean "this row does not exist here yet". */
@@ -161,6 +162,8 @@ export class SyncStore {
 
   async refresh(): Promise<void> {
     if (this.inFlight) return;
+    // KWB-18: kairosd would refuse every one of these, so the window does not ask and shows no pill.
+    if (offHere("sync") !== null) { this.patch({ statusRow: "missing", catalogRow: "missing", peersRow: "missing", githubRow: "missing" }); return; }
     this.inFlight = true;
     try {
       // The GitHub account arrives inside peer.list; peer.github (a fresh `gh api user`) runs only on Check again.

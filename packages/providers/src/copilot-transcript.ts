@@ -1,11 +1,12 @@
 // Exact native Copilot journal. Status metadata and the user's displayed input travel separately;
 // transformed prompts, instruction updates, assistant content and tool I/O never become observations.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, readSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { makeObservation, type Observation } from "@kairos/domain";
+import { makeObservation, openReadNoFollowSync, type Observation } from "@kairos/domain";
 import type { TranscriptContext, TranscriptPrompt, TranscriptReader, TranscriptSource } from "./adapter.js";
 import { copilotSessionIdFor } from "./copilot.js";
+import { samePath } from "./codex-hooks.js";
 import { gatedValue, statusPolicyFor, type ManifestEntry } from "./manifest.js";
 
 export const COPILOT_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -40,6 +41,7 @@ export function createCopilotTranscriptReader(path: string, ctx: TranscriptConte
   const lastPromptIds = new Set<string>();
   let identified = false; let pendingTools = false; let interrupted = false; let historyIdle = false; let bootstrapped = false;
   const seen = new Set<string>();
+  const ownFolder = (cwd: unknown): boolean => typeof cwd === "string" && samePath(cwd, ctx.cwd);
   const policy = statusPolicyFor(entry);
   const map = gatedValue(entry.status_sources.find(s => s.kind === "transcript")?.maps_to_runtime_states) ?? {};
   return { poll(now) {
@@ -50,13 +52,13 @@ export function createCopilotTranscriptReader(path: string, ctx: TranscriptConte
       if (confined === null || realpathSync(path) !== confined || !lstatSync(path).isFile()) throw Object.assign(new Error("unconfined journal"), { code: "E_JOURNAL_PATH" });
       // NONBLOCK avoids hanging on a planted FIFO; NOFOLLOW and the descriptor checks fence
       // symlink/replacement races. A relocated provider home itself is resolved once above.
-      fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      fd = openReadNoFollowSync(path);
       const stat = fstatSync(fd); const named = lstatSync(path);
       if (!stat.isFile() || stat.dev !== named.dev || stat.ino !== named.ino || realpathSync(path) !== confined) throw Object.assign(new Error("journal replaced while opening"), { code: "E_JOURNAL_PATH" });
       const size = stat.size; const identityNow = `${stat.dev}:${stat.ino}`;
       const currentPrefix = headerPrefix(fd, size);
       const header = object(JSON.parse(currentPrefix.toString("utf8"))); const headerData = object(header?.["data"]);
-      if (header?.["type"] !== "session.start" || headerData?.["sessionId"] !== expected || header["agentId"] !== undefined || (object(headerData["context"])?.["cwd"] !== ctx.cwd && ctx.resumed_provider_session_id !== expected)) {
+      if (header?.["type"] !== "session.start" || headerData?.["sessionId"] !== expected || header["agentId"] !== undefined || (!ownFolder(object(headerData["context"])?.["cwd"]) && ctx.resumed_provider_session_id !== expected)) {
         identified = false;
         throw Object.assign(new Error("foreign journal header"), { code: "E_JOURNAL_IDENTITY" });
       }
@@ -81,7 +83,7 @@ export function createCopilotTranscriptReader(path: string, ctx: TranscriptConte
         if (!Number.isFinite(at) || at > now + 5_000) continue;
         if (type === "session.start") {
           const context = object(d["context"]);
-          identified = d["sessionId"] === expected && (context?.["cwd"] === ctx.cwd || ctx.resumed_provider_session_id === expected);
+          identified = d["sessionId"] === expected && (ownFolder(context?.["cwd"]) || ctx.resumed_provider_session_id === expected);
           if (!identified) { if (problems.length < 5) problems.push("journal session/cwd mismatch"); continue; }
         }
         if (!identified || seen.has(e["id"])) continue;

@@ -25,12 +25,13 @@ import { AppearanceEditing, useAppearanceChoice, useAppearanceEditor, useCardsCh
 import { OnlyThere } from "../device/OnlyThere.js";
 import { Segmented, SettingCaption, SettingRow, SettingsSection, SettingToggle } from "../primitives.js";
 import { AgentViewSection } from "../../chat/AgentViewSettings.js"; // KAI-299
-import { remoteHost } from "@kairos/domain/host";
+import { LOCAL_HOST, remoteHost } from "@kairos/domain/host";
+import { offHere } from "@kairos/domain/platform-features";
 
 const THEME_SEGMENTS: readonly { value: ThemeChoice; label: string; title: string }[] = [
   { value: "light", label: "☀︎ Light", title: "Always light" },
   { value: "dark", label: "☾ Dark", title: "Always dark" },
-  { value: "system", label: "System", title: "Follow macOS: light or dark with the system appearance" },
+  { value: "system", label: "System", title: `Follow ${LOCAL_HOST === "windows" ? "Windows" : "macOS"}: light or dark with the system appearance` },
 ];
 
 const ACCENT_SEGMENTS = ACCENT_STYLES.map((value) => ({ value, label: ACCENT_LABELS[value] }));
@@ -146,7 +147,7 @@ export function AppearanceCards(props: { detail?: string | undefined; agentView?
           <Segmented<CardMode> label="Supervise panes" value={cards.supervisePanes} choices={PANE_SEGMENTS} onChange={(supervisePanes) => actions.customize({ supervisePanes })} />
         </SettingRow>
         <SettingToggle label="Task notifications" checked={cards.taskNotices}
-          detail="Show agents' notices on task cards. Off hides them here; banners, email, and iMessage keep their own switches in General › Notifications."
+          detail={`Show agents' notices on task cards. Off hides them here; ${offHere("imessage") === null ? "banners, email, and iMessage" : "banners and email"} keep their own switches in General › Notifications.`}
           onChange={actions.notices} />
       </SettingsSection>
       {/* KAI-129's section, moved from General (KAI-231). */}

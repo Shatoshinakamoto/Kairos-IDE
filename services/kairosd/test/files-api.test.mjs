@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { uuidv7 } from "@kairos/storage";
+import { isWindowsAlias } from "../dist/files-api/paths.js";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { code, filesFixture } from "./files-helpers.mjs";
 
 const rev = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -57,7 +59,7 @@ test("M17 roots: a symlinked task context folder is refused with E_PATH_SYMLINK 
   const elsewhere = join(f.base, "elsewhere");
   mkdirSync(elsewhere);
   rmSync(join(f.support, "tasks", f.key), { recursive: true });
-  symlinkSync(elsewhere, join(f.support, "tasks", f.key));
+  symlinkSync(elsewhere, join(f.support, "tasks", f.key), "junction");
   await assert.rejects(f.call("file.list", { root: f.roots.task, path: "" }), code("E_PATH_SYMLINK"));
 });
 
@@ -109,6 +111,8 @@ test("M17 safety: traversal, absolute, backslash and .git paths answer E_PATH_TR
   mkdirSync(join(f.worktree, ".git"));
   writeFileSync(join(f.worktree, ".git", "config"), "[core]");
   const bad = ["../outside.txt", "a/../../outside.txt", "a/../b.txt", "/etc/passwd", "a\\b.txt", ".git/config", "src/.Git/x", ".git"];
+  // More names that Windows opens as .git, as a hidden stream of a file, on another drive, or as a device.
+  if (IS_WINDOWS) bad.push(".git./config", ".git /hooks", ".git::$INDEX_ALLOCATION/config", "real.md:hidden", "C:x.txt", "C:/x.txt", "nul", "docs/COM1.txt");
   for (const path of bad) {
     await assert.rejects(f.call("file.read", { root: f.roots.workspace, path }), code("E_PATH_TRAVERSAL"), path);
     const [entry] = (await f.call("file.stat", { root: f.roots.workspace, paths: [path] })).entries;
@@ -118,8 +122,20 @@ test("M17 safety: traversal, absolute, backslash and .git paths answer E_PATH_TR
     await assert.rejects(f.call("file.list", { root: f.roots.workspace, path }), code("E_PATH_TRAVERSAL"), path);
   }
   await assert.rejects(f.call("file.read", { root: f.roots.workspace, path: ".git/config" }), code("E_PATH_TRAVERSAL", (e) => e.details.rule === "git"));
+  // The short name of .git on Windows, where the disk has short names: no new file gets in there either.
+  await assert.rejects(f.save(f.roots.workspace, "GIT~1/hook", "x", null));
+  assert.deepEqual(readdirSync(join(f.worktree, ".git")), ["config"]);
   assert.equal(readFileSync(join(f.worktree, ".git", "config"), "utf8"), "[core]");
   assert.deepEqual(readdirSync(f.base).sort(), ["repo", "support", "trashed", "worktree"]);
+});
+
+// Added in this fork on 2026-12-26 (KWB-08).
+test("names that Windows reads as another one are told apart, and only there", () => {
+  for (const name of [".git.", ".git ", ".git::$INDEX_ALLOCATION", "a.txt:x", "C:", "NUL", "nul.txt", "Com1", "lpt9.md", "con"]) {
+    assert.equal(isWindowsAlias(name, "win32"), true, name);
+    assert.equal(isWindowsAlias(name, "darwin"), false, name);
+  }
+  for (const name of [".git", ".gitignore", "null", "console.ts", "com10.txt", "a b.txt", "main.ts", "GIT~1"]) assert.equal(isWindowsAlias(name, "win32"), false, name);
 });
 
 test("M17 safety: a symlink resolving outside the root, into .git, or nowhere answers E_PATH_SYMLINK; one inside is followed", T, async (t) => {
@@ -248,7 +264,8 @@ test("M17 file.save: null expected creates, stale or missing expectations confli
   assert.deepEqual({ ...created, receipt: undefined }, { path: "new.md", disk_revision: rev("hello\n"), bytes: 6, receipt: undefined });
   assert.equal(created.receipt.replayed, false);
   assert.equal(readFileSync(join(f.worktree, "new.md"), "utf8"), "hello\n");
-  assert.equal(statSync(join(f.worktree, "new.md")).mode & 0o777, 0o644);
+  // Windows has no file modes: a new file takes the access list of its folder.
+  if (!IS_WINDOWS) assert.equal(statSync(join(f.worktree, "new.md")).mode & 0o777, 0o644);
   await assert.rejects(f.save(f.roots.workspace, "new.md", "again\n", null), code("E_REVISION_CONFLICT", (e) => e.details.disk_revision === rev("hello\n")));
   await assert.rejects(f.save(f.roots.workspace, "new.md", "x", `sha256:${"0".repeat(64)}`), code("E_REVISION_CONFLICT", (e) => e.details.disk_revision === rev("hello\n")));
   await assert.rejects(f.save(f.roots.workspace, "never.md", "x", rev("hello\n")), code("E_REVISION_CONFLICT", (e) => e.details.disk_revision === null));
@@ -274,7 +291,7 @@ test("M17 file.save keeps the BOM, CRLF and LF endings, and the file mode", T, a
   const saved = await f.save(f.roots.workspace, "lf.sh", "#!/bin/sh\r\necho bye\r\n", sh.disk_revision);
   assert.equal(readFileSync(join(f.worktree, "lf.sh"), "utf8"), "#!/bin/sh\necho bye\n");
   assert.equal(saved.disk_revision, rev("#!/bin/sh\necho bye\n"));
-  assert.equal(statSync(join(f.worktree, "lf.sh")).mode & 0o777, 0o755);
+  if (!IS_WINDOWS) assert.equal(statSync(join(f.worktree, "lf.sh")).mode & 0o777, 0o755);
 });
 
 test("M17 file.save replays by command_id, refuses a reused id with another body, and refuses read-only roots and encodings", T, async (t) => {
@@ -286,7 +303,8 @@ test("M17 file.save replays by command_id, refuses a reused id with another body
   assert.deepEqual(replay, { ...first, receipt: { ...first.receipt, replayed: true } });
   assert.equal(readFileSync(join(f.support, "tasks", f.key, "evidence-note.md"), "utf8"), "edited elsewhere\n");
   await assert.rejects(f.save(f.roots.task, "evidence-note.md", "other\n", null, id), code("E_IDEMPOTENCY_CONFLICT"));
-  assert.equal(statSync(join(f.support, "tasks", f.key, "evidence-note.md")).mode & 0o777, 0o600);
+  // On Windows the access list of the support folder keeps the file private.
+  if (!IS_WINDOWS) assert.equal(statSync(join(f.support, "tasks", f.key, "evidence-note.md")).mode & 0o777, 0o600);
   writeFileSync(join(f.repo, "README.md"), "repo\n");
   await assert.rejects(f.save(f.roots.repository, "README.md", "x", rev("repo\n")), code("E_READ_ONLY", (e) => e.details.root_kind === "repository"));
   assert.equal(readFileSync(join(f.repo, "README.md"), "utf8"), "repo\n");

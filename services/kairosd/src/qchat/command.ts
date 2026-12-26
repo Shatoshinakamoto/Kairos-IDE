@@ -38,7 +38,7 @@
 import { copilotEnvironment, copilotPrompt, copilotText } from "../core-agents/copilot.js";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import type { PermissionMode } from "@kairos/providers";
 import { QCHAT_LIMITS, type QChatMode, type QChatProvider } from "@kairos/domain/qchat";
 import { COPILOT_QCHAT_TOOL_RULES } from "@kairos/domain/builtin-agent-instructions";
@@ -83,9 +83,16 @@ export const QCHAT_KAIROS_COMMANDS = [...QCHAT_BASE_COMMANDS, "kairos project cr
 /** KAI-154: the Orchestrator's: the base, plus messaging, approving, resuming, and starting agents, and reading contracts. KAI-227: and the other Orchestrators (only All's turns may message them; apps/cli refuses the rest). */
 export const QCHAT_ORCHESTRATOR_COMMANDS = [...QCHAT_BASE_COMMANDS, "kairos session create", "kairos session resume", "kairos agent message", "kairos agent approvals", "kairos agent approve", "kairos contract show", "kairos orchestrator", "kairos notify"] as const;
 
-/** Claude's allowed tools outside bypass. Its path rules take `//` for an absolute path. */
-export function claudeAllowedTools(support: string, mode: QChatMode = "assistant"): string[] {
-  const tasks = `/${join(support, "tasks")}/**`;
+/**
+ * Claude's allowed tools outside bypass. Its path rules take `//` for an absolute path. On Windows Claude
+ * compares paths in their Git Bash form, so C:\Users\me is //c/Users/me in a rule. A rule with the Windows
+ * spelling matches nothing, and the turn could not write a task file.
+ */
+export function claudeAllowedTools(support: string, mode: QChatMode = "assistant", platform: NodeJS.Platform = process.platform): string[] {
+  const folder = platform === "win32"
+    ? win32.join(support, "tasks").replaceAll("\\", "/").replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`)
+    : posix.join(support, "tasks");
+  const tasks = `/${folder}/**`;
   const commands = mode === "orchestrator" ? QCHAT_ORCHESTRATOR_COMMANDS : QCHAT_KAIROS_COMMANDS;
   return ["Read", "Glob", "Grep", ...commands.map((c) => `Bash(${c}:*)`), `Edit(${tasks})`, `Write(${tasks})`, ...(mode === "orchestrator" ? ["WebSearch", "WebFetch"] : [])];
 }

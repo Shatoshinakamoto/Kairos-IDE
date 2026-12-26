@@ -1,5 +1,7 @@
 // KAI-127 lane 2: Settings › Appearance. The per-device store (parse, defaults, apply, save), the
 // token blocks each choice switches on, and the tab's render.
+import "./all-features.mjs";
+import { LOCAL_HOST } from "@kairos/domain/host";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -168,7 +170,7 @@ test("the tab renders Focus Queue's appearance card, then the Terminal card", ()
   assert.ok(html.indexOf("Opaque backgrounds") < html.indexOf("Terminal preview"), "Appearance card comes first");
   assert.ok(!html.includes("Screen location"));
   // System is the default choice.
-  assert.match(html, /<button type="button" role="radio" aria-checked="true" class="on" title="Follow macOS[^"]*">System<\/button>/);
+  assert.match(html, new RegExp(String.raw`<button type="button" role="radio" aria-checked="true" class="on" title="Follow ${LOCAL_HOST === "windows" ? "Windows" : "macOS"}[^"]*">System</button>`));
 });
 
 test("terminal preview renders saved fonts, size, and line height; the menu includes every common palette", () => {

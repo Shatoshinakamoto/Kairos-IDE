@@ -4,8 +4,9 @@
 // `docs/modules/` (the source of truth) and the project folder's `modules/`; when both hold a file
 // with the same name the repository copy wins. Symbolic links and dotfiles never show.
 import { constants } from "node:fs";
-import { lstat, open, readdir } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
+import { openNoFollow } from "@kairos/context";
 import {
   compareModuleFiles,
   MAX_MODULE_FILES,
@@ -17,6 +18,7 @@ import {
   type DevelopmentModule,
   type DevelopmentModuleFileInfo,
 } from "@kairos/domain/development";
+import { leavesFolder } from "./tools/files.js";
 
 export type ModuleFolder = { path: string; location: "repository" | "project" };
 
@@ -55,7 +57,7 @@ async function header(path: string): Promise<string | null> {
   const lowered = path.toLowerCase();
   if (!lowered.endsWith(".md") && !lowered.endsWith(".markdown")) return null;
   try {
-    const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const handle = await openNoFollow(path, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
       const buffer = Buffer.alloc(MODULE_HEADER_BYTES);
       const { bytesRead } = await handle.read(buffer, 0, MODULE_HEADER_BYTES, 0);
@@ -116,7 +118,7 @@ export async function discoverModuleFiles(projectDir: string, repositoryPath: st
  */
 export async function resolveModuleFile(file: string | null | undefined, projectDir: string, repositoryPath: string | null | undefined): Promise<string | null> {
   const trimmed = file?.trim() ?? "";
-  if (trimmed === "" || isAbsolute(trimmed) || trimmed.split("/").includes("..")) return null;
+  if (trimmed === "" || leavesFolder(trimmed)) return null; // SECURITY: "..\" leaves the folder on Windows, too (CWE-22).
   const name = basename(trimmed);
   const candidates: string[] = [];
   const repository = repositoryRoot(repositoryPath);

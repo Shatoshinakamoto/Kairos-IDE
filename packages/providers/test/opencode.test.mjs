@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import { opencodeAdapter, opencodeInputIsReady } from '../dist/opencode.js';
 import { manifestProblems, selectEntry, unknownEntry } from '../dist/manifest.js';
 import { storedArgv } from '../dist/adapter.js';
@@ -21,7 +22,7 @@ test('fresh and exact resume specs preserve context and never replay first promp
   assert.equal(fresh.files[0].contents, 'SCOPED_CONTEXT');
   assert.equal(fresh.env.OPENCODE_DISABLE_AUTOUPDATE.literal, 'true');
   assert.deepEqual(JSON.parse(fresh.env.OPENCODE_CLI_CONFIG_CONTENT.literal), {highlights:false});
-  assert.deepEqual(JSON.parse(fresh.env.OPENCODE_CONFIG_CONTENT.literal).instructions, ['/support/runtime/opencode-context.md']);
+  assert.deepEqual(JSON.parse(fresh.env.OPENCODE_CONFIG_CONTENT.literal).instructions, [join('/support/runtime/opencode-context.md')]);
   const resumed = opencodeAdapter.resumeSpec({ ...req, provider_session_id: 'ses_123456781234423482341234567890ab', context: { ...req.context, text: 'CURRENT' } }, m);
   assert.equal(storedArgv(resumed).some(a => a.includes('hello')), false);
   assert.equal(resumed.files[0].contents, 'CURRENT');
@@ -56,12 +57,12 @@ test('launch binding probes in scratch HOME and forwards only path locations, ne
   const adapter = { ...opencodeAdapter, async probe(ctx) {
     const result = await ctx.run([process.execPath, '-e', 'process.stdout.write(JSON.stringify({home:process.env.HOME,config:process.env.XDG_CONFIG_HOME,key:!!process.env.OPENROUTER_API_KEY}))'], { timeoutMs: 5000 });
     const env = JSON.parse(result.stdout);scratch=env.home;
-    assert.notEqual(scratch, '/synthetic-home');assert.equal(env.config, scratch+'/config');assert.equal(env.key,false);
+    assert.notEqual(scratch, '/synthetic-home');assert.equal(env.config, join(scratch, 'config'));assert.equal(env.key,false);
     return { entry:m,version:'2.6.6',matched:true,notice:null };
   } };
   const result = await opencodeBinding({ adapter, env: { HOME:'/synthetic-home',PATH:'/usr/bin:/bin',OPENROUTER_API_KEY:'SYNTHETIC_NEVER_FORWARD' }, resolveBinary:()=>process.execPath }).prepare({session_id:req.session_id,runtime_epoch:1,cwd:req.cwd,options:{}});
   assert.equal(existsSync(scratch),false);assert.equal(JSON.stringify(result).includes('SYNTHETIC_NEVER_FORWARD'),false);
-  assert.equal(result.provider_home,'/synthetic-home/.local/share/opencode');assert.ok(result.env.PATH.literal.includes('/synthetic-home/.opencode/bin'));
+  assert.equal(result.provider_home,join('/synthetic-home/.local/share/opencode'));assert.ok(result.env.PATH.literal.split(delimiter).includes(join('/synthetic-home/.opencode/bin')));
 });
 test('opencodeInputIsReady accepts only empty bordered prompt and rejects dialogs or drafts', () => {
   assert.equal(opencodeInputIsReady(['hello', '┃', '┃', '╹▀▀▀▀▀▀▀▀▀▀▀▀', 'Build · model']), true);

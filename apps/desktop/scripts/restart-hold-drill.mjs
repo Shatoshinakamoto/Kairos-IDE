@@ -30,11 +30,12 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { IDENTITY } from "../../../scripts/fork-identity.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const CRATE = join(REPO, "apps/desktop/src-tauri");
-const IDENTIFIER = "io.github.haelyra.kairos.restartdrill";
+const IDENTIFIER = `${IDENTITY.identifier}.restartdrill`;
 /** src/restart_hold/mod.rs HOLD_CAP (13 s) plus WATCHDOG_SLACK (0.5 s). */
 const HOLD_CAP_MS = 13_500;
 const TRIGGER_AFTER_MS = 4_000;
@@ -43,7 +44,7 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 export function parseArgs(argv) {
   const options = {
     binary: null, build: false, sessions: 3, cases: ["quit", "restart", "nodaemon", "silent", "slow"], screenshot: null,
-    pty: process.env.KAIROS_PTY_BIN ?? join(homedir(), "Applications/Kairos.app/Contents/Resources/daemon/kairos-pty/kairos-pty"),
+    pty: process.env.KAIROS_PTY_BIN ?? join(homedir(), `Applications/${IDENTITY.product}.app/Contents/Resources/daemon/kairos-pty/kairos-pty`),
   };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
@@ -274,7 +275,8 @@ export async function runDrill(options) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compared as a URL made by Node: on Windows the text file://C:\... never matched, so the script ended without a word.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const result = await runDrill(parseArgs(process.argv.slice(2)));
   console.log(JSON.stringify(result, null, 2));
   process.exitCode = result.status === "passed" || result.status === "skipped" ? 0 : 1;

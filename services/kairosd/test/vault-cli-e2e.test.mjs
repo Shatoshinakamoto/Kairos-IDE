@@ -5,13 +5,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { socketPath, startReady, tempSupport } from "./helpers.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -57,7 +58,7 @@ test("KAI-298 e2e: real kairos vault CLI against real kairosd (desktop + cli + h
 
   // Create a minimal git repo for the project so the agent has a valid confined cwd.
   const repoDir = realpathSync(mkdtempSync(join(tmpdir(), "kai298-e2e-repo-")));
-  t.after(() => rmSync(repoDir, { recursive: true, force: true }));
+  t.after(() => removeFolder(repoDir));
   execFileSync("git", ["-C", repoDir, "init", "-q"]);
   execFileSync("git", ["-C", repoDir, "config", "user.email", "test@example.com"]);
   execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);

@@ -1,6 +1,7 @@
 // M9-C3: layout and names are exact. Slug vectors (section 3.1), path and branch shape
 // (section 3.2), and every branch passes `git check-ref-format --branch`.
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { branchName, taskSlug, worktreePath } from "@kairos/git";
 import { testGit, uuid } from "./helpers.mjs";
@@ -47,7 +48,7 @@ test("M9-C3: path and branch follow section 3.2, and every branch passes check-r
   for (const [key] of VECTORS) {
     const agent = uuid();
     const slug = taskSlug(key, TASK);
-    assert.equal(worktreePath("/repo", slug, agent), `/repo/.worktrees/${slug}/agents/${agent}`);
+    assert.equal(worktreePath("/repo", slug, agent), join("/repo", ".worktrees", slug, "agents", agent));
     const branch = branchName(slug, agent);
     assert.equal(branch, `kairos/${slug}-${agent}`);
     assert.equal(await git.checkRefFormat(branch), true, branch);

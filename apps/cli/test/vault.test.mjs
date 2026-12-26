@@ -13,7 +13,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { EXIT, run, USAGE } from "@kairos/cli";
@@ -22,6 +22,7 @@ import { ksp } from "@kairos/ksp";
 import { VAULT_USAGE, execBody, execExitCode, listTable, refusalFor } from "../dist/vault.js";
 import { parseArgs } from "../dist/args.js";
 import { KAIROS_VAULT_LINE } from "@kairos/domain/development";
+import { kspAddress, prepareAddresses } from "../../../conformance/lib/system.mjs";
 
 const PROJECT = "01a1f5b2-c013-768e-b0ba-f7a46c27e600";
 const OTHER = "01a1f5b2-c013-768e-b0ba-f7a46c27e601";
@@ -50,7 +51,8 @@ async function startVaultFake(t) {
   mkdirSync(join(support, "run"), { recursive: true, mode: 0o700 });
   const token = randomUUID();
   writeFileSync(join(support, "run", "ksp.token"), token, { mode: 0o600 });
-  const socket = join(support, "run", "ksp.sock");
+  prepareAddresses(support);
+  const socket = kspAddress(support);
   const fake = { support, calls: [], locked: true, execAnswer: null };
   const record = (type) => (request, body) => fake.calls.push({ type, role: request.role, binding: request.binding, body });
   const projectFor = (request, body) => {
@@ -230,10 +232,10 @@ test("run passes argv, keys, placeholders and cwd; prints the child's output and
   const call = fake.calls.at(-1);
   assert.equal(call.type, "vault.exec");
   assert.equal(call.role, "hook");
-  assert.deepEqual(call.body, { keys: ["STRIPE_API_KEY", "NODE_ENV"], argv: ["npm", "test", "--", "--help"], cwd: "/work/tree" });
+  assert.deepEqual(call.body, { keys: ["STRIPE_API_KEY", "NODE_ENV"], argv: ["npm", "test", "--", "--help"], cwd: resolve("/work/tree") }); // resolve: Windows adds the drive letter
 
   await fake.kairos(["vault", "exec", "--sh", "curl -H \"Authorization: Bearer {{VAULT:STRIPE_API_KEY}}\" https://api.example.test", "--timeout-ms", "5000", "--cwd", "sub"], { env: agentEnv, cwd: "/work/tree" });
-  assert.deepEqual(fake.calls.at(-1).body, { keys: ["STRIPE_API_KEY"], shell_command: "curl -H \"Authorization: Bearer {{VAULT:STRIPE_API_KEY}}\" https://api.example.test", cwd: "/work/tree/sub", timeout_ms: 5000 });
+  assert.deepEqual(fake.calls.at(-1).body, { keys: ["STRIPE_API_KEY"], shell_command: "curl -H \"Authorization: Bearer {{VAULT:STRIPE_API_KEY}}\" https://api.example.test", cwd: resolve("/work/tree/sub"), timeout_ms: 5000 });
 
   await fake.kairos(["vault", "run", "--", "make", "deploy"], { env: agentEnv, cwd: "/w" });
   assert.equal(fake.calls.at(-1).body.all, true, "no key named: every key");
@@ -271,7 +273,7 @@ test("run argument errors are usage errors and send nothing", async (t) => {
     assert.match(r.err, message);
   }
   assert.deepEqual(fake.calls, []);
-  assert.deepEqual(execBody(args(["--all", "--", "env"]), "/c"), { all: true, argv: ["env"], cwd: "/c" });
+  assert.deepEqual(execBody(args(["--all", "--", "env"]), "/c"), { all: true, argv: ["env"], cwd: resolve("/c") });
   assert.equal(execExitCode({ exit_code: 0, timed_out: false }), 0);
   assert.equal(execExitCode({ exit_code: -1, timed_out: false }), 1);
 });

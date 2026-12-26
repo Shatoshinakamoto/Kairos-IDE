@@ -1,10 +1,11 @@
 // KAI-246: the heavy-build queue as the Schedule reads it: who runs each job and why, the order,
 // times estimated from past runs, dead jobs left out, the change event, and a drain's place in line.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { openIdentityStore, seed } from "./identity-helpers.mjs";
@@ -14,6 +15,7 @@ import { InstallMonitor } from "../dist/install.js";
 import { agentIdOf, buildsFrom, createBuildSource, estimateOf, jobName, kindOf, NOMINAL_BUILD_MS, readHistory, readQueue, taskKeyOf, titleOf } from "../dist/schedule/builds.js";
 import { createScheduleService } from "../dist/schedule/service.js";
 import { BUILD_QUEUE_ID, SCHEDULE_HANDLER_MODULE } from "../dist/schedule/store.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const NOW = Date.parse("2026-12-16T23:45:00.000Z");
 const MIN = 60_000;
@@ -24,10 +26,14 @@ const NOBODY = { agents: [], tasks: [] };
 
 function cache(t) {
   const dir = mkdtempSync(join(tmpdir(), "kairos-builds-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // What watches the folder is closed first, the last opened first, and only then is the folder removed:
+  // Windows handles a watched folder that disappears badly.
+  const closers = [];
+  t.after(async () => { for (const close of closers.reverse()) await close(); removeFolder(dir); });
   mkdirSync(join(dir, "ci-local.lock.queue"));
   return {
     dir,
+    closeWith: (close) => closers.push(close),
     hold: (owner) => { mkdirSync(join(dir, "ci-local.lock"), { recursive: true }); writeFileSync(join(dir, "ci-local.lock", "owner.json"), JSON.stringify(owner)); },
     free: () => rmSync(join(dir, "ci-local.lock"), { recursive: true, force: true }),
     wait: (n, row) => writeFileSync(join(dir, "ci-local.lock.queue", `${String(n).padStart(15, "0")}-${row.pid}.json`), JSON.stringify(row)),
@@ -41,6 +47,8 @@ test("labels and folders name the job, its kind, task and agent", () => {
   assert.deepEqual([titleOf(ios), kindOf(ios), taskKeyOf(ios)], ["iPhone app build", "ios", "KAI-236"]);
   const tsc = ticket("tsc -b", 1, NOW, { cwd: `/repo/.worktrees/kai-240/agents/${agent}` });
   assert.deepEqual([titleOf(tsc), taskKeyOf(tsc), agentIdOf(tsc)], ["Tsc -b", "KAI-240", agent]);
+  const windows = ticket("tsc -b", 1, NOW, { cwd: `C:\\repo\\.worktrees\\kai-240\\agents\\${agent}` });
+  assert.deepEqual([taskKeyOf(windows), agentIdOf(windows)], ["KAI-240", agent], "a folder as Windows writes it (KWB-08)");
   const drain = ticket("drain: pause agents, stop kairosd and kairos-pty, install-cli", 1, NOW);
   assert.deepEqual([titleOf(drain), kindOf(drain), taskKeyOf(drain)], ["Drain", "drain", null]);
   assert.equal(kindOf(ticket("KAI-240 lane 3: kairos-pty macOS tests", 1, NOW)), "test");
@@ -125,7 +133,7 @@ test("the watcher reports a job that queues, starts and ends", async (t) => {
   const c = cache(t);
   let changes = 0;
   const source = createBuildSource({ dir: c.dir, owners: async () => NOBODY, changed: () => { changes += 1; }, isAlive: () => true });
-  t.after(() => source.close());
+  c.closeWith(() => source.close());
   source.start();
   const reaches = async (n) => { for (let i = 0; i < 100 && changes < n; i += 1) await new Promise((r) => setTimeout(r, 50)); assert.equal(changes, n); };
   c.wait(1, ticket("probe", 10, NOW));
@@ -136,9 +144,41 @@ test("the watcher reports a job that queues, starts and ends", async (t) => {
   await reaches(3);
 });
 
+test("a queue folder that is deleted and made again is watched again", async (t) => {
+  const c = cache(t);
+  let changes = 0;
+  const source = createBuildSource({ dir: c.dir, owners: async () => NOBODY, changed: () => { changes += 1; }, isAlive: () => true });
+  c.closeWith(() => source.close());
+  source.start();
+  const reaches = async (n) => { for (let i = 0; i < 100 && changes < n; i += 1) await new Promise((r) => setTimeout(r, 50)); assert.equal(changes, n); };
+  c.wait(1, ticket("probe", 10, NOW));
+  await reaches(1);
+  rmSync(join(c.dir, "ci-local.lock.queue"), { recursive: true });
+  source.check();
+  await reaches(2);
+  // Windows can keep the old folder's name taken until the last handle on it is closed, which takes an event.
+  for (let i = 0; ; i += 1) {
+    try { mkdirSync(join(c.dir, "ci-local.lock.queue")); break; }
+    catch (error) { if (i === 100) throw error; await new Promise((r) => setTimeout(r, 50)); }
+  }
+  c.wait(2, ticket("again", 12, NOW));
+  await reaches(3);
+});
+
+// Windows keeps reporting a watched folder that was deleted, and the process then never ends (watch-folder.ts).
+test("a process whose watched queue folder was deleted ends by itself", (t) => {
+  const c = cache(t);
+  const script = `import { rmSync } from "node:fs"; import { createBuildSource } from ${JSON.stringify(new URL("../dist/schedule/builds.js", import.meta.url).href)};
+    createBuildSource({ dir: ${JSON.stringify(c.dir)}, owners: async () => ({ agents: [], tasks: [] }) }).start();
+    setTimeout(() => rmSync(${JSON.stringify(join(c.dir, "ci-local.lock.queue"))}, { recursive: true }), 300);
+    setTimeout(() => {}, 1500);`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 30_000 });
+  assert.deepEqual([run.error, run.status], [undefined, 0], run.stderr);
+});
+
 test("install.status says a queued drain waits, and for what", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "kairos-builds-install-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeFolder(dir));
   const queue = (running, waiting) => async () => buildsFrom({ running, waiting }, [past("ios build", 8)], { agents: [], tasks: [{ id: "t", key: "KAI-236", title: "x", project_id: "p" }] }, NOW);
   const monitor = (running, builds) => new InstallMonitor({ support: dir, home: dir, cli: null, jobRunning: async () => running, builds });
   const ios = ticket("KAI-236 ios build d634d9f", 10, NOW), drain = ticket("drain: x", 11, NOW);
@@ -154,7 +194,8 @@ test("over the protocol: a strict kairosd lists the queue and pushes schedule.up
   const dir = mkdtempSync(join(tmpdir(), "kd-builds-"));
   const daemon = await startDaemon({ support: join(dir, "kd"), supportOverridden: true, version: "test", strictKsp: true, testNoContextWatch: true, echo: () => {}, testBuildsDir: c.dir });
   const client = await ksp.KspClient.connect(socketPath(join(dir, "kd")), { strict: true });
-  t.after(async () => { client.close(); daemon.stop(); await daemon.stopped; rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => removeFolder(dir));
+  c.closeWith(async () => { client.close(); daemon.stop(); await daemon.stopped; });
   const hello = await client.hello({ token: readFileSync(join(dir, "kd", "run", "ksp.token"), "utf8"), role: "desktop", capabilities: [] });
   assert.equal(hello.ok, true, JSON.stringify(hello.error));
   assert.deepEqual((await client.request("schedule.list", {})).body.builds, []);
@@ -167,3 +208,7 @@ test("over the protocol: a strict kairosd lists the queue and pushes schedule.up
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
   assert.deepEqual(reply.body.builds.map((b) => [b.title, b.state, b.why, b.estimate]), [["Kairosd tests", "running", "Round trip", "none"]]);
 });
+
+// A run of this file on a Windows PC passed every test and then did not end. This says what still holds it. The timer
+// does not hold it by itself, so it speaks only when something else does.
+after(() => { setTimeout(() => console.error(`still open 10 s after the last test: ${process.getActiveResourcesInfo().join(", ")}`), 10_000).unref(); });

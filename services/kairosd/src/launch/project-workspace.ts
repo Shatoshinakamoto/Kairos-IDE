@@ -11,15 +11,17 @@
 // (KAI-182). One real checkout is chosen even beside dead registrations; several need the caller's
 // `repository_id`.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import { replaceFileSync } from "@kairos/domain";
 import { samePath } from "@kairos/git";
 import { uuidv7 } from "@kairos/storage";
 
 export const SCRATCH_DIR = "scratch-workspaces";
 
-/** True for a checkout Kairos made under its support folder's scratch-workspaces (KAI-099). */
-export const isScratchPath = (path: string): boolean => path.includes(`/${SCRATCH_DIR}/`);
+/** True for a checkout Kairos made under its support folder's scratch-workspaces (KAI-099). On Windows its path has "\" (KWB-08). */
+export const isScratchPath = (path: string, platform: NodeJS.Platform = process.platform): boolean =>
+  (platform === "win32" ? path.replaceAll("\\", "/") : path).includes(`/${SCRATCH_DIR}/`);
 
 /** KAI-182: the checkouts a launch may choose, with a scratch stand-in dropped once a real one exists. */
 export function choosableRepositories<T extends { primary_path: string }>(repositories: readonly T[]): T[] {
@@ -161,27 +163,33 @@ async function scratchRepository(deps: ProjectWorkspaceDeps, project: ProjectRep
  * Worktrees of a user's repository inherit the trust the user gave that repository. A missing or
  * unreadable config is left alone (Claude's first-run onboarding owns it). Best effort. Claude
  * 2.1.332 matches a worktree to its main repository's entry, so the scratch repository is the key.
+ * On Windows a folder can stand there as `C:\a\b` and as `C:/a/b`. Which one Claude reads is not checked on a PC,
+ * so both are written and both count as an answer the user gave before (KWB-08).
+ * SECURITY: both spellings name the same folder, so nothing more is trusted.
  */
 export function ensureClaudeTrusted(directory: string, env: Record<string, string | undefined>): boolean {
   const configDir = env["CLAUDE_CONFIG_DIR"];
   const config = configDir !== undefined && isAbsolute(configDir) ? join(configDir, ".claude.json") : join(env["HOME"] ?? "", ".claude.json");
+  let before: string;
   let root: Record<string, unknown>;
-  try { root = JSON.parse(readFileSync(config, "utf8")) as Record<string, unknown>; } catch { return false; }
+  try { root = JSON.parse(before = readFileSync(config, "utf8")) as Record<string, unknown>; } catch { return false; }
   if (typeof root !== "object" || root === null) return false;
   let path: string;
   try { path = realpathSync(directory); } catch { return false; }
   const projects = (typeof root["projects"] === "object" && root["projects"] !== null ? root["projects"] : {}) as Record<string, Record<string, unknown>>;
+  const spellings = (folder: string): string[] => (process.platform === "win32" ? [folder, folder.replaceAll("\\", "/")] : [folder]);
   for (let candidate = path; ; candidate = dirname(candidate)) {
-    if (projects[candidate]?.["hasTrustDialogAccepted"] === true) return false;
+    if (spellings(candidate).some((key) => projects[key]?.["hasTrustDialogAccepted"] === true)) return false;
     if (dirname(candidate) === candidate) break;
   }
-  projects[path] = { ...(projects[path] ?? {}), hasTrustDialogAccepted: true };
+  for (const key of spellings(path)) projects[key] = { ...(projects[key] ?? {}), hasTrustDialogAccepted: true };
   root["projects"] = projects;
   const temp = join(dirname(config), `.claude.json.kairos.${process.pid}.${Date.now()}`);
   try {
     const mode = statSync(config).mode & 0o777;
     writeFileSync(temp, `${JSON.stringify(root, null, 2)}\n`, { mode });
-    renameSync(temp, config);
+    // Claude writes this file too, sign-in included: what it wrote while Windows kept the file busy stays (CWE-367).
+    replaceFileSync(temp, config, { longest: 80, unchanged: () => readFileSync(config, "utf8") === before });
     return true;
   } catch {
     try { rmSync(temp, { force: true }); } catch { /* nothing to clean */ }

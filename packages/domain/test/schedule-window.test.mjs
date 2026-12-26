@@ -16,6 +16,7 @@ import {
   outputTail,
   windowEndAt,
 } from "../dist/schedule/index.js";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 const NY = "America/New_York";
 const iso = (ms) => new Date(ms).toISOString();
@@ -99,8 +100,12 @@ test("on Linux the command is one line for /bin/sh, with every word kept, and sc
   assert.deepEqual(argv.slice(0, 7), ["/usr/bin/env", "SHELL=/bin/sh", "/usr/bin/script", "-q", "-e", "-f", "-c"]);
   assert.equal(argv.length, 9);
   assert.equal(argv[8], "/logs/c.log");
-  const run = spawnSync("/bin/sh", ["-c", argv[7].replace("'/my dir'", "/")], { encoding: "utf8" });
-  assert.equal(run.stdout, "it's a  b $HOME x\ny\n");
+  // Windows has no /bin/sh, and no command schedules (COMMAND_SCHEDULE_NO_WINDOWS): the line itself is checked instead of run.
+  if (IS_WINDOWS) assert.ok(argv[7].endsWith(` '/my dir' /bin/echo 'it'\\''s' 'a  b' '$HOME' 'x\ny'`), argv[7]);
+  else {
+    const run = spawnSync("/bin/sh", ["-c", argv[7].replace("'/my dir'", "/")], { encoding: "utf8" });
+    assert.equal(run.stdout, "it's a  b $HOME x\ny\n");
+  }
   const body = launchBody({ command_id: "c", task_id: "t", provider: "generic", provider_options: { argv: ["/bin/true"] }, prompt: "/bin/true", title: "Gate", log_path: "/l/c.log", platform: "linux" });
   assert.deepEqual(body.provider_options.argv.slice(2), ["/usr/bin/script", "-q", "-e", "-f", "-c", "/bin/true", "/l/c.log"]);
 });

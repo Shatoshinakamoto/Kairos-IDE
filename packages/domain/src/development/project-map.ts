@@ -362,7 +362,8 @@ export interface MapBuildInput {
 }
 
 const tokensUpper = (text: string): string[] => planTokens(text).map((t) => t.token.toUpperCase());
-const lastPathComponent = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
+/** A person on Windows records a file with "\" (see lastComponent in module-files.ts). */
+const lastPathComponent = (p: string): string => p.slice(Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")) + 1);
 const PHASE_TITLE: Readonly<Record<DevelopmentPhase, string>> = {
   planning: "Planning", phase0: "Phase 0", implementation: "Modules", prerelease: "Phase N−1", release: "Phase N",
 };

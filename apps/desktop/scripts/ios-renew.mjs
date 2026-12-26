@@ -22,11 +22,12 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { IDENTITY } from "../../../scripts/fork-identity.mjs";
 
-const BUNDLE_ID = "io.github.haelyra.kairos";
+const BUNDLE_ID = IDENTITY.identifier;
 const LABEL = `${BUNDLE_ID}.ios-renew`;
 const DAY = 86_400_000;
-const home = join(homedir(), "Library/Application Support/Kairos/ios-renew");
+const home = join(homedir(), `Library/Application Support/${IDENTITY.supportFolder}/ios-renew`);
 const kept = join(home, "Kairos.app");
 const profiles = join(homedir(), "Library/Developer/Xcode/UserData/Provisioning Profiles");
 

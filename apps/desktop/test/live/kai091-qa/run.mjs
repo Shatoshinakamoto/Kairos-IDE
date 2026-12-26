@@ -300,7 +300,7 @@ async function launchApp(label) {
   const devCsp = String(conf.app.security.devCsp ?? "").replaceAll("ws://localhost:5173", `ws://localhost:${port}`);
   // Its own identifier: the single-instance plugin (src-tauri/src/lib.rs) hands a launch with the
   // installed app's identifier to a running ~/Applications/Kairos.app, and the dev app exits 0 at once.
-  const config = JSON.stringify({ identifier: "io.github.haelyra.kairos.kai091qa", build: { beforeDevCommand: "", devUrl: `${base}` }, app: { windows: [WINDOW], security: { devCsp } } });
+  const config = JSON.stringify({ identifier: "io.github.shatoshinakamoto.kairos-fork.kai091qa", build: { beforeDevCommand: "", devUrl: `${base}` }, app: { windows: [WINDOW], security: { devCsp } } });
   const t0 = Date.now();
   tauri = spawn("pnpm", ["exec", "tauri", "dev", ...(wantsDrops ? ["--features", "probe"] : []), "--config", config], { cwd: desktop, env: appEnv(), stdio: ["ignore", "pipe", "pipe"], detached: true });
   tauri.stdout.on("data", (d) => appendFileSync(join(out, "tauri-dev.log"), d));

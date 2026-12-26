@@ -1,7 +1,7 @@
 // Shared fixtures for the M12 remote tests (KAI-094 lane A2): real storage with the remote
 // module, a WebCrypto device (P-256 key, P1363 signatures, exactly what the PWA does), and a
 // fake Tailscale adapter shaped like strategy section 6.1.
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOMAIN_HANDLER_MODULE } from "@kairos/domain";
@@ -9,6 +9,7 @@ import { openStorage, uuidv7 } from "@kairos/storage";
 import { REMOTE_STORE_MODULE } from "../dist/remote/store.js";
 import { TEST_MODULE } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 export const ENVIRONMENT_ID = "0193a6f0-7c1e-8d2a-9b3c-4d5e6f708100";
 export const DNS = "mac.example-tailnet.ts.net";
@@ -26,7 +27,7 @@ export async function remoteStorage(t) {
   });
   t.after(async () => {
     await storage.close();
-    rmSync(dir, { recursive: true, force: true });
+    removeFolder(dir);
     migrations.cleanup();
   });
   return {

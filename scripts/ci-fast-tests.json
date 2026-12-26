@@ -30,6 +30,14 @@
         "apps/desktop/test/bridge-tauri.test.mjs": 0.93,
         "apps/desktop/test/bridge-tauri-ksp.test.mjs": 1.93,
         "apps/desktop/test/bridge-create.test.mjs": 1.68,
+        "apps/desktop/test/platform-off.test.mjs": 0.5,
+        "apps/desktop/test/package-shared.test.mjs": 0.23,
+        "apps/desktop/test/pe-imports.test.mjs": 0.15,
+        "apps/desktop/test/unzip.test.mjs": 0.11,
+        "apps/desktop/test/windows-payload.test.mjs": 0.17,
+        "apps/desktop/test/windows-tools.test.mjs": 0.14,
+        "apps/desktop/test/package-windows.test.mjs": 0.17,
+        "apps/desktop/test/coordinator-start.test.mjs": 0.4,
         "apps/desktop/test/attach-policy.test.mjs": 1.45,
         "apps/desktop/test/m15-c9-journaled.test.mjs": 5.93,
         "apps/desktop/test/viewers.test.mjs": 2.39,
@@ -60,6 +68,9 @@
       "why": "kairosd daemon logic without restart races: state, task/agent update, identity, attention, launch contracts, KSP errors, and the files API (the newest high-churn surface). Excludes host-link, files-diff, cleanup, access, and lifecycle/singleton files (slow or timing-bound; ci:quick runs them).",
       "files": {
         "services/kairosd/test/state.test.mjs": 0.54,
+        "services/kairosd/test/platform-gate.test.mjs": 0.3,
+        "services/kairosd/test/platform-settings.test.mjs": 0.2,
+        "services/kairosd/test/platform-gate-daemon.test.mjs": 2.2,
         "services/kairosd/test/hooks-off.test.mjs": 4.2,
         "services/kairosd/test/task-update.test.mjs": 8.97,
         "services/kairosd/test/schedule-service.test.mjs": 3.8,
@@ -108,6 +119,7 @@
         "conformance/test/terminal/queries.test.mjs": 0.74,
         "conformance/test/terminal/focus-report.test.mjs": 0.39,
         "conformance/test/packaging/gates.test.mjs": 1.24,
+        "conformance/test/packaging/drill-windows.test.mjs": 0.41,
         "conformance/test/seam-phase1-daemon.test.mjs": 1.71,
         "conformance/test/survival/coordinator-diagnostics.test.mjs": 1.57,
         "conformance/test/survival/heartbeat.test.mjs": 1.09
@@ -119,16 +131,26 @@
         "scripts/test/boundaries.test.mjs": 9.25,
         "scripts/test/test-coverage.test.mjs": 1.98,
         "scripts/test/check-pins.test.mjs": 1.55,
+        "scripts/test/fork-identity.test.mjs": 0.5,
+        "scripts/test/version.test.mjs": 1.5,
+        "scripts/test/third-party-notices.test.mjs": 0.6,
+        "scripts/test/page-version.test.mjs": 0.3,
+        "scripts/test/report-failure.test.mjs": 1,
         "scripts/test/tap.test.mjs": 1.56,
         "scripts/test/ci-selection.test.mjs": 7.59,
         "scripts/test/install-cli.test.mjs": 1.15,
-        "scripts/test/kairos-services.test.mjs": 2.56
+        "scripts/test/kairos-services.test.mjs": 2.56,
+        "scripts/test/uninstall.test.mjs": 0.6,
+        "scripts/test/remove-files.test.mjs": 0.2,
+        "scripts/test/schtasks.test.mjs": 1.5,
+        "scripts/test/run-test-files.test.mjs": 2
       }
     },
     {
       "why": "CLI command and output contracts, including the new agent.update and task.update workflows. Excludes receipts, cli-host, and lifecycle workflows (20 to 65 s each).",
       "files": {
         "apps/cli/test/status-resolved.test.mjs": 0.81,
+        "apps/cli/test/platform-off.test.mjs": 0.4,
         "apps/cli/test/schedule-commands.test.mjs": 0.6,
         "apps/cli/test/status-list.test.mjs": 0.97,
         "apps/cli/test/status-read.test.mjs": 1.22,
@@ -151,6 +173,7 @@
       "why": "Shared packages: domain state machines, KSP codec and frames, storage constraints and writer, context placement, git ops, provider adapters, analytics. Excludes ksp-schema, storage migrations and startup, git remote/inspect (15 to 68 s).",
       "files": {
         "packages/domain/test/placement.test.mjs": 0.49,
+        "packages/domain/test/platform-features.test.mjs": 0.1,
         "packages/domain/test/schedule-rules.test.mjs": 0.5,
         "packages/domain/test/schedule-fire-time.test.mjs": 0.5,
         "packages/domain/test/schedule-timeline.test.mjs": 0.5,
@@ -201,6 +224,7 @@
         "packages/analytics/test/seam-contract.test.mjs": 2.68,
         "packages/library/test/package.test.mjs": 0.43,
         "packages/remote/test/package.test.mjs": 0.42,
+        "packages/remote/test/nodes-ssh.test.mjs": 0.2,
         "packages/reports/test/package.test.mjs": 0.38,
         "packages/terminal-state/test/package.test.mjs": 0.44
       }

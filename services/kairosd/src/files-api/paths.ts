@@ -11,6 +11,18 @@ import { failWith } from "../ksp/handlers.js";
 
 export const isGitName = (name: string): boolean => name.toLowerCase() === ".git";
 
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:\.|$)/iu;
+
+/**
+ * True for a name that Windows would open as something else (KWB-08): `x:y` is a hidden stream of `x` or
+ * a path on drive `x`, a dot or space at the end is dropped, and NUL, CON or COM1 are devices, not files.
+ * SECURITY (CWE-22, CWE-67): `.git.` and `.git::$INDEX_ALLOCATION` both name `.git`, where a new hook
+ * would be a program that Git starts. Such names cannot be made by Explorer or Git, so nothing is lost.
+ * `platform` is a parameter so that the rule is tested on every system.
+ */
+export const isWindowsAlias = (name: string, platform: NodeJS.Platform = process.platform): boolean =>
+  platform === "win32" && (name.includes(":") || /[. ]$/u.test(name) || WINDOWS_DEVICE.test(name));
+
 /**
  * Splits a request path into safe segments. Empty and `.` segments are dropped, so `a//b/./c`
  * is `a/b/c`; an empty result names the root and is allowed only when `allowRoot` is set.
@@ -23,6 +35,7 @@ export function normalizePath(input: string, { allowRoot = false }: { allowRoot?
   const segments = input.split("/").filter((part) => part !== "" && part !== ".");
   if (segments.some((part) => part === "..")) return refuse("a path may not contain ..", "dotdot");
   if (segments.some(isGitName)) return refuse(".git is never listed, read, or written", "git");
+  if (segments.some((part) => isWindowsAlias(part))) return refuse("Windows reads this name as another one", "windows_name");
   if (segments.length === 0 && !allowRoot) return failWith(kspError("E_INVALID_ARGUMENT", "the path names the root, not a file", { path: input.slice(0, 256) }));
   return segments;
 }
@@ -56,7 +69,14 @@ export async function resolveInside(realRoot: string, segments: readonly string[
       info = await lstat(next);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code === "ENOENT" || code === "ENOTDIR") return { exists: false, parent: last ? await realpath(current) : null, name: part };
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        const parent = last ? await realpath(current) : null;
+        // SECURITY (CWE-22): Windows also has short names, so `GIT~1` can be `.git`. realpath gives the full
+        // name; a file is made only in a folder that passes the same check as an existing file.
+        const at = parent === null ? null : inside(realRoot, parent);
+        if (at !== null && (!at.inside || at.git)) return failWith(kspError("E_PATH_SYMLINK", `"${display}" resolves outside the root`, { path: display }));
+        return { exists: false, parent, name: part };
+      }
       throw error;
     }
     if (info.isSymbolicLink()) {

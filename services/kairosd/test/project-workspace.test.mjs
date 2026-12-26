@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { SCRATCH_DIR, environmentProblem, launchEnvironment } from "../dist/launch/project-workspace.js";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { MACHINE, openIdentityStore } from "./identity-helpers.mjs";
-import { git, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { GIT_PATH, git, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
 
 let store;
 let tmp;
@@ -21,7 +22,7 @@ before(async () => {
     query: (name, params) => store.storage.query(name, params),
     addRepository: async (body) => store.run("project.add_repository", { project_id: body.project_id, repository: { machine_id: MACHINE, common_dir: join(body.path, ".git"), primary_path: body.path } }),
     support: join(tmp.dir, "support"),
-    gitPath: "/usr/bin/git",
+    gitPath: GIT_PATH,
   };
 });
 after(async () => { await store?.close(); tmp?.cleanup(); });
@@ -110,7 +111,8 @@ test("Claude is told to trust only a folder Kairos made, never one of the user's
   await launchEnvironment(own, { project_id: diary }, { folder: mine });
   assert.deepEqual(trusted(), []);
   await launchEnvironment(own, { project_id: diary });
-  assert.deepEqual(trusted(), [managed(diary)]);
+  // On Windows the same folder is written with "\\" and with "/", because Claude can look for either.
+  assert.deepEqual(trusted(), IS_WINDOWS ? [managed(diary), managed(diary).replaceAll("\\", "/")] : [managed(diary)]);
 });
 
 test("worktree must be a boolean and folder an absolute path, and folder means no worktree", () => {

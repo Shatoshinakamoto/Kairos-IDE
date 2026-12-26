@@ -1,6 +1,7 @@
 // Strategy section 6.1, locateTailscale: probe order, the app binary's CLI switch, and that a
 // candidate only counts when `version` prints a version within 3 s.
 import assert from "node:assert/strict";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { APP_BINARY, isAppVariant, locateTailscale, parseVersion } from "@kairos/remote";
 import { TIMED_OUT, exit, fakeRunner, fixture, ok } from "./helpers.mjs";
@@ -67,11 +68,12 @@ test("the Standalone launcher in /usr/local/bin is the standalone-cli variant", 
 });
 
 test("KAIROS_TAILSCALE_BIN is probed first; PATH comes last and skips paths already tried", async () => {
-  const { runner, calls } = fakeRunner({ version: exit(1, "nope"), "/opt/tools/tailscale version": ok(VERSION) });
-  const env = { KAIROS_TAILSCALE_BIN: "/custom/tailscale", PATH: "/opt/homebrew/bin:relative/dir:/opt/tools" };
-  const bin = await locateTailscale({ runner, env, exists: existing("/custom/tailscale", "/opt/homebrew/bin/tailscale", "/opt/tools/tailscale") });
-  assert.deepEqual(bin, { path: "/opt/tools/tailscale", variant: "path", env: {} });
-  assert.deepEqual(calls.map((c) => c.file), ["/custom/tailscale", "/opt/homebrew/bin/tailscale", "/opt/tools/tailscale"]);
+  const tools = join("/opt/tools", "tailscale");
+  const { runner, calls } = fakeRunner({ version: exit(1, "nope"), [`${tools} version`]: ok(VERSION) });
+  const env = { KAIROS_TAILSCALE_BIN: "/custom/tailscale", PATH: ["/opt/homebrew/bin", "relative/dir", "/opt/tools"].join(delimiter) };
+  const bin = await locateTailscale({ runner, env, exists: existing("/custom/tailscale", "/opt/homebrew/bin/tailscale", tools) });
+  assert.deepEqual(bin, { path: tools, variant: "path", env: {} });
+  assert.deepEqual(calls.map((c) => c.file), ["/custom/tailscale", "/opt/homebrew/bin/tailscale", tools]);
 });
 
 test("an override that answers is returned as the override variant", async () => {

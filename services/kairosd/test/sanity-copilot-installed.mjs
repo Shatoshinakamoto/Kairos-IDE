@@ -11,7 +11,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 
-const SUPPORT=process.env.KAIROS_SANITY_SUPPORT??join(homedir(),'Library/Application Support/Kairos');
+const SUPPORT=process.env.KAIROS_SANITY_SUPPORT??join(homedir(),'Library/Application Support/KairosFork');
 const CLI=process.env.KAIROS_CLI??join(homedir(),'.local/bin/kairos');
 const output=process.argv[2];
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('KAIROS_')));

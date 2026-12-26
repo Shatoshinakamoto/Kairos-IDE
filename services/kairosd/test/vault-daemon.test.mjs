@@ -4,12 +4,13 @@
 // confined to its own project, and vault.exec runs a real subprocess with scrubbed output.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { socketPath, startReady, tempSupport } from "./helpers.mjs";
 
 const SECRET = ["sk", "live", "DaemonVault", "7c6b5a4f3e2d1c0b"].join("-");
@@ -85,7 +86,7 @@ test("KAI-298: the vault rows over KSP: encrypted at rest outside kairos.db, rol
 
   // The CLI runs a real command with the value injected; its output comes back scrubbed.
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "kvd-")));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  t.after(() => removeFolder(scratch));
   const script = join(scratch, "print.mjs");
   writeFileSync(script, "const v = process.env.DEPLOY_TOKEN; console.log(v); console.log(Buffer.from(v).toString('base64')); console.log(Buffer.from(v).toString('hex')); console.error([...v].reverse().join('')); console.log(String(process.env.KAIROS_KSP_TOKEN ?? 'no-kairos-token'));\n");
   const ran = await ok(cli, "vault.exec", { project_id: projectId, keys: ["DEPLOY_TOKEN"], argv: [process.execPath, script], cwd: scratch });

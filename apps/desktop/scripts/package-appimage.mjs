@@ -9,7 +9,8 @@ import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { verifyPayload } from "./package-mac.mjs";
+import { IDENTITY } from "../../../scripts/fork-identity.mjs";
+import { verifyPayload } from "./package-shared.mjs";
 
 const GITHUB = "https://github.com";
 /** By the file name Tauri's bundler (@tauri-apps/cli 2.12.6) looks for in <cache>/tauri. */
@@ -64,7 +65,7 @@ export function assertOnlyPinnedTools(cache) {
  * the app would refuse to stage them. They run from the user's data folder, never from the AppImage.
  */
 export function restorePayload({ image, appDir, payload, cache }) {
-  const daemon = join(appDir, "usr", "lib", "Kairos", "daemon");
+  const daemon = join(appDir, "usr", "lib", IDENTITY.product, "daemon");
   rmSync(daemon, { recursive: true });
   cpSync(payload, daemon, { recursive: true });
   rmSync(image);
@@ -81,12 +82,12 @@ export function verifyAppImage(file) {
   const scratch = mkdtempSync(join(tmpdir(), "kairos-appimage-"));
   try {
     execFileSync(file, ["--appimage-extract"], { cwd: scratch, stdio: "ignore" });
-    const root = join(scratch, "squashfs-root"), daemon = join(root, "usr", "lib", "Kairos", "daemon");
+    const root = join(scratch, "squashfs-root"), daemon = join(root, "usr", "lib", IDENTITY.product, "daemon");
     const payload = verifyPayload(daemon);
     if (payload.problems.length) throw new Error(`the AppImage's payload differs from manifest.json: ${payload.problems.slice(0, 10).join("; ")}`);
     execFileSync(join(daemon, "bin", "kairos"), ["--help"], { stdio: "ignore" });
     const hooks = join(root, "apprun-hooks");
-    const scripts = [...(existsSync(hooks) ? readdirSync(hooks).map((name) => join(hooks, name)) : []), join(root, "Kairos.desktop")];
+    const scripts = [...(existsSync(hooks) ? readdirSync(hooks).map((name) => join(hooks, name)) : []), join(root, `${IDENTITY.product}.desktop`)];
     for (const script of scripts) if (SANDBOX_OFF.test(readFileSync(script, "utf8"))) throw new Error(`${script.slice(root.length + 1)} turns the web view's sandbox off`);
     return { payloadFiles: payload.files, runtimeVersion: payload.version };
   } finally {

@@ -4,7 +4,7 @@
 // monitor shares readings and keeps the last good one, stale, after a failure; and one round trip
 // through a strict in-process kairosd validates the response against the schema.
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,6 +14,8 @@ import {
   CODEX_INCOMPLETE_NOTE, CODEX_MAX_FILES_READ, codexFileReading, lastCodexRateLimits as lastReading, newestCodexReading, parseClaudeUsage, parseCodexRateLimits, parseKimiUsage, resetNote, resetSince, rolloutsByMtime,
 } from "../dist/usage-limits.js";
 import { startDaemon } from "../dist/daemon.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 import { socketPath } from "./helpers.mjs";
 
 const CLAUDE_BODY = {
@@ -155,16 +157,16 @@ test("KAI-203: Antigravity is listed only while agy is signed in; its output nev
 
 test("KAI-203: agy runs without a shell's API key, with no terminal, and reports its exit status", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "kai203-agy-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeFolder(home));
   assert.equal(await agyRunner({ HOME: home, PATH: "" }, [])(["usage"]), null, "not installed");
   mkdirSync(join(home, ".local", "bin"), { recursive: true });
-  const bin = join(home, ".local", "bin", "agy");
-  writeFileSync(bin, "#!/bin/sh\ncat\necho \"$* key=$GEMINI_API_KEY adc=$AGY_ADC_AUTH update=$AGY_CLI_DISABLE_AUTO_UPDATE\"\nexit 3\n");
-  chmodSync(bin, 0o700);
+  const agy = (source) => fakeProgram(join(home, ".local", "bin", "agy"), `const { GEMINI_API_KEY: key = "", AGY_ADC_AUTH: adc = "", AGY_CLI_DISABLE_AUTO_UPDATE: update = "", SSH_CONNECTION: ssh = "" } = process.env;\n${source}`);
+  // It waits for the end of its input, which comes at once: nobody can answer it.
+  agy('process.stdin.on("data", (typed) => process.stdout.write(typed)).on("end", () => { console.log(`${process.argv.slice(2).join(" ")} key=${key} adc=${adc} update=${update}`); process.exitCode = 3; });');
   const r = await agyRunner({ HOME: home, PATH: "/usr/bin:/bin", GEMINI_API_KEY: "k", AGY_ADC_AUTH: "true" }, [])(["usage", "--json"]);
   assert.deepEqual(r, { code: 3, stdout: "usage --json key= adc= update=true\n", stderr: "", timedOut: false });
   // KAI-191: without a desktop login agy reads its sign-in file, and only in an SSH session.
-  writeFileSync(bin, "#!/bin/sh\necho \"ssh=$SSH_CONNECTION\"\n");
+  agy("console.log(`ssh=${ssh}`);");
   const ssh = async (extra) => (await agyRunner({ HOME: home, PATH: "/usr/bin:/bin", ...extra }, [])(["usage"])).stdout;
   assert.equal(await ssh({}), "ssh=\n");
   assert.equal(await ssh({ KAIROS_PTY_LAUNCHD_DOMAIN: "user" }), "ssh=127.0.0.1 1 127.0.0.1 22\n");
@@ -230,7 +232,7 @@ test("Claude: sends the token only to its usage endpoint, never with an expired 
 
 test("Kimi: reads the newest credentials file and its config's base URL; an expired token is not sent", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "kai173-kimi-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeFolder(home));
   const now = Date.parse("2026-12-08T01:00:00Z");
   assert.equal(await kimiSource({ kimiHome: home }).enabled(), false);
   mkdirSync(join(home, "credentials"));
@@ -254,7 +256,7 @@ const at = (iso) => Date.parse(iso) / 1000;
 
 test("Codex: signed in only while auth.json holds an object; old rollouts alone do not list it (review finding 5)", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "kai173-codex-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeFolder(home));
   const day = join(home, "sessions", "2026", "12", "07");
   mkdirSync(day, { recursive: true });
   writeFileSync(join(day, "rollout-a.jsonl"), CODEX_LINE + "\n");
@@ -269,7 +271,7 @@ test("Codex: signed in only while auth.json holds an object; old rollouts alone 
 
 test("Codex: the newest observation wins across a resumed old-date session and non-usage writes (review finding 3)", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "kai173-codex-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeFolder(home));
   const old = join(home, "sessions", "2026", "12", "07");
   const newer = join(home, "sessions", "2026", "12", "08");
   mkdirSync(old, { recursive: true });
@@ -337,7 +339,7 @@ test("Codex: the scan stops once no older file could hold a newer reading (prove
 
 test("Codex: the path listing bound is reported, and a truncated listing answers stale with a note", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "kai173-codex-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeFolder(home));
   writeFileSync(join(home, "auth.json"), "{}");
   const day = join(home, "sessions", "2026", "12", "08");
   mkdirSync(day, { recursive: true });
@@ -359,7 +361,7 @@ test("Codex: the path listing bound is reported, and a truncated listing answers
 
 test("codexFileReading: the tail first, then the wide window; a file not searched to its start without a reading is incomplete", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "kai173-file-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeFolder(dir));
   const small = join(dir, "small.jsonl");
   writeFileSync(small, codexLine("2026-12-08T01:00:00Z", 80) + JSON.stringify({ payload: { text: "x".repeat(2000) } }) + "\n");
   assert.deepEqual(codexFileReading(small, 1024, 4096).reading.windows[0].used_percent, 80, "widened past a long last line");
@@ -447,7 +449,7 @@ test("usage.limits round-trips through a strict kairosd and answers schema-valid
   ], () => now);
   const daemon = await startDaemon({ support, supportOverridden: true, version: "test", strictKsp: true, testNoContextWatch: true, echo: () => {}, testUsageLimits: monitor });
   const c = await ksp.KspClient.connect(socketPath(support), { strict: true });
-  t.after(async () => { c.close(); daemon.stop(); await daemon.stopped; rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { c.close(); daemon.stop(); await daemon.stopped; removeFolder(dir); });
   const hello = await c.hello({ token: readFileSync(join(support, "run", "ksp.token"), "utf8"), role: "desktop", capabilities: [] });
   assert.equal(hello.ok, true, JSON.stringify(hello.error));
   const response = await c.request("usage.limits", {});

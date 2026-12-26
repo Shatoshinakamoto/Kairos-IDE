@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { hoistRuntime, placeKairosServices, pruneForeignPrebuilds, rewriteEntries, runtimeVersion } from "../../../apps/desktop/scripts/assemble-daemon-payload.mjs";
-import { stageRuntime } from "../../../scripts/cli-runtime.mjs";
+import { executableName, stageRuntime } from "../../../scripts/cli-runtime.mjs";
+import { IS_WINDOWS } from "../../lib/system.mjs";
 
 function put(path, body) {
   mkdirSync(dirname(path), { recursive: true });
@@ -38,9 +39,16 @@ function fixture(t) {
   put(join(repo, "node_modules/@fixture/dep/index.js"), 'import leaf from "leaf"; export default leaf;\n');
   put(join(repo, "node_modules/leaf/package.json"), '{"name":"leaf","version":"1.0.0","type":"module","exports":"./index.js"}');
   put(join(repo, "node_modules/leaf/index.js"), 'export default "dependency:";\n');
-  put(join(repo, "target/release/kairos-pty"), "host fixture");
+  put(join(repo, "target/release", executableName("kairos-pty")), "host fixture");
   return { root, repo, out: join(root, "payload"), commit: "b".repeat(40) };
 }
+
+/** Runs the runtime's own `kairos` command: on Windows bin/kairos.cmd, which only cmd can start (KWB-08). The arguments are this file's own words. */
+const kairos = (rt, ...args) =>
+  (IS_WINDOWS
+    ? execFileSync([join(rt, "bin", "kairos.cmd"), ...args].map((word) => `"${word}"`).join(" "), { encoding: "utf8", shell: true })
+    : execFileSync(join(rt, "bin/kairos"), args, { encoding: "utf8" })
+  ).trim();
 
 const symlinks = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -62,12 +70,37 @@ test("the hoisted runtime has no symlink, loads each package once, and runs with
   // M12 (KAI-094): the phone PWA moves with kairosd's package, where the gateway looks first.
   assert.equal(readFileSync(join(f.out, "node_modules/@kairos/kairosd/remote-web/index.html"), "utf8"), "<!doctype html><title>Kairos</title>\n");
   rmSync(f.repo, { recursive: true });
-  const node = join(f.out, "node/bin/node");
-  assert.equal(execFileSync(join(f.out, "bin/kairos"), ["a b", "$(false)"], { encoding: "utf8" }).trim(), "migration:dependency:1 a b|$(false)");
+  const node = join(f.out, executableName("node/bin/node"));
+  assert.equal(kairos(f.out, "a b", "$(false)"), "migration:dependency:1 a b|$(false)");
   assert.equal(execFileSync(node, [join(f.out, "kairosd/main.js")], { encoding: "utf8" }).trim(), "kairosd migration:dependency:");
   assert.equal(execFileSync(node, [join(f.out, "kairos-term/main.js")], { encoding: "utf8" }).trim(), "term migration:");
   assert.match(readFileSync(join(f.out, "bin/kairos-services"), "utf8"), /bin\/kairos-services\.js/);
   assert.ok(lstatSync(join(f.out, "bin/service-units.mjs")).isFile());
+});
+
+test("a Windows payload's kairos.cmd names the CLI where hoisting put it (KWB-10)", (t) => {
+  const f = fixture(t);
+  put(join(f.repo, "target/release/kairos-pty.exe"), "host fixture");
+  stageRuntime({ ...f, relocatable: true, platform: "win32" });
+  const command = () => readFileSync(join(f.out, "bin/kairos.cmd"), "utf8");
+  const target = () => /^"%here%\.\.\\node\\bin\\node\.exe" "%here%\.\.\\([^"%]+)" %\*\r$/m.exec(command())[1].split("\\");
+  assert.ok(existsSync(join(f.out, ...target())), "before hoisting");
+  rewriteEntries(f.out, hoistRuntime(f.out, ["apps/cli", "services/kairosd", "services/kairos-term"]), "win32");
+  assert.deepEqual(target(), ["node_modules", "@kairos", "cli", "dist", "main.js"]);
+  assert.ok(existsSync(join(f.out, ...target())), "after hoisting");
+  assert.ok(existsSync(join(f.out, "node/bin/node.exe")));
+  // Git Bash on Windows uses the sh command, which needs no XDG_RUNTIME_DIR there.
+  const sh = readFileSync(join(f.out, "bin/kairos"), "utf8");
+  assert.match(sh, /"\$rt\/node_modules\/@kairos\/cli\/dist\/main\.js"/);
+  assert.doesNotMatch(sh, /XDG_RUNTIME_DIR/);
+});
+
+test("the programs of a changed source do not say that they are the bare commit", (t) => {
+  for (const [changed, version] of [[false, "0.0.0+bbbbbbbbbbbb"], [true, "0.0.0+bbbbbbbbbbbb.dirty"]]) {
+    const f = fixture(t);
+    assert.equal(stageRuntime({ ...f, relocatable: true, changed }).app_version, version);
+    for (const part of ["apps/cli", "services/kairosd"]) assert.equal(JSON.parse(readFileSync(join(f.out, part, "package.json"), "utf8")).version, version, part);
+  }
 });
 
 test("two packages that claim one name fail hoisting instead of shadowing each other", (t) => {
@@ -81,6 +114,15 @@ test("the runtime version carries the source commit and passes the Rust staging'
   const version = runtimeVersion("0.3.0", "0123456789abcdef0123456789abcdef01234567");
   assert.equal(version, "0.3.0+0123456789ab");
   assert.match(version, /^[A-Za-z0-9.+-]+$/);
+});
+
+test("two builds of a changed checkout get two versions, so the app does not go on with the first one's services", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567", file = (sha256) => [{ path: "kairosd/main.js", sha256, bytes: 1, mode: "100644" }];
+  const first = runtimeVersion("0.1.0-dev.4", commit, file("a".repeat(64))), second = runtimeVersion("0.1.0-dev.4", commit, file("b".repeat(64)));
+  assert.match(first, /^0\.1\.0-dev\.4\+0123456789ab\.dirty\.[0-9a-f]{8}$/);
+  assert.notEqual(first, second);
+  assert.equal(first, runtimeVersion("0.1.0-dev.4", commit, file("a".repeat(64))), "the same files are the same version");
+  assert.ok(first.length <= 64, "the longest version that the app takes");
 });
 
 test("only this target's better-sqlite3 prebuild ships; a missing one fails assembly", (t) => {

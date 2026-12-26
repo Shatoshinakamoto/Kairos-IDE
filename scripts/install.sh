@@ -48,11 +48,14 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "${HOME:-}" ] || die "HOME is not set"
+# This fork's own folder for install logs, and its product name. scripts/sync-identity.mjs writes both; do not edit them here.
+FORK_FOLDER="kairos-fork"
+FORK_PRODUCT="Kairos Fork"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)" || exit 2
 cd "$REPO" || exit 2
 case "$(uname -s)" in
-  Darwin) OS=darwin; LOG_DIR="$HOME/Library/Logs/Kairos/install" ;;
-  Linux) OS=linux; LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/kairos/install-logs" ;;
+  Darwin) OS=darwin; LOG_DIR="$HOME/Library/Logs/$FORK_FOLDER/install" ;;
+  Linux) OS=linux; LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/$FORK_FOLDER/install-logs" ;;
   *) die "this script supports macOS and Linux; on Windows run scripts/install.ps1" ;;
 esac
 case "$(uname -m)" in
@@ -194,7 +197,7 @@ step_services() {
 # Copies the new app in beside the old one, then swaps them. Nothing is deleted: the old app goes
 # to the Trash, and comes back if the new one cannot take its place.
 install_mac_app() {
-  local built="$1" app="$HOME/Applications/Kairos.app" old="$HOME/.Trash/Kairos-$RUN_ID.app" new="$HOME/Applications/Kairos-$RUN_ID.app"
+  local built="$1" app="$HOME/Applications/$FORK_PRODUCT.app" old="$HOME/.Trash/$FORK_PRODUCT-$RUN_ID.app" new="$HOME/Applications/$FORK_PRODUCT-$RUN_ID.app"
   printf '\nPut the app in %s\n' "$app"
   [ -e "$app" ] && printf '  The older one there goes to the Trash.\n'
   confirm "Do this?" || return 1
@@ -215,8 +218,8 @@ step_app() {
   [ -f "$host" ] && set -- "$@" --host "$host"
   if [ "$OS" = darwin ]; then
     node apps/desktop/scripts/package-mac.mjs "$@" || return 1
-    install_mac_app "$out/Kairos.app" || return 1
-    echo "Open it with: open ~/Applications/Kairos.app"
+    install_mac_app "$out/$FORK_PRODUCT.app" || return 1
+    echo "Open it with: open ~/Applications/'$FORK_PRODUCT.app'"
     return 0
   fi
   node apps/desktop/scripts/package-linux.mjs "$@" || return 1

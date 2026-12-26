@@ -16,6 +16,7 @@ import { accessSync, constants, existsSync, mkdtempSync, readdirSync, readFileSy
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { IDENTITY } from "./fork-identity.mjs";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 export const USAGE = "Usage: node scripts/doctor.mjs [--json] [--commands] [--skip-app] [--skip <id>,...] [--app-support]\n";
@@ -49,7 +50,7 @@ export function detectSystem(spec, platform = process.platform, osRelease = null
 /** Where install.sh and install.ps1 put the pinned Node and pnpm: the user's own folder, never a system one. */
 export function toolchainDir(platform = process.platform, env = process.env, home = homedir()) {
   if (env.KAIROS_TOOLCHAIN) return env.KAIROS_TOOLCHAIN;
-  if (platform === "win32") return join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "Kairos", "toolchain");
+  if (platform === "win32") return join(env.LOCALAPPDATA || join(home, "AppData", "Local"), IDENTITY.unixFolder, "toolchain");
   return join(home, ".local", "share", "kairos-toolchain");
 }
 

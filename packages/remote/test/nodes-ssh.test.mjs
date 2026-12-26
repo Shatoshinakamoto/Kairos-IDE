@@ -2,11 +2,11 @@
 // refused, the command is one argument, and ssh's own failure is told apart from the command's.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { controlDir, isNodeName, runOnNode, shellQuote, sshCommand } from "@kairos/remote";
+import { NodeError, controlDir, isNodeName, nodeSignInArgv, pullFromNode, pushToNode, runOnNode, shellQuote, sshCommand, sshOptions } from "@kairos/remote";
 
 test("a node name is a plain Host alias", () => {
   for (const good of ["build3", "build-2", "a.b_c", "10.0.0.2"]) assert.equal(isNodeName(good), true, good);
@@ -48,4 +48,23 @@ test("shellQuote keeps words that zsh or sh would expand or read as an assignmen
   }
   assert.equal(shellQuote("A=b"), "'A=b'", "a first word with = would set a variable");
   assert.equal(shellQuote("build-2"), "build-2");
+});
+
+test("KWB-18: on Windows every way to a node is refused before a program starts or a folder is made; elsewhere nothing changes", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "kn-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  for (const platform of ["darwin", "linux"]) assert.ok(sshOptions({ platform }).includes("BatchMode=yes"), platform);
+  const real = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...real, value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", real));
+  const refused = (error) => error instanceof NodeError && error.kind === "refused" && /^Cluster nodes and screen sharing are not available on Windows/.test(error.message);
+  const never = () => { throw new Error("a program started"); };
+  const copy = { home, dir: "kairos", spawn: never };
+  assert.throws(() => sshOptions(), refused);
+  assert.throws(() => sshCommand("build-2", "true"), refused);
+  assert.throws(() => nodeSignInArgv("build-2", "codex"), refused);
+  await assert.rejects(runOnNode(never, "build-2", "true", { timeoutMs: 1_000, home }), refused);
+  await assert.rejects(pushToNode("build-2", {}, ["/x"], copy), refused);
+  await assert.rejects(pullFromNode("build-2", {}, ["x"], join(home, "to"), copy), refused);
+  assert.deepEqual(readdirSync(home), [], "no folder was made");
 });

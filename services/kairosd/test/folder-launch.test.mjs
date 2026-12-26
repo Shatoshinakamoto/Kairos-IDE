@@ -2,20 +2,21 @@
 // the project's folder with no worktree; provider_options choose a worktree or another folder; a relaunch
 // keeps the workspace; a task's cleanup leaves the folder alone.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { uuidv7 } from "@kairos/storage";
 import { client, socketPath, startReady, tempSupport } from "./helpers.mjs";
 import { makeRepo } from "../../../packages/git/test/helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const HOST = process.env.KAIROS_PTY_BIN;
 
 test("a project without a repository launches in its folder, and the toggle and folder choose otherwise", { timeout: 60_000, skip: !HOST }, async (t) => {
   const support = tempSupport(t);
   const files = realpathSync(mkdtempSync(join(tmpdir(), "kairos-folder-launch-")));
-  t.after(() => rmSync(files, { recursive: true, force: true }));
+  t.after(() => removeFolder(files));
   const proc = await startReady(t, support, [], { hostBin: realpathSync(HOST) });
   const c = await client.connect(socketPath(support));
   t.after(() => c.close());

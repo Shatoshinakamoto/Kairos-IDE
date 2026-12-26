@@ -24,6 +24,7 @@ import { OWNER, cmd, fakeAdapter, http, ownSupport, webDir } from "../../../serv
 import { engineBackedIdentity } from "../../../services/kairosd/test/peer-helpers.mjs";
 import { installFakeGh } from "../../../packages/git/test/fake-gh.mjs";
 import { THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const NODE_HOST = fileURLToPath(new URL("../../../services/kairos-pty/dist/main.js", import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -106,6 +107,21 @@ async function bootMac(t, net, { name, label, support = ownSupport(), options = 
     testPeer: (p) => (peer = p),
     ...options,
   });
+  // Registered at once: when a step below fails, a kairosd that nobody stops would keep this file from ending.
+  let desk = null;
+  let stopped = false;
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    desk?.close();
+    daemon.stop();
+    await daemon.stopped;
+    stopHosts(support);
+  };
+  t.after(async () => {
+    await stop();
+    removeFolder(dirname(support));
+  });
   const token = client.readToken(support);
   const deadline = Date.now() + 15_000;
   for (;;) {
@@ -116,25 +132,12 @@ async function bootMac(t, net, { name, label, support = ownSupport(), options = 
       if (Date.now() > deadline) throw error;
     }
   }
-  const desk = await ksp.KspClient.connect(socketPath(support), { strict: true });
+  desk = await ksp.KspClient.connect(socketPath(support), { strict: true });
   assert.equal((await desk.hello({ token, role: "desktop", capabilities: [] })).ok, true);
   const status = await desk.request("sync.status", {});
   assert.equal(status.ok, true, JSON.stringify(status.error));
   const hostId = status.body.host.host_id;
   identity ??= await engineBackedIdentity(hostId); // A restarted Mac keeps its key.
-  let stopped = false;
-  const stop = async () => {
-    if (stopped) return;
-    stopped = true;
-    desk.close();
-    daemon.stop();
-    await daemon.stopped;
-    stopHosts(support);
-  };
-  t.after(async () => {
-    await stop();
-    rmSync(dirname(support), { recursive: true, force: true });
-  });
   const mac = {
     support, name, label, dns, hostId, identity, online: true, stop,
     port: () => parts?.service.gatewayPort ?? null,
@@ -304,7 +307,7 @@ test("KAI-193: a repository added on a running Mac counts as its clone at once, 
   const origin = "https://github.com/example/app.git";
   const clone = (name) => {
     const path = join(mkdtempSync(join(realpathSync(tmpdir()), "kairos-across-repo-")), name);
-    t.after(() => rmSync(dirname(path), { recursive: true, force: true }));
+    t.after(() => removeFolder(dirname(path)));
     const git = (...args) => execFileSync("git", args, { stdio: "ignore" });
     git("init", "-q", "-b", "main", path);
     git("-C", path, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "--allow-empty", "-m", "first");
@@ -386,7 +389,7 @@ async function newMac(t, repositories, { testAddAnswerMs } = {}) {
   const net = tailnet();
   const a = await bootMac(t, net, { name: "macbook", label: "MacBook" });
   const b = await bootMac(t, net, { name: "mini", label: "Mac Mini", options });
-  t.after(() => rmSync(root, { recursive: true, force: true })); // After both kairosd stopped.
+  t.after(() => removeFolder(root)); // After both kairosd stopped.
   const project = await a.ok("project.create", cmd({ name: "App" }));
   const task = await a.ok("task.create", cmd({ project_id: project.project_id, title: "Build it" }));
   for (const [i, origin] of repositories.entries()) {

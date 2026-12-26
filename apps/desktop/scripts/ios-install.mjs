@@ -17,9 +17,10 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { IDENTITY } from "../../../scripts/fork-identity.mjs";
 import { keepForRenewal } from "./ios-renew.mjs";
 
-const BUNDLE_ID = "io.github.haelyra.kairos";
+const BUNDLE_ID = IDENTITY.identifier;
 const desktop = fileURLToPath(new URL("..", import.meta.url));
 const ipa = join(desktop, "src-tauri/gen/apple/build/arm64/Kairos.ipa");
 const args = process.argv.slice(2);

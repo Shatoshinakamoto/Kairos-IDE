@@ -10,6 +10,7 @@ import { ACCESS_LABEL, ago, deviceMeta, displayChecks, liveLine } from "./format
 import { activeDevices, type RemoteStore, type RemoteView } from "./store.js";
 import type { Access, Check, Fix } from "./types.js";
 import { remoteHost } from "@kairos/domain/host";
+import { offHere } from "@kairos/domain/platform-features";
 
 export type ProjectRef = { project_id: string; name: string };
 
@@ -124,7 +125,7 @@ export function RemotePanel(props: {
   );
 
   if (view.phase === "unsupported") {
-    return <div className="pane">{header}<div className="remote-panel muted">This Kairos coordinator does not offer remote access yet.</div></div>;
+    return <div className="pane">{header}<div className="remote-panel muted">{offHere("remote_access") ?? "This Kairos coordinator does not offer remote access yet."}</div></div>;
   }
   const status = view.status;
   if (status === null) {

@@ -3,8 +3,9 @@
 // quit, close; shells and command sessions keep running), runs the command, then resumes the paused
 // agents into their own conversations (`kairos session resume-paused`), also when the command fails
 // or this script is interrupted. A command that restarts kairosd resumes them on its own (kairosd's
-// startup pass); resume-paused then finds none. If this script dies, the pause's hold (default 120
-// min) or kairosd's next start resumes them.
+// startup pass), but only when the user switched sessions.resume_after_restart on (KWB-18: off at
+// first in this fork); resume-paused then finds none. If this script dies, the pause's hold (default
+// 120 min) resumes them.
 // Run it inside the heavy queue so agents are not paused while the job waits for its turn:
 //   pnpm run heavy -- --label drain -- node scripts/drain.mjs -- <command> [args...]
 // The command must then not enter heavy itself (the queue would deadlock): build first, drain after.
@@ -111,7 +112,7 @@ async function resume(options, { retryMs, now, waitMs }) {
       const resumed = await run(options.kairos, ["session", "resume-paused"], { relay: false });
       if (resumed.code === 0) return true;
       if (now() + retryMs > until) {
-        log(`resume failed after ${attempt} attempt(s); run: kairos session resume-paused (kairosd's next start also resumes them)`);
+        log(`resume failed after ${attempt} attempt(s); run: kairos session resume-paused (kairosd's next start resumes them only when sessions.resume_after_restart is on)`);
         return false;
       }
       await sleep(retryMs);

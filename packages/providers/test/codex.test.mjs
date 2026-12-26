@@ -49,7 +49,7 @@ const UID = 501;
 const dirs = (...list) => list.map(([path, uid, mode]) => ({ path, uid, mode }));
 const HOOK_CLIENT = {
   uid: UID,
-  node: { path: "/opt/homebrew/bin/node", realpath: "/opt/homebrew/Cellar/node/24.22.2/bin/node", uid: UID, mode: 0o755, sha256: null, dirs: dirs(["/opt/homebrew/Cellar/node/24.22.2/bin", UID, 0o755], ["/opt/homebrew/Cellar/node/24.22.2", UID, 0o755], ["/opt/homebrew/Cellar/node", UID, 0o755], ["/opt/homebrew/Cellar", UID, 0o755], ["/opt/homebrew", UID, 0o755], ["/opt", 0, 0o755], ["/", 0, 0o755]) },
+  node: { path: "/opt/homebrew/bin/node", realpath: "/opt/homebrew/Cellar/node/24.24.0/bin/node", uid: UID, mode: 0o755, sha256: null, dirs: dirs(["/opt/homebrew/Cellar/node/24.24.0/bin", UID, 0o755], ["/opt/homebrew/Cellar/node/24.24.0", UID, 0o755], ["/opt/homebrew/Cellar/node", UID, 0o755], ["/opt/homebrew/Cellar", UID, 0o755], ["/opt/homebrew", UID, 0o755], ["/opt", 0, 0o755], ["/", 0, 0o755]) },
   script: { path: "/Users/x/Library/Application Support/Kairos/hooks/1/codex-hook-client.mjs", realpath: "/Users/x/Library/Application Support/Kairos/hooks/1/codex-hook-client.mjs", uid: UID, mode: 0o600, sha256: CODEX_HOOK_CLIENT_SHA256, dirs: dirs(["/Users/x/Library/Application Support/Kairos/hooks/1", UID, 0o700], ["/Users/x/Library/Application Support/Kairos/hooks", UID, 0o700], ["/Users/x/Library/Application Support/Kairos", UID, 0o700], ["/Users/x/Library/Application Support", UID, 0o700], ["/Users/x/Library", UID, 0o700], ["/Users/x", UID, 0o750], ["/Users", 0, 0o755], ["/", 0, 0o755]) },
   socket: "/Users/x/Library/Application Support/Kairos/run/ksp.sock",
 };

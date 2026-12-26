@@ -28,7 +28,7 @@ function birth(pid) {
 }
 
 test("real process model restores actual CLI screen while coordinator restart retains the native host and child", { timeout: 60_000, skip: !process.env.KAIROS_PTY_BIN }, async (t) => {
-  assert.equal(process.version, "v24.22.2", "native verification must run pinned Node, never a model substitute");
+  assert.equal(process.version, "v24.24.0", "native verification must run pinned Node, never a model substitute");
   const node = realpathSync(process.env.KAIROS_PINNED_NODE ?? process.execPath), native = realpathSync(process.env.KAIROS_PTY_BIN);
   assert.equal(realpathSync(process.execPath), node, "the daemon, CLI and model must share pinned Node");
   assert.ok(existsSync(MODEL), "the production model entry must be integrated");

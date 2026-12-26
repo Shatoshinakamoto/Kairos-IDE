@@ -13,6 +13,7 @@ import { createDevelopmentStore } from "../dist/development/index.js";
 import { ContractError, discardContractDraft, generateContracts, generatorInputs, listContracts, revokeContract, runGeneratorTurn, signContract } from "../dist/development/tools/contracts.js";
 import { RedirectedPathError } from "../dist/development/tools/files.js";
 import { withDevelopmentContract } from "../dist/development/tools/launch.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const PROJECT = "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708101";
 const AT = "2026-12-02T18:00:00.000Z";
@@ -34,7 +35,7 @@ const orchestration = "# Demo orchestration contract\n\n## Essentials\n\n- **One
 
 function fixture(t) {
   const support = mkdtempSync(join(tmpdir(), "kairos-contracts-"));
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   const store = createDevelopmentStore({ support });
   const dir = store.projectDir(PROJECT);
   mkdirSync(dir, { recursive: true });
@@ -114,7 +115,8 @@ test("roleScopedBriefs: signed Essentials reach the launch context capped at 1,5
   const kept = body.split("\n").filter((l) => l.startsWith("- **Rule "));
   assert.ok(kept.join("\n").length <= CONTRACT_INJECTION_LIMIT, `${kept.join("\n").length} characters inlined`);
   assert.ok(kept.length >= 20 && kept.length < 40, "cut between whole rules");
-  assert.ok(lines.some((l) => l === `… (truncated; read ${join(dir, "agent-contract.md")} for the rest)`));
+  // The program adds the name with "/", which is a path on every system, Windows included.
+  assert.ok(lines.some((l) => l === `… (truncated; read ${dir}/agent-contract.md for the rest)`));
   assert.ok(!signed.text.includes("Not injected."));
   assert.equal(signed.characters, [...signed.text].length);
   assert.equal(signed.estimated_tokens, Math.floor((signed.characters + 2) / 4));
@@ -126,9 +128,9 @@ test("roleScopedBriefs: signed Essentials reach the launch context capped at 1,5
   assert.ok(orchestrator.text.includes("Orchestrator contract (Essentials; Recommended practices in "));
   assert.ok(orchestrator.text.includes("- **One owner per file.** Never assign overlapping files."));
   // KAI-124: Kairos's built-in orchestrator rules follow the signed contract and its path line.
-  assert.ok(orchestrator.text.includes(`Engineering contract: ${join(dir, "agent-contract.md")}\nKairos orchestrator rules:\n- **Act, do not announce.**`));
+  assert.ok(orchestrator.text.includes(`Engineering contract: ${dir}/agent-contract.md\nKairos orchestrator rules:\n- **Act, do not announce.**`));
   assert.ok(!orchestrator.text.includes("Rule 1."));
-  assert.ok((await source(input)).text.endsWith(`Orchestrator contract: ${join(dir, "orchestration.md")}`));
+  assert.ok((await source(input)).text.endsWith(`Orchestrator contract: ${dir}/orchestration.md`));
   // No project, or no process file: the base block, untouched.
   assert.equal((await source({ ...input, project_id: null })).text, "## User data\n- likes tests");
 });

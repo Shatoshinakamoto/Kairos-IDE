@@ -253,7 +253,8 @@ pub fn log_line(logs: &Path, mut line: Value) {
     }
 }
 
-/// Installs the hold on macOS (observer and delegate method). Elsewhere a no-op.
+/// Installs the hold on macOS (observer and delegate method). Elsewhere a no-op, which cannot fail.
+#[cfg_attr(not(target_os = "macos"), expect(clippy::unnecessary_wraps, reason = "only the macOS half can fail"))]
 pub fn install() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     return macos::install();

@@ -10,7 +10,7 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const LABEL_PREFIX = "io.github.haelyra.kairos";
+export const LABEL_PREFIX = "io.github.shatoshinakamoto.kairos-fork";
 
 // A daemon file lives at <support>/runtime/<version>/<unit>/main.js.
 // Pass import.meta.url of that file.

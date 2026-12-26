@@ -8,7 +8,7 @@ echo "before install.sh: umask $(umask), $(folders)"
 [ "$(umask)" = 0002 ]
 bash scripts/install.sh --only services --yes
 closed=$(folders); echo "after install.sh: $closed"
-systemctl --user --no-pager status kairosd.service | head -n 12
+systemctl --user --no-pager status "$KAIROSD_UNIT" | head -n 12
 kairos="$HOME/.local/bin/kairos"
 cd ~
 "$kairos" session list --json
@@ -21,37 +21,37 @@ project=$("$kairos" project create --name "Install check" --json | field project
 task=$("$kairos" task create --project "$project" --title "Install check" --json | field task_id)
 mkdir -p ~/work
 rm -f "$HOME/work/proof" # an earlier run may have left one
-"$kairos" session create --task "$task" --provider generic -- /bin/sh -c 'echo $$ > "$HOME/work/agent.pid"; echo started > "$HOME/work/proof"; sleep 600' || { tail -n 40 ~/.local/share/kairos/logs/* 2>/dev/null; exit 1; }
+"$kairos" session create --task "$task" --provider generic -- /bin/sh -c 'echo $$ > "$HOME/work/agent.pid"; echo started > "$HOME/work/proof"; sleep 600' || { tail -n 40 "$KAIROS_DATA"/logs/* 2>/dev/null; exit 1; }
 for _ in $(seq 1 60); do [ -s ~/work/proof ] && break; sleep 0.5; done
 echo "terminal says: $(cat ~/work/proof)"
-systemctl --user is-active kairosd.service kairos-pty.service
+systemctl --user is-active "$KAIROSD_UNIT" "$KAIROS_PTY_UNIT"
 echo "--- one agent killed for memory must not stop the others"
-for unit in kairosd.service kairos-pty.service; do
+for unit in "$KAIROSD_UNIT" "$KAIROS_PTY_UNIT"; do
   policy=$(systemctl --user show -p OOMPolicy "$unit"); echo "$unit $policy"
   [ "$policy" = OOMPolicy=continue ]
 done
 echo "--- kairosd stops retrying after an error a retry cannot fix"
-limits=$(systemctl --user show -p StartLimitBurst -p RestartPreventExitStatus kairosd.service); echo "$limits"
+limits=$(systemctl --user show -p StartLimitBurst -p RestartPreventExitStatus "$KAIROSD_UNIT"); echo "$limits"
 echo "$limits" | grep -qx 'StartLimitBurst=5'
 echo "$limits" | grep -qx 'RestartPreventExitStatus=20 21 22'
 echo "--- the service comes back after a crash, and the terminal host and its terminal never stopped"
-host=$(systemctl --user show -p MainPID --value kairos-pty.service); agent=$(cat ~/work/agent.pid)
+host=$(systemctl --user show -p MainPID --value "$KAIROS_PTY_UNIT"); agent=$(cat ~/work/agent.pid)
 [ "$host" != 0 ]; kill -0 "$agent"
-old=$(systemctl --user show -p MainPID --value kairosd.service)
+old=$(systemctl --user show -p MainPID --value "$KAIROSD_UNIT")
 kill -KILL "$old"
 for _ in $(seq 1 60); do "$kairos" session list --json >/dev/null 2>&1 && break; sleep 0.5; done
 "$kairos" session list
-new=$(systemctl --user show -p MainPID --value kairosd.service)
+new=$(systemctl --user show -p MainPID --value "$KAIROSD_UNIT")
 echo "kairosd $old is now $new"
 [ "$new" != 0 ]
 [ "$old" != "$new" ]
-now=$(systemctl --user show -p MainPID --value kairos-pty.service); echo "kairos-pty $host is now $now; the terminal's process is $agent"
+now=$(systemctl --user show -p MainPID --value "$KAIROS_PTY_UNIT"); echo "kairos-pty $host is now $now; the terminal's process is $agent"
 [ "$host" = "$now" ]
 kill -0 "$agent"
 echo "--- agents can report their status, although this user's folders started group-writable"
 # Ubuntu's stock umask is 0002. kairosd refuses a hook client others could change, and then messages never arrive.
 bad=0
-runtime=$(dirname "$(dirname "$(readlink "$kairos")")"); support="$HOME/.local/share/kairos"
+runtime=$(dirname "$(dirname "$(readlink "$kairos")")"); support="$KAIROS_DATA"
 if [ "$closed" = "755 $HOME/.local 755 $HOME/.local/share " ]; then echo "ok: install.sh closed the folders"; else echo "NOT OK: install.sh left $closed"; bad=1; fi
 module() { find -L "$runtime" -path "*/$1" 2>/dev/null | head -n 1; }
 hook_problems() { "$runtime/node/bin/node" --input-type=module -e '

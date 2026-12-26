@@ -22,6 +22,7 @@ import { gridTiles, pinchVerdict, taskContext, touchDistance, type GridTile } fr
 import { terminalColorVars, useTerminalTheme } from "./terminal-theme.js";
 import { cliLabel } from "../queue/agent-labels.js";
 import { remoteHost } from "@kairos/domain/host";
+import { offHere } from "@kairos/domain/platform-features";
 
 /**
  * Calls onIn when two fingers close (zoom out) and onOut when they spread, once per gesture.
@@ -174,7 +175,7 @@ export function SessionGrid(props: {
 }) {
   const ref = usePinch({ onOut: props.onClose });
   const now = useNow();
-  const tiles = gridTiles(props.task, props.currentAgentId);
+  const tiles = gridTiles(props.task, props.currentAgentId).filter((t) => t.kind !== "orchestrator" || offHere("orchestrator_chat") === null); // KWB-18
   const demo = isDemoBridge(props.bridge);
   const agents = tiles.filter((t) => t.kind === "agent").length;
   return (

@@ -5,8 +5,10 @@
 // adds ancestor deduplication against `project/data.md` and every parent scope file.
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { leavesRoot, openNoFollow } from "../open-no-follow.js";
+import { replaceFile } from "../replace-file.js";
 import { checkPath, MAX_WRITE_ATTEMPTS, PROJECT_ID_PATTERN, withPathLock } from "../placement/pipeline.js";
 import { appendedContent, checkFactText, containsLine, storedLine } from "../placement/rules.js";
 import type { ReceiptCode, ReceiptOutcome, ReceiptStage } from "../placement/types.js";
@@ -183,7 +185,8 @@ export async function placeScopeFact(root: string, request: PlaceScopeFactReques
       const temp = join(dirname(target), `.${basename(target)}.${process.pid}.${attempt}.${Date.now()}.tmp`);
       let handle;
       try {
-        handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+        // SECURITY: the name can be guessed and the folder may be one an agent writes to, so not even a new file goes through a link (CWE-59).
+        handle = await openNoFollow(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
         await handle.writeFile(next, "utf8");
         await handle.sync();
         await handle.close();
@@ -194,6 +197,7 @@ export async function placeScopeFact(root: string, request: PlaceScopeFactReques
         return fail("write", "R_IO", (error as Error).message, { path: relPath });
       }
       // Re-verify symlink safety and external concurrent edit before atomic rename.
+      let same = true;
       try {
         const info = await lstat(target).catch((err: NodeJS.ErrnoException) => (err.code === "ENOENT" ? null : Promise.reject(err)));
         if (info !== null && (info.isSymbolicLink() || !info.isFile())) {
@@ -205,7 +209,7 @@ export async function placeScopeFact(root: string, request: PlaceScopeFactReques
           await rm(temp, { force: true });
           continue;
         }
-        await rename(temp, target);
+        await replaceFile(temp, target, async () => (same = sha256(await readIfPresent(target)) === beforeHash));
         return makeScopeReceipt(placerId, request.item_id, request.project_id, request.scope_id, "write", "placed", {
           path: relPath,
           added: true,
@@ -215,6 +219,7 @@ export async function placeScopeFact(root: string, request: PlaceScopeFactReques
         });
       } catch (error) {
         await rm(temp, { force: true });
+        if (!same) continue; // The file changed while Windows kept it busy: the same as a change just before.
         return fail("write", "R_IO", (error as Error).message, { path: relPath });
       }
     }
@@ -238,9 +243,11 @@ export async function readScopeFactLines(root: string, projectId: string, scopeI
       throw error;
     }
   }
+  // SECURITY: the walk above cannot see every junction of Windows (CWE-59).
+  if (await leavesRoot(root, join(root, ...parts.slice(0, -1)))) throw new Error(`Scope folder leads outside the support folder: ${relPath}`);
   let handle;
   try {
-    handle = await open(join(root, ...parts), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    handle = await openNoFollow(join(root, ...parts), constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { path: relPath, lines: [], bytes: 0 };
     throw error;

@@ -7,6 +7,7 @@
 // background. The app reads `remote.status` once when the daemon is ready, then
 // follows `remote.state` pushes; the 5 s poll runs only while the panel or the
 // pair modal holds a `watch()`.
+import { offHere } from "@kairos/domain/platform-features";
 import type { KairosBridge, LoadMessage } from "../bridge.js";
 import { asCommandError, runCommand, type CommandPhase } from "../commands.js";
 import { eventMeaning } from "../load.js";
@@ -27,7 +28,7 @@ export const systemClock: Clock = {
 };
 
 export type RemoteView = {
-  /** "unsupported": this kairosd (or relay) does not know `remote.status` yet, so the pill hides. */
+  /** "unsupported": this kairosd (or relay) does not know `remote.status` yet, or remote access is off on its system (KWB-18), so the pill hides. */
   phase: "loading" | "ready" | "unsupported" | "failed";
   status: RemoteStatus | null;
   devices: Device[];
@@ -133,6 +134,8 @@ export class RemoteStore {
 
   async refreshStatus(): Promise<void> {
     if (this.statusInFlight) return;
+    // KWB-18: kairosd would refuse, so the window does not ask.
+    if (offHere("remote_access") !== null) { this.patch({ phase: "unsupported" }); return; }
     this.statusInFlight = true;
     try {
       const body = await this.bridge.ksp.call("remote.status", {});
@@ -148,6 +151,7 @@ export class RemoteStore {
   }
 
   async refreshDevices(): Promise<DeviceList | null> {
+    if (offHere("remote_access") !== null) return null;
     try {
       const body = (await this.bridge.ksp.call("device.list", {})) as Partial<DeviceList>;
       const list = { devices: Array.isArray(body.devices) ? body.devices : [], offers: Array.isArray(body.offers) ? body.offers : [] };

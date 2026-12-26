@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { expectedOf, loadPlan, partsOf, resolveArgv, selectEntries, stampQuietState, validatePlan } from "../../budget/suite.mjs";
 
 const plan = loadPlan();
@@ -39,19 +39,20 @@ test("manual entries are in no part; --only narrows by row or entry id", () => {
 });
 
 test("resolveArgv fills result paths and uses the running node", () => {
+  const local = (path) => path.replaceAll("/", sep); // The paths go to a program of this system, so they are spelled its way.
   const ctx = { commit: "0123456789abcdef0123456789abcdef01234567", lane: "local", recordedAt: "2026-12-03T02:04:05.000Z", node: "/pinned/node" };
   const argv = ["node", "x.mjs", "--out", "{result:scoped-data:placement-v1:json}", "--report", "{result:scoped-data:placement-v1:md}"];
   assert.deepEqual(resolveArgv(argv, { ...ctx, exists: () => false }), [
     "/pinned/node",
     "x.mjs",
     "--out",
-    "benchmarks/results/scoped-data/2026-12-03-local-0123456-placement-v1.json",
+    local("benchmarks/results/scoped-data/2026-12-03-local-0123456-placement-v1.json"),
     "--report",
-    "benchmarks/results/scoped-data/2026-12-03-local-0123456-placement-v1.md",
+    local("benchmarks/results/scoped-data/2026-12-03-local-0123456-placement-v1.md"),
   ]);
   const taken = resolveArgv(argv, { ...ctx, exists: (path) => path.endsWith("placement-v1.json") });
-  assert.equal(taken[3], "benchmarks/results/scoped-data/2026-12-03-local-0123456-placement-v1-020405.json");
-  assert.equal(taken[5], "benchmarks/results/scoped-data/2026-12-03-local-0123456-placement-v1-020405.md");
+  assert.equal(taken[3], local("benchmarks/results/scoped-data/2026-12-03-local-0123456-placement-v1-020405.json"));
+  assert.equal(taken[5], local("benchmarks/results/scoped-data/2026-12-03-local-0123456-placement-v1-020405.md"));
 });
 
 test("--plan prints every part and the total; --run of the whole plan is refused", () => {

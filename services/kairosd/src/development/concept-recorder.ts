@@ -100,7 +100,7 @@ export function createConceptRecorder(options: ConceptRecorderOptions): ConceptR
     const { markdown, added } = appendConceptPrompts(existing, selected, project.project.name);
     if (added === 0) return 0;
     await checkNotLink(file);
-    await writeOwnerOnly(file, markdown);
+    await writeOwnerOnly(file, markdown, existing);
     trace("development.concept_recorded", { project_id: projectId, added });
     return added;
   }

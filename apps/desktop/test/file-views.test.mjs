@@ -2,6 +2,7 @@
 // document panel, the paged byte read and its cache, the old-service note, the sandboxed HTML
 // frame, and the PDF zoom math. Rendering itself is checked in the demo harness
 // (task evidence/lane-h/lane-h-scenarios.mjs); here the pure parts and static markup.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";

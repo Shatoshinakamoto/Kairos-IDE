@@ -236,7 +236,9 @@ export class RestartEngine {
           if (this.#hold?.cancel !== cancel) return;
           this.#hold = null;
           this.#o.trace("restart.pause_expired", { since: new Date(since).toISOString(), sessions: closed.size });
-          const ctx: RestartContext = { startedAt: this.#now(), bootAt: bootTime(this.#now()), marker: null, stopAt: null, pauses: { since } };
+          // KWB-18: whoever set the hold asked for agents to go on when it ends, so this pass is
+          // `explicit`: sessions.resume_after_restart (off unless switched on) is about restarts only.
+          const ctx: RestartContext = { startedAt: this.#now(), bootAt: bootTime(this.#now()), marker: null, stopAt: null, pauses: { since, explicit: true } };
           void this.#pass("pause_expired", ctx, { since, only: closed });
         }, hold as number);
         this.#hold = { cancel, closed, since: since + 1_000 };

@@ -2,7 +2,7 @@
   "productName": "KairosWKHarness",
   "mainBinaryName": "kairos-wk-harness",
   "version": "0.0.0",
-  "identifier": "io.github.haelyra.kairos.wkharness",
+  "identifier": "io.github.shatoshinakamoto.kairos-fork.wkharness",
   "build": {
     "frontendDist": "./dist-web"
   },

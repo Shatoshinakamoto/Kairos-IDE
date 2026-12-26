@@ -71,7 +71,7 @@ if (lock !== undefined && lock.inTransaction) {
 /** Appends one fsynced line: the fake external side effect for J trials (M5 section 9 audit 5). */
 function sideEffect(path, record) {
   appendFileSync(path, `${JSON.stringify(record)}\n`);
-  const fd = openSync(path, "r");
+  const fd = openSync(path, "r+"); // Windows flushes only through a handle that may write.
   fsyncSync(fd);
   closeSync(fd);
 }

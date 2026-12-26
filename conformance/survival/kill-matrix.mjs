@@ -26,6 +26,7 @@ import { analyzeHeartbeat, countStarts } from "./heartbeat-analyze.mjs";
 import { ServicePair, TEST_LABEL_ROOT, agentsOf, bootout, childrenOf, jobPid, launchctl, parentOf, plist, stageKairosd, testUnits } from "./launchd.mjs";
 import { workloadArgv } from "./stub-host.mjs";
 import { createCoordinatorDiagnostics, finalizeCoordinatorDiagnostics } from "./coordinator-diagnostics.mjs";
+import { IS_WINDOWS, kspAddress } from "../lib/system.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const repo = join(here, "..", "..");
@@ -78,9 +79,18 @@ async function waitFor(check, timeoutMs, what) {
   }
 }
 
+/**
+ * Every process this module started, tracked by its row or not, so a test can ask for leftovers without `pgrep`.
+ * It asks the handles, not the PIDs: Windows soon gives the PID of an ended process to another one.
+ */
+const started = [];
+export const startedProcesses = () => ({ count: started.length, running: started.filter((child) => child.exitCode === null && child.signalCode === null).map((child) => child.pid) });
+
 function spawnDetached(argv, logPath) {
   const out = logPath ? ["ignore", "pipe", "pipe"] : "ignore";
-  const child = spawn(argv[0], argv.slice(1), { detached: true, stdio: out });
+  // windowsHide: a detached process would open a console window of its own on Windows.
+  const child = spawn(argv[0], argv.slice(1), { detached: true, stdio: out, windowsHide: true });
+  if (child.pid) started.push(child);
   const exited = new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal })));
   let text = "";
   child.stdout?.on("data", (d) => (text += d));
@@ -91,7 +101,10 @@ function spawnDetached(argv, logPath) {
 function killGroup(proc, signal = "SIGKILL") {
   if (!proc?.pid) return;
   try {
-    process.kill(-proc.pid, signal);
+    // Windows has no process groups, and every signal there ends the process at once. A stub agent that
+    // outlives its host is ended by its own PID at the end of the row, as on the other systems.
+    if (IS_WINDOWS) proc.child.kill(signal);
+    else process.kill(-proc.pid, signal);
   } catch {
     // Already gone.
   }
@@ -124,8 +137,8 @@ const coordinator = {
     diagnostics?.attach(proc.child);
     diagnostics?.phase("coordinator.wait_token", { pid: proc.pid });
     try {
-      const sock = join(support, "run", "ksp.sock");
       await waitFor(() => existsSync(join(support, "run", "ksp.token")), readyDeadlineMs, "kairosd token");
+      const sock = kspAddress(support); // A named pipe on Windows; its name is known once kairosd has made its folder.
       diagnostics?.phase("coordinator.token_present", { pid: proc.pid });
       const left = Math.max(1, readyDeadlineMs - (performance.now() - spawnedAt));
       const ready = await waitForReady(sock, readToken(support), { deadlineMs: left,

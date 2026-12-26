@@ -16,8 +16,9 @@
 //   PDF_WINDOW_BYTES of PDF per answer, so a body stays under the 262,144-byte KSP control cap.
 import { createHash, randomBytes } from "node:crypto";
 import type { Stats } from "node:fs";
-import { mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix, relative, sep } from "node:path";
+import { replaceFile } from "@kairos/domain";
 import { kspError } from "@kairos/ksp/ksp";
 import { failWith, KspFailure } from "../ksp/handlers.js";
 import { normalizePath, resolveInside } from "../files-api/paths.js";
@@ -178,7 +179,7 @@ export function magicRoot(head: string): string | null {
  *
  * Tectonic 0.17 does not escape spaces in these names (a task folder lives under
  * "Application Support"), and every name it writes is absolute. So a whitespace-separated piece
- * that does not start with `/` continues the name before it, joined by one space. An escaped
+ * that is not absolute (Windows: `C:\...`) continues the name before it, joined by one space. An escaped
  * space (`\ `, as make writes it) is kept too.
  */
 export function parseDepsFile(text: string, outDir: string, mainDir: string): string[] {
@@ -203,7 +204,7 @@ export function parseDepsFile(text: string, outDir: string, mainDir: string): st
   if (current !== "") pieces.push(current);
   const names: string[] = [];
   for (const piece of pieces) {
-    if (names.length > 0 && !piece.startsWith("/")) names[names.length - 1] += ` ${piece}`;
+    if (names.length > 0 && !isAbsolute(piece)) names[names.length - 1] += ` ${piece}`;
     else names.push(piece);
   }
   const out: string[] = [];
@@ -428,13 +429,13 @@ export function createLatexService(options: LatexOptions): LatexService {
       await writeFile(join(staging, "meta.json"), JSON.stringify(meta), { mode: 0o600 });
       await mkdir(outDir, { recursive: true, mode: 0o700 });
       await rm(target, { recursive: true, force: true });
-      await rename(staging, target);
+      await replaceFile(staging, target);
       const unchanged = mainBefore !== null && mainAfter !== null && mainBefore[0] === mainAfter[0];
       if (hashed !== null && unchanged) {
         await mkdir(indexDir, { recursive: true, mode: 0o700 });
         const temp = `${indexPath(root, main)}.${randomBytes(4).toString("hex")}.tmp`;
         await writeFile(temp, JSON.stringify({ output_id: id, inputs }), { mode: 0o600 });
-        await rename(temp, indexPath(root, main));
+        await replaceFile(temp, indexPath(root, main));
       }
       await prune();
       return fromMeta(id, meta, false);

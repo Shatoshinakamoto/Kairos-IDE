@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
+import { socketAddress } from "../../../conformance/lib/system.mjs";
 
 const STATE_BODY = {
   session_id: "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708195",
@@ -27,7 +28,7 @@ const stateEvent = (headSeq) => ksp.encodeControl({ v: 1, kind: "evt", type: "se
 
 /** Serves the given frames; a frame may be a function of the socket for delayed writes. */
 function serve(t, frames) {
-  const path = join(tmpdir(), `kairos-ksp-client-${process.pid}-${Math.random().toString(36).slice(2, 10)}.sock`);
+  const path = socketAddress(join(tmpdir(), `kairos-ksp-client-${process.pid}-${Math.random().toString(36).slice(2, 10)}.sock`));
   const sockets = new Set();
   const server = createServer((socket) => {
     sockets.add(socket);
@@ -39,7 +40,7 @@ function serve(t, frames) {
   });
   // Destroy live connections before closing, so this hook cannot wait on a client.
   t.after(() => new Promise((done) => { for (const socket of sockets) socket.destroy(); server.close(done); }));
-  t.after(() => rmSync(path, { force: true }));
+  if (!path.startsWith("\\\\.\\pipe\\")) t.after(() => rmSync(path, { force: true })); // A pipe is no file.
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(path, () => resolve(path));

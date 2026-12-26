@@ -1,6 +1,6 @@
 // Private real-storage/Unix-socket fixtures only. No provider, terminal host or production DB.
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import { registerIdentity, storageIdentitySource } from "../dist/ksp/identity.js
 import { storageIdentity } from "../dist/identity/index.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { openIdentityStore } from "./identity-helpers.mjs";
+import { findProgram, removeFolder, socketAddress } from "../../../conformance/lib/system.mjs";
 
 // A negative control inside the real writer transaction, not a seeded/offline DB mutation.
 export const handlers = {
@@ -38,7 +39,7 @@ export async function eventEndpoint(t, limits = {}) {
   const parent = join(homedir(), "Library", "Caches", "kairos"); mkdirSync(parent, { recursive: true });
   const support = mkdtempSync(join(parent, "ev-"));
   let store, hub, server, net, token, state = "ready", pageReads = 0; const clients = [];
-  const socketPath = join(support, "event.sock");
+  const socketPath = socketAddress(join(support, "event.sock"));
   async function stop() {
     hub?.close();
     for (const client of clients.splice(0)) { client.close(); await client.closed; }
@@ -56,7 +57,7 @@ export async function eventEndpoint(t, limits = {}) {
     } };
     hub = new EventHub({ reader, cursorScope: "private-event-fixture", trace() {}, limits: { pollMs: 0, ...limits } });
     const handlers = new HandlerRegistry();
-    const setup = storageSetupSource(store.storage, { machineId: "private-event-fixture", gitPath: "/usr/bin/git", env: process.env });
+    const setup = storageSetupSource(store.storage, { machineId: "private-event-fixture", gitPath: findProgram("git"), env: process.env });
     registerSetup(handlers, async () => setup);
     registerIdentity(handlers, async () => storageIdentitySource(storageIdentity(store.storage), STORAGE_CODES), () => null);
     handlers.register("event.subscribe", (request, body) => {
@@ -72,7 +73,7 @@ export async function eventEndpoint(t, limits = {}) {
     net = createServer((socket) => server.accept(socket));
     await new Promise((resolve, reject) => { net.once("error", reject); net.listen(socketPath, resolve); });
   }
-  t.after(async () => { try { await stop(); } finally { rmSync(support, { recursive: true, force: true }); } });
+  t.after(async () => { try { await stop(); } finally { removeFolder(support); } });
   await start();
   return { get store() { return store; }, get hub() { return hub; }, get pageReads() { return pageReads; },
     async connect(capabilities = ["event.push"], role = "desktop") {

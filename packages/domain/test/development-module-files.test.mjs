@@ -59,6 +59,8 @@ test("trackModuleFile: tracking keeps the file's ID, records modules/<file>, and
   trackModuleFile(p, files[1]);
   assert.deepEqual(p, before);
   assert.equal(moduleForFile(files[1], p.modules)?.id, "m2");
+  // KWB-08: a file that a person on Windows recorded by hand is the same file, not a second, untracked one.
+  assert.equal(moduleForFile(files[1], [{ id: "m9", name: "Written on Windows", file: `docs\\modules\\${files[1].fileName}` }])?.id, "m9");
   assert.throws(() => trackModuleFile(p, files[2]), (e) => e instanceof DevelopmentInputError
     && e.message === "Only module design files (m<N>-<slug>.md) can be tracked; review-log.md is a shared file.");
 });

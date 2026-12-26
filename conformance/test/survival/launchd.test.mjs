@@ -37,8 +37,8 @@ test("M13 section 6.1: the test plists carry kairosd's KeepAlive and the host's 
 });
 
 test("only test labels are ever installed or swept", () => {
-  assert.throws(() => testUnits("io.github.haelyra.kairos"), /non-test label prefix/);
-  assert.throws(() => new ServicePair({ root: "/tmp/x", prefix: "io.github.haelyra.kairos", tag: "t", hostBin: "/h", kairosdMain: "/m" }), /non-test label prefix/);
+  assert.throws(() => testUnits("io.github.shatoshinakamoto.kairos-fork"), /non-test label prefix/);
+  assert.throws(() => new ServicePair({ root: "/tmp/x", prefix: "io.github.shatoshinakamoto.kairos-fork", tag: "t", hostBin: "/h", kairosdMain: "/m" }), /non-test label prefix/);
   assert.ok(KM_LABEL_PREFIX.startsWith(TEST_LABEL_ROOT));
 });
 

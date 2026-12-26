@@ -1,13 +1,16 @@
 // Cursor Agent CLI qualification (KAI-344). Pure translation; never spawns or writes.
 import { basename, isAbsolute } from "node:path";
 import { PROBE_TIMEOUT_MS, reportEnvironment, startArgsProblem, type LaunchRequest, type LaunchSpec, type ProviderAdapter, type Refusal, type ResumeRequest } from "./adapter.js";
+import { within } from "./codex-hooks.js";
 import { gatedValue, loadManifest, selectEntry, stateMapFor, unknownEntry, type ManifestEntry } from "./manifest.js";
 
 export const CURSOR_REVIEWED_BUILD = "2026.12.15-99da7c2";
 export const CURSOR_PROGRAM = "cursor-agent";
 export const CURSOR_RULE_MAX_BYTES = 102_400;
+/** The program's file name: on Windows it has an extension (a program, or npm's and the installer's `.cmd`), in any case. */
+const PROGRAM_FILE = process.platform === "win32" ? new RegExp(`^${CURSOR_PROGRAM}(?:\\.exe|\\.cmd)?$`, "i") : new RegExp(`^${CURSOR_PROGRAM}$`);
 /** Guard before even the version probe: the shared `agent` alias can belong to Grok. */
-export const isCursorAgentBinary = (binary: unknown): binary is string => typeof binary === "string" && isAbsolute(binary) && !binary.includes("\0") && basename(binary) === CURSOR_PROGRAM;
+export const isCursorAgentBinary = (binary: unknown): binary is string => typeof binary === "string" && isAbsolute(binary) && !binary.includes("\0") && PROGRAM_FILE.test(basename(binary));
 export const CURSOR_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const refuse = (code: Refusal["code"], reason: string): Refusal => ({ refused: true, code, reason });
 const unsupported = (version: string | null) => `Kairos reviewed Cursor Agent CLI ${CURSOR_REVIEWED_BUILD} on macOS; ${version ?? "unreadable version"} is not qualified for native launches.`;
@@ -49,7 +52,8 @@ function check(req: LaunchRequest, m: ManifestEntry, fresh: boolean): Refusal | 
   if (!gatedValue(m.launch.permission_modes)?.[mode]) return refuse("E_LAUNCH_UNSUPPORTED", `Cursor permission mode ${mode} is not qualified; no silent permission fallback`);
   if (req.context?.text) return refuse("E_LAUNCH_UNSUPPORTED", "Cursor needs coordinator-owned worktree rule links for scoped instructions; --add-dir does not load them. Refusing to omit the selected contract");
   if (req.context && (typeof req.context.text !== "string" || !isAbsolute(req.context.path) || req.context.path.includes("\0"))) return refuse("E_INVALID_ARGUMENT", "Cursor context needs an absolute owned path and text");
-  if (req.context?.text && (!req.runtime_dir || !isAbsolute(req.runtime_dir) || req.runtime_dir.includes("\0") || req.runtime_dir === req.cwd || req.runtime_dir.startsWith(`${req.cwd}/`) || req.cwd.startsWith(`${req.runtime_dir}/`))) return refuse("E_INVALID_ARGUMENT", "Cursor context needs an owned runtime folder outside the worktree");
+  // SECURITY: compared with within(), which knows the separators and the case rules of this system, so the check holds on Windows too (CWE-22).
+  if (req.context?.text && (!req.runtime_dir || !isAbsolute(req.runtime_dir) || req.runtime_dir.includes("\0") || within(req.runtime_dir, req.cwd) || within(req.cwd, req.runtime_dir))) return refuse("E_INVALID_ARGUMENT", "Cursor context needs an owned runtime folder outside the worktree");
   if (fresh) {
     const problem = startArgsProblem(req.start_args); if (problem) return refuse("E_INVALID_ARGUMENT", problem);
     const args = req.start_args ?? [];

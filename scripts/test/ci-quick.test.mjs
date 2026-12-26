@@ -12,7 +12,7 @@ test("real quick command snapshots current source, runs selected tests, propagat
   const root = join(scratch, "repo"); mkdirSync(root);
   const put = (path, content) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), content); };
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
-  for (const file of ["ci-quick.mjs", "ci-guard.mjs", "ci-selection.mjs", "ci-snapshot.mjs", "ci-test-budget.mjs", "heavy.mjs", "install-tier.mjs", "tap.mjs"]) {
+  for (const file of ["ci-quick.mjs", "ci-guard.mjs", "ci-selection.mjs", "ci-snapshot.mjs", "ci-test-budget.mjs", "fork-identity.mjs", "heavy.mjs", "install-tier.mjs", "tap.mjs"]) {
     mkdirSync(join(root, "scripts"), { recursive: true });
     copyFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), join(root, "scripts", file));
   }
@@ -39,6 +39,15 @@ test('current source and host environment', () => {
   put("packages/remote/src/index.mjs", "export const value = 1;\n");
   const cache = join(scratch, "cache");
   const env = { ...process.env, KAIROS_CI_CACHE: cache, KAIROS_CI_MAX_LOAD: "100000", KAIROS_PTY_BIN: "must-not-leak" };
+  if (process.platform === "win32") {
+    // There the lanes start pnpm's own script, which `pnpm run` names in npm_execpath. This run was not started
+    // by pnpm, so a stand-in plays it: Node itself can run a script of package.json, the only thing asked of pnpm here.
+    env.npm_execpath = join(scratch, "pnpm.mjs");
+    writeFileSync(env.npm_execpath, `import { spawnSync } from "node:child_process";
+const [option, run, script, ...rest] = process.argv.slice(2);
+if (option !== "--config.verify-deps-before-run=false" || run !== "run") throw new Error("unexpected pnpm call");
+process.exit(spawnSync(process.execPath, ["--run", script, ...rest], { stdio: "inherit" }).status ?? 1);\n`);
+  }
   delete env.NODE_TEST_CONTEXT;
   delete env.KAIROS_CI_BACKGROUND;
   const run = () => spawnSync(process.execPath, [join(root, "scripts/ci-quick.mjs"), "--base", "HEAD", "--no-wait"], {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Standalone Node 24.22.2 for the daemons (D2). M13 section 4 rule 3:
+<!-- Standalone Node 24.24.0 for the daemons (D2). M13 section 4 rule 3:
      exactly one entitlement. V8 needs MAP_JIT under hardened runtime.
      The official binary ships six; the other five are dropped on purpose
      and come back only with a failing test and a recorded reason. -->

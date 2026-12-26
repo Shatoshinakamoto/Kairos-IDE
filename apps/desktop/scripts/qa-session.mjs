@@ -4,7 +4,7 @@
 // (test/live/kai091-qa/run.mjs), nothing is torn down until `down`, so a
 // person can click through the app for as long as they like.
 //
-// It never touches the installed kairosd (io.github.haelyra.kairos.kairosd):
+// It never touches the installed kairosd (SERVICE_LABELS in scripts/fork-identity.mjs):
 // the daemon's support folder lives under /tmp/kai095-qa, its units carry test
 // labels, and the app reaches it through KAIROS_SUPPORT.
 //
@@ -16,7 +16,7 @@
 //   pnpm exec node apps/desktop/scripts/qa-session.mjs down
 //
 // `build` makes a debug Kairos.app with the bundle identifier
-// io.github.haelyra.kairos.qa and copies it out of the shared Tauri target to
+// <identifier>.qa and copies it out of the shared Tauri target to
 // ~/Library/Caches/kairos/kai095-qa/app (run it through `pnpm run heavy`).
 // The separate identifier matters: the app's single-instance plugin
 // (src-tauri/src/lib.rs) makes a second launch with the same identifier exit
@@ -31,6 +31,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { IDENTITY } from "../../../scripts/fork-identity.mjs";
 import { stageRuntime } from "../../../scripts/cli-runtime.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -38,7 +39,8 @@ const desktop = join(repo, "apps", "desktop");
 const home = join(homedir(), "Library", "Caches", "kairos", "kai095-qa");
 const root = "/tmp/kai095-qa/daemon";
 const statePath = join(home, "session.json");
-const defaultApp = join(home, "app", "Kairos.app");
+const APP_BUNDLE = `${IDENTITY.product}.app`;
+const defaultApp = join(home, "app", APP_BUNDLE);
 const sampleRepo = join(home, "sample-repo");
 
 const { positionals, values } = parseArgs({
@@ -53,7 +55,7 @@ if (!["build", "up", "start", "open", "status", "down"].includes(verb ?? "")) {
 
 const git = (...args) => spawnSync("git", args, { cwd: repo, encoding: "utf8" });
 const readState = () => (existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : null);
-const appBinary = (app) => join(app, "Contents", "MacOS", "Kairos");
+const appBinary = (app) => join(app, "Contents", "MacOS", IDENTITY.binary);
 
 /** The cached release kairos-pty whose Rust sources match HEAD (same rule as the KAI-091 harness). */
 function hostBinary() {
@@ -134,11 +136,11 @@ if (verb === "build") {
   // bundle is copied out at once: nothing runs from the shared target.
   const target = process.env.CARGO_TARGET_DIR ?? join(homedir(), "Library", "Caches", "kairos", "cargo-target-tauri");
   execFileSync("find", ["src-tauri", "-path", "src-tauri/target", "-prune", "-o", "-type", "f", "-exec", "touch", "{}", "+"], { cwd: desktop, stdio: "inherit" });
-  execFileSync("pnpm", ["exec", "tauri", "build", "--debug", "--bundles", "app", "--config", JSON.stringify({ identifier: "io.github.haelyra.kairos.qa" })],
+  execFileSync("pnpm", ["exec", "tauri", "build", "--debug", "--bundles", "app", "--config", JSON.stringify({ identifier: `${IDENTITY.identifier}.qa` })],
     { cwd: desktop, stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: target } });
   mkdirSync(dirname(defaultApp), { recursive: true });
   rmSync(defaultApp, { recursive: true, force: true });
-  execFileSync("ditto", [join(target, "debug", "bundle", "macos", "Kairos.app"), defaultApp]);
+  execFileSync("ditto", [join(target, "debug", "bundle", "macos", APP_BUNDLE), defaultApp]);
   const commit = git("rev-parse", "HEAD").stdout.trim();
   const dirty = git("status", "--short").stdout.trim();
   writeFileSync(join(dirname(defaultApp), "commit.txt"), `${commit}\n${dirty}`);

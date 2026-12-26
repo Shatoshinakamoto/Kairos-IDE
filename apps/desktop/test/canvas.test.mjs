@@ -2,6 +2,7 @@
 // valid against the strict v1 schemas, Save and Finish uploads the editor's export in chunks that
 // hash to what canvas.feedback names, the preview fits its viewport into the stage, the Tauri
 // bridge reaches only the four preview_canvas_* commands, and the phone screen reads live data.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";

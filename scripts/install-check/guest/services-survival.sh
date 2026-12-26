@@ -1,6 +1,6 @@
 # Runs after the services step, in a container that has just booted: systemd must start kairosd itself.
 set -eu
-fail() { echo "NOT OK: $*"; tail -n 30 ~/.local/share/kairos/logs/* 2>/dev/null; exit 1; }
+fail() { echo "NOT OK: $*"; tail -n 30 "$KAIROS_DATA"/logs/* 2>/dev/null; exit 1; }
 kairos="$HOME/.local/bin/kairos"
 # The path docs/install.md gives for uninstalling.
 services="$(dirname "$(readlink "$kairos")")/kairos-services"
@@ -15,7 +15,7 @@ answers() { for _ in $(seq 1 60); do "$kairos" session list --json >/dev/null 2>
 
 answers || fail "kairosd did not start with the system"
 echo "ok: kairosd started with the system"
-limits=$(systemctl --user show -p StartLimitBurst -p RestartPreventExitStatus kairosd.service); echo "$limits"
+limits=$(systemctl --user show -p StartLimitBurst -p RestartPreventExitStatus "$KAIROSD_UNIT"); echo "$limits"
 echo "$limits" | grep -qx 'StartLimitBurst=5' || fail "kairosd has no start limit of 5"
 echo "$limits" | grep -qx 'RestartPreventExitStatus=20 21 22' || fail "kairosd retries after an error a retry cannot fix"
 project=$("$kairos" project create --name "Survival check" --json | field project_id)
@@ -41,7 +41,7 @@ same_agent() { # <what happened>
   [ "$after" -gt "$before" ] || fail "the agent stopped working after $1"
   echo "ok: after $1, kairosd is $kairosd; host $host and agent $agent are unchanged and working"
 }
-systemctl --user restart kairosd.service; same_agent "a restart"
+systemctl --user restart "$KAIROSD_UNIT"; same_agent "a restart"
 kill -KILL "$kairosd"; sleep 1; same_agent "a crash"
 
 env -u XDG_RUNTIME_DIR "$kairos" session list --json >/dev/null || fail "the CLI needs XDG_RUNTIME_DIR"

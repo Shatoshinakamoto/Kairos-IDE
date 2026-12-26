@@ -6,9 +6,10 @@
 // nothing (unless the file did not exist yet).
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { assertId } from "@kairos/context";
+import { replaceFile } from "@kairos/domain";
+import { assertId, openNoFollow } from "@kairos/context";
 import {
   DEVELOPMENT_FILE_NAME,
   defaultDevelopmentProcess,
@@ -95,7 +96,7 @@ export async function checkNotLink(path: string): Promise<boolean> {
 export async function readText(path: string): Promise<string | null> {
   let handle;
   try {
-    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await openNoFollow(path, constants.O_RDONLY);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return null;
@@ -109,8 +110,12 @@ export async function readText(path: string): Promise<string | null> {
   }
 }
 
-/** Atomic owner-only write: an O_EXCL 0600 temp file beside the target, fsync, then rename. */
-export async function writeOwnerOnly(file: string, text: string): Promise<void> {
+/**
+ * Atomic owner-only write: an O_EXCL 0600 temp file beside the target, fsync, then rename.
+ * @param was the text the caller read before, for a file that others write too: an edit of theirs that lands while
+ *   Windows keeps the file busy is not overwritten, and this throws (CWE-367)
+ */
+export async function writeOwnerOnly(file: string, text: string, was?: string | null): Promise<void> {
   const temp = join(dirname(file), `.${basename(file)}.${randomBytes(6).toString("hex")}.tmp`);
   const handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
@@ -124,7 +129,7 @@ export async function writeOwnerOnly(file: string, text: string): Promise<void> 
   }
   await handle.close();
   try {
-    await rename(temp, file);
+    await replaceFile(temp, file, was === undefined ? {} : { unchanged: async () => (await readText(file)) === was });
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

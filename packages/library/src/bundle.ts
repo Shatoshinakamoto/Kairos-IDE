@@ -6,7 +6,7 @@
 // is secret-scanned on the way out and again by the validator (section 6.4).
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { basename, join, posix } from "node:path";
 import { type BlobStore, sha256 } from "./blob-store.js";
 import { basenameOf, DIGEST, unsafeName } from "./paths.js";
 import { scanSecrets } from "./secrets.js";
@@ -217,7 +217,8 @@ export async function writeBundle(input: ExportInput): Promise<ExportResult> {
 
     if (scope.kind === "task") {
       for (const doc of scope.designDocs) {
-        const name = basenameOf(doc.path);
+        // A file on this computer's disk, not a name in the bundle: on Windows its folders are parted by "\".
+        const name = basename(doc.path);
         if (unsafeName(name) !== null || unsafeName(doc.module_id) !== null) continue;
         try {
           await placeFile(doc.path, `design:${doc.module_id}/${name}`, `design/${doc.module_id}/${name}`, "design_doc");

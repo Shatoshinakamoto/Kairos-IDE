@@ -9,8 +9,9 @@ import { inputHash } from "@kairos/ksp/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { createPlacementService, placementCommandId } from "../dist/placement/index.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { MACHINE, openIdentityStore } from "./identity-helpers.mjs";
-import { git, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { GIT_PATH, git, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
 import { APP_PROJECT_ID } from "@kairos/domain";
 
 let store;
@@ -30,7 +31,7 @@ const taskCount = async () => (await store.all("SELECT count(*) AS n FROM tasks"
 before(async () => {
   tmp = scratch("kairos-placement-");
   store = await openIdentityStore({ modules: [LAUNCH_HANDLER_MODULE] });
-  service = createPlacementService(store.storage, { support: join(tmp.dir, "support"), gitPath: "/usr/bin/git", env: process.env });
+  service = createPlacementService(store.storage, { support: join(tmp.dir, "support"), gitPath: GIT_PATH, env: process.env });
   mkdirSync(join(tmp.dir, "support"), { mode: 0o700 });
   repos.alpha = makeRepo(tmp.dir, "alpha").primary;
   repos.beta = makeRepo(tmp.dir, "beta").primary;
@@ -65,7 +66,7 @@ test("placed/created-task: a prompt in a registered checkout makes <PREFIX>-001 
   for (const file of [r.user_data_path, r.project_data_path, r.task_data_path, r.record_path]) {
     const stat = lstatSync(file);
     assert.ok(stat.isFile(), file);
-    assert.equal(stat.mode & 0o777, 0o600, file);
+    if (!IS_WINDOWS) assert.equal(stat.mode & 0o777, 0o600, file); // Windows has no file modes: the folder in the user's profile keeps other accounts out.
   }
   assert.ok(r.task_data_path.endsWith(join("tasks", "ALP-001", "data.md")));
   assert.deepEqual(JSON.parse(readFileSync(r.record_path, "utf8")), r);
@@ -199,7 +200,7 @@ test("the record refuses a symlinked placements folder", async () => {
   mkdirSync(support, { mode: 0o700 });
   mkdirSync(join(tmp.dir, "elsewhere"));
   symlinkSync(join(tmp.dir, "elsewhere"), join(support, "placements"));
-  const other = createPlacementService(store.storage, { support, gitPath: "/usr/bin/git", env: process.env });
+  const other = createPlacementService(store.storage, { support, gitPath: GIT_PATH, env: process.env });
   await assert.rejects(other.resolve({ command_id: uuidv7(Date.now()), cwd: repos.alpha, prompt: "", task: null, provider_session_id: null, create: false }, "cli"), (e) => e.error?.code === "E_IO" && /symlink/.test(e.error.message));
   rmSync(join(support, "placements"));
 });
@@ -306,7 +307,7 @@ test("KAI-323: a selected project wins a repository row several projects share; 
   const theirs = await store.run("task.create", { project_id: left, title: "Leftover login redirect" });
   const scopes = [];
   const choose = (task_id) => createPlacementService(store.storage, {
-    support: join(tmp.dir, "support"), gitPath: "/usr/bin/git", env: process.env,
+    support: join(tmp.dir, "support"), gitPath: GIT_PATH, env: process.env,
     matcher: { match: async (_id, _prompt, scope) => { scopes.push(scope); return { task_id, join: true }; } },
   });
   const body = (extra = {}) => ({ command_id: uuidv7(Date.now()), project_id: main, prompt: "Fix the login redirect", ...extra });

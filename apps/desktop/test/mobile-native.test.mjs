@@ -100,7 +100,9 @@ test("pairing posts to the link's gateway, stores the gateway origin and no code
   assert.equal(store.device, null, "a refused pairing stores nothing");
   await s.pair("k7qm-2xrd", "Alex's iPhone");
   assert.equal(gateway.posts[1].url, `${GATEWAY}/api/pair`);
-  assert.deepEqual(Object.keys(gateway.posts[1].body).sort(), ["code", "label", "public_key_jwk"]);
+  // The kind of device is sent since KAI-343, and nothing else about it. Node's own user agent is no phone, so it reads as "browser".
+  assert.deepEqual(Object.keys(gateway.posts[1].body).sort(), ["code", "label", "platform", "public_key_jwk"]);
+  assert.equal(gateway.posts[1].body.platform, "browser");
   assert.equal(store.device.device_id, DEVICE_ID);
   assert.equal(store.device.gateway, GATEWAY);
   assert.equal(store.device.label, "Alex's iPhone");

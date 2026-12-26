@@ -41,7 +41,8 @@ export function candidateDirs(name: string, env: Record<string, string | undefin
     ...systemDirs,
     ...(home === "" ? [] : [join(home, ".npm-global", "bin"), join(home, ".bun", "bin"), join(home, ".volta", "bin"), join(home, ".cargo", "bin")]),
     ...(npm === "" ? [] : [join(npm, "npm")]),
-    ...variable(env, "PATH", platform).split(delimiter).filter((dir) => isAbsolute(dir)),
+    // SECURITY: never a folder relative to the current one (CWE-426). Windows calls "\tools" absolute, but it lies on whichever drive is the current one.
+    ...variable(env, "PATH", platform).split(delimiter).filter((dir) => isAbsolute(dir) && !(process.platform === "win32" && /^[\\/](?![\\/])/.test(dir))),
   ];
   return [...new Set(dirs)];
 }
@@ -138,7 +139,9 @@ const INSTALL_HINT: Record<string, (how: string) => string> = {
 /** What to do about a missing provider CLI on this system, or undefined for a program Kairos does not know. */
 export function installHint(name: string, platform: NodeJS.Platform = process.platform): string | undefined {
   const command = platform === "linux" ? LINUX_CLI_INSTALL[name] : undefined;
-  return INSTALL_HINT[name]?.(command === undefined ? "" : ` (${command})`);
+  // Homebrew, which the Antigravity text names, does not exist on Windows.
+  const windows = platform === "win32" && name === "antigravity" ? " for Windows" : "";
+  return INSTALL_HINT[name]?.(command === undefined ? windows : ` (${command})`);
 }
 
 /** A provider whose program has another name. */

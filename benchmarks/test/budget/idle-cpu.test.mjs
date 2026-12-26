@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { classify, intervalPercent, KEEPER_FLAG } from "../../budget/idle-cpu.mjs";
+import { REPO_ROOT } from "../../budget/lib/common.mjs";
 import { descendants, encodeControl, FrameReader, hostBinary, parseCpuTime } from "../../budget/lib/pty-host.mjs";
 
 const proc = (pid, ppid, cpu, command) => [pid, { pid, ppid, cpu, command }];
@@ -36,7 +38,7 @@ test("intervalPercent is CPU seconds over wall seconds, as percent of one core",
 
 test("hostBinary prefers KAIROS_PTY_BIN and refuses a non-Rust cell", () => {
   assert.equal(hostBinary({ KAIROS_PTY_BIN: "/x/kairos-pty" }), "/x/kairos-pty");
-  assert.match(hostBinary({}), /target\/release\/kairos-pty$/);
+  assert.equal(hostBinary({}), join(REPO_ROOT, "target", "release", process.platform === "win32" ? "kairos-pty.exe" : "kairos-pty"));
   assert.throws(() => hostBinary({ KAIROS_PTY_HOST: "node" }), /Rust host only/);
 });
 

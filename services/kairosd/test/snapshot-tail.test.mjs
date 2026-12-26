@@ -10,10 +10,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { client, socketPath, startReady, tempSupport, trackHost } from "./helpers.mjs";
+import { client, socketPath, startedHostPid, startReady, tempSupport, trackHost } from "./helpers.mjs";
 
 const TAIL_HOST = fileURLToPath(new URL("./fixtures/tail-host.mjs", import.meta.url));
-const opts = { timeout: 60_000 };
+// Every test starts kairosd, which takes several times longer on Windows. None of them is about the start's time.
+const opts = { timeout: process.platform === "win32" ? 180_000 : 60_000 };
 
 async function waitFor(what, predicate, ms = 5_000) {
   const deadline = performance.now() + ms;
@@ -37,7 +38,7 @@ async function tailDaemon(t) {
   const host = {};
   trackHost(t, host);
   const proc = await startReady(t, support, [], { hostBin: TAIL_HOST });
-  host.pid = proc.trace().find((l) => l.event === "host.start")?.pid;
+  host.pid = startedHostPid(support, proc.trace().find((l) => l.event === "host.start"));
   const c = await client.connect(socketPath(support));
   t.after(() => c.close());
   const hello = await c.request("hello", client.helloBody(proc.token, { capabilities: ["terminal.stream", "event.push"] }));

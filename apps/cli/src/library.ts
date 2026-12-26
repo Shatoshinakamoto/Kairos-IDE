@@ -7,7 +7,7 @@
 // Resources belong to a project (the maintainer, 2026-12-02): `--project` names it directly, `--task` names
 // it through a task (recorded as provenance), and a write goes to the task's linked module unless
 // `--module <id>` or `--project-wide` says otherwise. `list --task` shows what the task draws on.
-import { isAbsolute, resolve } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import { type Parsed, UsageError } from "./args.js";
 import type { Connection, RuntimeAuth } from "./connect.js";
 import type { Endpoint } from "./endpoint.js";
@@ -172,7 +172,7 @@ export function documentBody(args: Parsed, cwd: string, scope: ScopeFields): Rec
   const file = args.positionals[0];
   if (file === undefined || args.positionals.length !== 1) throw new UsageError("library document takes one <file>");
   const path = isAbsolute(file) ? file : resolve(cwd, file);
-  const name = args.value("name") ?? path.split("/").pop()!;
+  const name = args.value("name") ?? basename(path); // not split("/"): a Windows path has backslashes
   return {
     ...scope,
     relative_path: name,
@@ -187,7 +187,8 @@ export function linkBody(args: Parsed, scope: ScopeFields): Record<string, unkno
   if (target === undefined || args.positionals.length !== 1) throw new UsageError("library link takes one <url|absolute-path>");
   const label = args.value("label");
   if (label === undefined) throw new UsageError("--label is required");
-  const targetKind = target.startsWith("/") ? "file" : "url";
+  // isAbsolute, not a leading "/": C:\notes.md is a file on Windows. On Mac and Linux the two mean the same.
+  const targetKind = isAbsolute(target) ? "file" : "url";
   return { ...scope, target_kind: targetKind, target, label, ...(args.value("type") === undefined ? {} : { link_type: args.value("type") }) };
 }
 

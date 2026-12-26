@@ -3,8 +3,9 @@
 
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, readdir } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { openNoFollow } from "../open-no-follow.js";
 import { classifyPath, type LayoutEntry } from "./layout.js";
 
 /** Largest JSON file read whole to check that it parses. Larger files are flagged, not parsed. */
@@ -68,7 +69,7 @@ async function observe(absolute: string, entry: LayoutEntry, _walkedSize: number
   let last = 0;
   let tail = Buffer.alloc(0);
   const keep: Buffer[] | null = entry.kind === "data" ? [] : null;
-  const source = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const source = await openNoFollow(absolute, constants.O_RDONLY);
   try {
     for await (const chunk of source.createReadStream({ autoClose: false })) {
       const buffer = chunk as Buffer;
@@ -86,7 +87,7 @@ async function observe(absolute: string, entry: LayoutEntry, _walkedSize: number
     if (size > JSON_PARSE_LIMIT_BYTES) {
       jsonParses = false;
     } else {
-      const handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const handle = await openNoFollow(absolute, constants.O_RDONLY);
       try {
         const text = await handle.readFile("utf8");
         try {

@@ -36,8 +36,8 @@ test("the probe reads Ori's JSON version and refuses an unreviewed one", async (
 
 test("a fresh launch carries context and a dash prompt in owned files, never in argv", () => {
   const spec = openrouterAdapter.launchSpec({ ...base, argv: ["--model", "anthropic/claude-sonnet-5.6", "--effort=high"], start_args: ["--", "-secret prompt"], context: { text: "CONTEXT", path: "/s/runtimes/r1/kairos-context.md" } }, entry);
-  assert.deepEqual(storedArgv(spec), ["/bin/node", "/s/runtimes/r1/ori-run.mjs", "/s/runtimes/r1/ori-run.json", "--session", id]);
-  assert.deepEqual(config(spec), { ori: "/bin/ori", store: `/s/openrouter/${id}`, model: "anthropic/claude-sonnet-5.6", effort: "high", instructions_file: "/s/runtimes/r1/ori-instructions.md", prompt: "-secret prompt" });
+  assert.deepEqual(storedArgv(spec), ["/bin/node", join("/s/runtimes/r1/ori-run.mjs"), join("/s/runtimes/r1/ori-run.json"), "--session", id]);
+  assert.deepEqual(config(spec), { ori: "/bin/ori", store: join("/s/openrouter", id), model: "anthropic/claude-sonnet-5.6", effort: "high", instructions_file: join("/s/runtimes/r1/ori-instructions.md"), prompt: "-secret prompt" });
   assert.equal(spec.files.find((f) => f.name === "ori-instructions.md").contents, "CONTEXT");
   assert.ok(spec.files.every((f) => f.mode === 0o600));
   assert.equal(spec.context_in_conversation, undefined);
@@ -45,7 +45,7 @@ test("a fresh launch carries context and a dash prompt in owned files, never in 
 
 test("a resume names the recorded conversation and replays neither prompt nor context", () => {
   const spec = openrouterAdapter.resumeSpec({ ...base, runtime_epoch: 2, provider_session_id: id, argv: ["--model", "openrouter/auto"], start_args: ["--", "first"], context: { text: "CONTEXT", path: "/x" } }, entry);
-  assert.deepEqual(config(spec), { ori: "/bin/ori", store: `/s/openrouter/${id}` });
+  assert.deepEqual(config(spec), { ori: "/bin/ori", store: join("/s/openrouter", id) });
   assert.equal(spec.context_in_conversation, true);
   assert.equal(spec.notices.length, 1);
   const argv = storedArgv(spec);
@@ -183,7 +183,8 @@ test("the runner's resume sends nothing, and a missing conversation or sign-in f
 
 test("ending the pane stops the server too", async (t) => {
   const run = await runRunner(t, (r) => openrouterAdapter.launchSpec(r, entry), { FAKE_TUI_MS: "60000" }, async (child, lines) => {
-    while (!lines().some((l) => l.tui)) await new Promise((r) => setTimeout(r, 20));
+    // A runner that has already ended never shows a TUI: stop waiting, and let its exit code tell.
+    while (child.exitCode === null && !lines().some((l) => l.tui)) await new Promise((r) => setTimeout(r, 20));
     child.kill("SIGHUP");
   });
   assert.equal(run.code, 129);

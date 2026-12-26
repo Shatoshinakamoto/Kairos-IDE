@@ -11,8 +11,8 @@ import { ProjectWizard, DEVELOPMENT_HELP, GUIDELINES_HELP } from "../dist/render
 import { NewProjectSheet } from "../dist/renderer/queue/Sheets.js";
 import {
   canContinue, checkMessage, checksRepository, documentationSummary, githubCheckInput, githubRepositoryName, githubSignInCommand, GITHUB_IDLE,
-  nameOrPrefixInUse, newProjectDraft, normalizedRemote, repositoryNameFrom, resetDiscovery, reviewRows, setUpProjectFromDraft, validateDraft,
-  withCreateRepository, withProjectName, withRepositoryName, wizardSteps, workingFolder, WIZARD_STEPS,
+  isWindowsPath, nameOrPrefixInUse, newProjectDraft, normalizedRemote, repositoryNameFrom, resetDiscovery, reviewRows, setUpProjectFromDraft, validateDraft,
+  withCreateRepository, withProjectName, withRepositoryName, wizardSteps, WINDOWS_FOLDER, workingFolder, WIZARD_STEPS,
 } from "../dist/renderer/api/projects.js";
 import { FakeBridge } from "./fake-bridge.mjs";
 
@@ -264,4 +264,17 @@ test("project.validate gates step 1 and Review with Focus Queue's message", asyn
   assert.equal(await validateDraft(bridge, ready(), "folder"), "A folder or file named garden already exists here. Choose another name or uncheck Create new folder.");
   assert.equal(await validateDraft(bridge, ready(), "all"), null);
   assert.deepEqual(bridge.callsOf("project.validate").map((c) => c.body.scope), ["folder", "all"]);
+});
+
+test("step 1: a Windows folder gets a sentence instead of a \"Required\" mark on a filled field (KWB-20)", () => {
+  for (const folder_path of ["C:\\Users\\Jörg Müller\\code\\garden", "d:/code/garden", "\\\\server\\share\\garden"]) {
+    const html = render({ draft: ready({ folder_path }) });
+    assert.equal(isWindowsPath(folder_path), true, folder_path);
+    assert.ok(html.includes(WINDOWS_FOLDER), `${folder_path} gets no sentence`);
+    assert.doesNotMatch(html, /pw-required-badge/, "the field is filled in");
+    assert.doesNotMatch(html, /Fill in the fields marked Required/);
+    assert.match(html, /class="primary" disabled=""/, "the services would refuse it, so Continue stays off");
+  }
+  for (const folder_path of ["/Users/me/garden", "", "garden"]) assert.equal(render({ draft: ready({ folder_path }) }).includes(WINDOWS_FOLDER), false, folder_path);
+  assert.match(render({ draft: ready({ folder_path: "" }) }), /pw-required-badge/, "an empty field is still marked");
 });

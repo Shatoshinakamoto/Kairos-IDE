@@ -1,5 +1,8 @@
 # Kairos
 
+> [!IMPORTANT]
+> **This is an unofficial, modified fork of [haelyra/Kairos-IDE](https://github.com/haelyra/Kairos-IDE).** It is not affiliated with haelyra and not endorsed by haelyra. It was changed on 2026-12-22. What was changed, and when, is listed in [docs/fork/README.md](docs/fork/README.md). The licence is unchanged: [AGPL-3.0-only](LICENSE). Please do not report problems with this fork to the original project. The text below is the original's. Only its install address, folder names and feedback links were changed, so that they lead to this fork.
+
 **Kairos is a workbench for running many coding agents that share one memory.** Its context engine saves the decisions, rules and preferences you give one agent, then briefs future agents with the context that matters for its task. You don't have to explain your project again each time.
 
 Around that, Kairos gives you side-by-side agent terminals, a canvas for UI prototypes, and orchestrators that run other agents for you. It works with Claude Code, Codex, GitHub Copilot, Gemini, Antigravity and Kimi, using the sign-ins you already have. Your projects, tasks and context are stored on your own computer.
@@ -46,7 +49,7 @@ Automatic capture is still being tuned, so check what it saves.
 Every system needs Git and at least one agent CLI, already signed in. Start by getting the code:
 
 ```sh
-git clone https://github.com/haelyra/Kairos-IDE.git
+git clone https://github.com/Shatoshinakamoto/Kairos-IDE.git
 cd Kairos-IDE
 ```
 
@@ -56,7 +59,7 @@ Then run the script for your system. It checks what you have, shows each tool it
 
 ```sh
 scripts/install.sh
-open ~/Applications/Kairos.app
+open ~/Applications/Kairos\ Fork.app
 ```
 
 A short walkthrough helps you connect an agent, create a project and start your first task.
@@ -107,9 +110,7 @@ Kairos is written in TypeScript (the background service, command line and interf
 
 ## Feedback
 
-If an install step fails, Kairos can file a public GitHub issue for you. The first time, it shows you the text and asks; see [failure reports](docs/install.md#failure-reports).
-
-For anything else, please [open an issue](https://github.com/haelyra/Kairos-IDE/issues) with your system version, the step that failed and its output. Remove any tokens or private paths first.
+This fork files no reports by itself: a failed step saves its report on your computer and names the file. Send problems to the owner of this fork, with your system version, the step that failed and its output. Remove any tokens or private paths first. Please do not report them to the original project.
 
 ## Contributing
 
