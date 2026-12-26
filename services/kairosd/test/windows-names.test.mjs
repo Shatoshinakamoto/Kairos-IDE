@@ -14,7 +14,7 @@ test("vault.exec refuses a program that prints values, however Windows writes it
   for (const program of ["env", "env.exe", "ENV.EXE", "C:\\tools\\env.exe", "C:/tools/Env.exe", "C:\\msys\\printenv.EXE"]) {
     assert.equal(refused({ argv: [program] }, "win32"), true, program);
   }
-  for (const argv of [["cmd", "/c", "set"], ["C:\\Windows\\System32\\cmd.exe", "/d", "/C", "echo %TOKEN%"], ["cmd.exe", "/k", "dir & set"],
+  for (const argv of [["cmd", "/c", "set"], ["C:\\Windows\\System32\\cmd.exe", "/d", "/C", "echo %TOKEN%"], ["cmd.exe", "/k", "dir & set"], ["cmd", "/s/c", "set"], ["cmd", "/cset"], ["cmd", "/r", "set"],
     ["powershell.exe", "-Command", "Get-ChildItem Env:"], ["pwsh", "-c", "$env:TOKEN"], ["C:\\node\\node.exe", "-e", "console.log(process.env)"]]) {
     assert.equal(refused({ argv }, "win32"), true, argv.join(" "));
   }

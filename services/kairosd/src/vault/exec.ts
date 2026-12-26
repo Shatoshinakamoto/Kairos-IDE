@@ -81,8 +81,9 @@ export function checkExecCommand(input: { argv?: readonly string[]; shell_comman
   }
   // cmd.exe /c <text>: the text is shell text too, and `set` prints every value.
   if (platform === "win32" && program === "cmd") {
-    const at = argv.findIndex((arg) => /^\/[ck]$/i.test(arg));
-    return at < 1 ? { ok: true } : checkShellText(argv.slice(at + 1).join(" "));
+    const line = argv.slice(1).join(" ");
+    const start = /\/[ckr]/i.exec(line); // cmd also takes `/r`, `/s/c` and `/cset`, with nothing between
+    return start === null ? { ok: true } : checkShellText(line.slice(start.index + 2));
   }
   if (INTERPRETERS.test(program)) {
     const code = argv.slice(1).join(" ");

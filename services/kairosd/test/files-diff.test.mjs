@@ -325,9 +325,11 @@ test("review nit: core.fsmonitor never runs under file.diff", T, async (t) => {
   const f = await diffFixture(t);
   const marker = join(f.w, "..", "fsmonitor-ran");
   const hook = join(f.w, "..", "fsmonitor.sh");
-  writeFileSync(hook, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`);
+  // Git gives this setting to its own shell, on Windows too. A shell drops "\", and a small Git has no `touch`.
+  const forShell = (path) => (IS_WINDOWS ? path.replaceAll("\\", "/") : path);
+  writeFileSync(hook, `#!/bin/sh\n: >"${forShell(marker)}"\nexit 1\n`);
   chmodSync(hook, 0o755);
-  git(f.w, "config", "core.fsmonitor", hook);
+  git(f.w, "config", "core.fsmonitor", forShell(hook));
   writeFileSync(join(f.w, "README.md"), "changed\n");
   await f.diff();
   await f.diff({ path: "README.md" });
