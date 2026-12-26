@@ -120,7 +120,7 @@ test("add, list, retime, and cancel round trips, with the receipt and the event"
   assert.equal(resume.target.agent_id, agent_id);
   assert.equal(resume.target.session_id, (await d.store.all("SELECT id FROM sessions WHERE agent_id = ?", agent_id))[0].id);
   assert.equal(resume.target.runtime_epoch, 1);
-  assert.match(resume.target.workspace_path, /\/\.worktrees\//);
+  assert.match(resume.target.workspace_path, /[\\/]\.worktrees[\\/]/);
 
   const onOther = (await d.add(launchInput(otherTask.task_id, { title: "Other project", fire_at: iso(T0 + 3 * HOUR) }))).schedule;
 

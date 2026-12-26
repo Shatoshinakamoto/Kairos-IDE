@@ -1,7 +1,7 @@
 // KWB-18 through a real kairosd that believes it runs on Windows (DaemonOptions.platform): the refusals
 // reach a client over the strict protocol, the hello names the system, QChat keeps only the App
 // assistant, and nothing that is switched off starts by itself, even with settings and remote access a
-// Mac left behind in the same data folder. Then the same folder on this system: everything answers again.
+// Mac left behind in the same data folder. Then the same folder where every part is on: everything answers again.
 import assert from "node:assert/strict";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -13,6 +13,8 @@ import { socketPath } from "./helpers.mjs";
 import { cmd, fakeAdapter, ownSupport } from "./remote-helpers.mjs";
 
 const said = (feature) => offReason(feature, "win32");
+/** A system where every part is on: this one, or Linux when the test itself runs on Windows. */
+const ALL_ON = process.platform === "win32" ? "linux" : process.platform;
 
 /** A kairosd over `support` and one strict desktop and one strict CLI connection. */
 async function boot(support, options = {}) {
@@ -49,7 +51,7 @@ test("a kairosd on Windows refuses what is switched off and starts none of it by
 
   // The folder first runs where everything is on: remote access is turned on and stays saved as on.
   const before = fakeAdapter();
-  const first = await boot(support, { remoteAdapter: before.adapter });
+  const first = await boot(support, { platform: ALL_ON, remoteAdapter: before.adapter });
   let projectId;
   try {
     const desk = await first.connect("desktop");
@@ -108,7 +110,7 @@ test("a kairosd on Windows refuses what is switched off and starts none of it by
   } finally { await win.stop(); }
 
   // Back where everything is on, nothing was lost.
-  const back = await boot(support, { remoteAdapter: fakeAdapter().adapter });
+  const back = await boot(support, { platform: ALL_ON, remoteAdapter: fakeAdapter().adapter });
   try {
     const desk = await back.connect("desktop");
     assert.deepEqual((await desk.ok("qchat.get", {})).tabs.map((tab) => tab.mode), ["orchestrator", "assistant"]);
