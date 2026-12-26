@@ -156,7 +156,7 @@ No new ones.
 ## Limits
 
 - There is no switch to turn a feature on in spite of the list. That is intended.
-- The tests ran on Linux with a pretended Windows. The window itself was not yet looked at on a Windows PC.
+- The tests ran on Linux with a pretended Windows and with the Windows version of Node in Wine. The window itself was not yet looked at on a Windows PC. Tests of parts that are off stay red on Windows, and [test runs](../test-runs.md) names them.
 - The contract files for agents in your projects contain a section "Kairos CLI". A contract that you signed on a Mac, or a section that you edited yourself, can still mention the Vault. The command is refused then.
 - `kairos --help` still lists the commands of features that are off. Below the list it says which ones are off and why.
 - An agent can make a worktree with Git by itself, without telling Kairos. On Windows neither `kairos cleanup` nor the automatic clean-up removes such a folder (KWB-26). Remove it with `git worktree remove`.

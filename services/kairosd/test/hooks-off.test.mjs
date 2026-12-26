@@ -122,7 +122,8 @@ test("what the sentence claims: with hooks off, a new Claude is seen waiting aft
   let driver;
   const sink = new HookObservationSink({ storage: store.storage, codes: STORAGE_CODES, generations: { started: (k, e) => void driver.start(k, e), ended: (k) => driver.end(k) } });
   driver = new TranscriptDriver({ sink, adapters: ADAPTERS, fallbackMs: 50, facts: async (k) => ({ cwd, provider_home: home, started_at: Date.now() - 1_000, entry: null, resumed_provider_session_id: null, ...k }) });
-  // The driver watches the folder, and Windows deletes no folder that is still watched. So it stops first.
+  // The driver watches the folder. A folder that is still watched cannot always be deleted (seen in Wine, not on a
+  // Windows PC). So the driver stops first.
   t.after(() => { driver.stop(); sink.stop(); rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const afterTurn = async (provider, conversationOf) => {
     const s = await store.run("session.create", { task_id: task.task_id, agent_id: null, provider });

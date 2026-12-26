@@ -1,6 +1,6 @@
 # Plan: a Windows desktop build of Kairos
 
-Status: **phases 0 to 2 are being built.** The owner chose a first test installer on 2026-12-22. Section 5 says what is done. The text below was written before the work began, on 2026-12-22, and describes the original at commit `70c2dd9b`. "You" on this page means the owner of this fork. "You" on this page means that owner.
+Status: **phases 0 to 2 are being built.** The owner chose a first test installer on 2026-12-22. Section 5 says what is done. The text below was written before the work began, on 2026-12-22, and describes the original at commit `70c2dd9b`. "You" on this page means the owner of this fork.
 
 This page belongs to an unofficial fork that is not affiliated with haelyra. It is under the same licence as the rest of the repository, AGPL-3.0-only.
 
@@ -31,7 +31,7 @@ Checked on 2026-12-22, in a Linux cloud container, on a scratch copy at commit `
 
 The source was also read in five parts (window pages, desktop core, services, install and update, commands). That gave 187 points, each with a file and line. A second pass checked every point against the source: 159 confirmed, 26 corrected, 2 could not be settled without a Windows PC. A third pass then checked this page itself.
 
-**Not checked:** nothing has run on Windows. The installer estimate (35 to 45 MB to download, about 250 MB on disk) is worked out from the Linux files and the size of the Windows `node.exe`.
+**Not checked on that day:** nothing had run on Windows. The installer estimate (35 to 45 MB to download, about 250 MB on disk) is worked out from the Linux files and the size of the Windows `node.exe`.
 
 ## 3. What already has Windows code
 
@@ -95,14 +95,15 @@ Apple code signing, macOS privacy prompts and the DMG have no counterpart here.
 
 ## 5. The work, in phases
 
-**Where it stands on 2026-12-26.** Nothing has run on a real Windows PC yet, so "written" is not "proven".
+**Where it stands on 2026-12-26.** The tests ran once on a real Windows PC. The installer and the app have not run there yet, so "written" is not "proven".
 
 | State | Rows |
 |---|---|
 | Done | KWB-01 to KWB-07 |
-| Written, tested on Linux and partly in Wine, not yet run on Windows | KWB-09 to KWB-19. The whole package was built on Linux for checks only, and never installed. For KWB-12 only a real PC can show three things: links (junctions) in the data folder, renaming a folder in which a file is open, and data folders with a path of more than 260 characters |
-| Needs a Windows PC | KWB-08, and the first run of all of the above |
-| Not started, needs the owner's decision | KWB-20 and later |
+| Written, tested on Linux and partly in Wine, not yet run as an app on Windows | KWB-09 to KWB-19. The whole package was built on Linux for checks only, and never installed. The window's Rust tests for KWB-12, KWB-13 and KWB-16 passed on the PC on 2026-12-26, also with junctions, open files and paths of more than 260 characters. The app itself has not copied or started anything there yet |
+| In work | KWB-08. The first run on a PC found 271 of 693 test files red. The faults of the program that it showed are repaired, and every file that is still red has a reason in [test-runs.md](test-runs.md). The second run on the PC has to confirm it |
+| Needs a Windows PC | The first build of the package with Microsoft's tools, and its first throwaway install (KWB-19, after a yes) |
+| Not started, except for parts of KWB-26 and KWB-28. Needs the owner's decision | KWB-20 and later |
 
 **What touches your PC, and when.** Phases 1 to 5 need a Windows machine, and by default that is yours (section 11).
 
@@ -156,9 +157,9 @@ KWB-09 to KWB-13 are in the order in which a packaged app would fail today.
 | KWB-23 | The `kairos` command for agents: found after an app install, and a real program instead of a batch file, so that text with `&`, `%` or quotes arrives unchanged (CWE-78) | M |
 | KWB-24 | Crash lock-out. Stop the one-minute restart from renewing the lock. A manual start clears the lock, the count and the marker file `kairosd.fault`. Reaching "ready" removes only the marker, and the count ends after ten minutes without a crash. A sign-out or shutdown does not count as a crash. **To do first in phase 3:** until then the lock never ends by itself while you are signed in. Since 2026-12-26 the window names the lock and the file to delete (`run\kairosd.crash-count`); change that text in `daemon.rs` when the rule changes | M |
 | KWB-25 | Updating the app. After a newer version is installed, the app moves both services to it when it starts. The terminal host moves when no terminal is open, and the app says so until then. Old copies are removed, by age and not by name when two were built from changed source of the same version. Today the services stay on the old version without a word. The new program copy must also be made while the old services answer: `start_steps` in `daemon.rs` returns before the copying. `ensure` should replace a task whose program copy is gone. The text for another protocol version should then not say "Update the app" | M |
-| KWB-26 | Locked files and long paths: retry deletes and saves, turn on Git's long path support, keep finished worktrees and show how much space they use | M |
+| KWB-26 | Locked files and long paths. Done on 2026-12-26: saves are tried again. Open: retry deletes, find left-over worktrees that no agent uses any more (today only `/` is split), turn on Git's long path support, keep finished worktrees and show how much space they use | M |
 | KWB-27 | Long prompts. Windows allows [32,767 characters on a command line](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw), Kairos allows prompts of 65,536 bytes. Put long text in a private file that the first prompt points to | M |
-| KWB-28 | Agent fixes. Done on 2026-12-26: OpenCode's damaged search path, no Unix folders in any agent's search path, and the window looks for agents in the same folders as the services. Open: model lists are not read from `.cmd` CLIs, and the services see a program in any other new folder only after you sign out and in. The Orchestrator chat runs only a fixed list of commands and refuses the rest. It cannot ask, because its runs have no screen (section 7) | M |
+| KWB-28 | Agent fixes. Done on 2026-12-26: OpenCode's damaged search path, no Unix folders in any agent's search path, and the window looks for agents in the same folders as the services, and model lists are read from `.cmd` CLIs (KWB-08). Open: Gemini's settings for the whole computer are looked for at the path of a Mac only, an update that Copilot made by itself is not noticed, and the services see a program in any other new folder only after you sign out and in. The Orchestrator chat runs only a fixed list of commands and refuses the rest. It cannot ask, because its runs have no screen (section 7) | M |
 | KWB-29 | Protect the services' pipe: limited to your account, closed to other computers, and an owner check in the command line tool and the hooks. The services run on Node, which cannot do either, so this needs a small native part (upstream describes the same need in `docs/modules/m1-coordinator.md`, section 4.3) | L |
 | KWB-30 | Protect the window: guard frames, switch off the reload and print keys, refuse web view settings that remove the sandbox (section 7). The still HTML preview was tried in Chromium with the content policy of the app: no script, no load and no link worked. Repeat that in WebView2 | M |
 
@@ -188,7 +189,7 @@ KWB-31 and KWB-33 are all that the first version of the contract needs. KWB-32 w
 | Phase 4, NEXUS commands | about 2 to 3 hours | your yes for the throwaway install, one Windows run |
 | Phase 5, checks in normal use | about 1 hour | your yes, one sign-out and one restart |
 
-Rates used: S 10 to 15 minutes, M 30 to 45 minutes, L 1.5 to 2 hours, each with tests and documentation. These are estimates, not promises. Compiling the two programs took about 3 to 4 minutes in the Linux container. The time for a complete installer on a Windows machine has not been measured. The largest unknown is KWB-08, because nobody has counted how many existing tests fail on Windows. That number is known after phase 1, and this table gets corrected then.
+Rates used: S 10 to 15 minutes, M 30 to 45 minutes, L 1.5 to 2 hours, each with tests and documentation. These are estimates, not promises. Compiling the two programs took about 3 to 4 minutes in the Linux container. The time for a complete installer on a Windows machine has not been measured. The largest unknown was KWB-08. The count is known since 2026-12-26: 271 of 693 test files failed. Sorting and repairing them took about 2.5 hours by the clock, with up to eight workers at the same time.
 
 ## 7. Risks and security
 
@@ -419,4 +420,4 @@ If something goes wrong once there is a build: look at `health` first, then at t
 - **References used:** NIST SP 800-218 PW.1 (secure design and threat modelling) and RV.1 (finding vulnerabilities), NIST SP 800-53 AC-3, AC-6, CM-7, IA-9, SC-28, SC-39, SI-7 and SI-10, and the CWE numbers in the text.
 - **Dependencies:** live check on 2026-12-22, results in section 8.1. Three versions need raising before any build is handed out: Vite, Node and `serde_json`.
 - **Docs changed:** this page, [README.md](README.md) in this folder, and a notice at the top of the main `README.md`.
-- **Assumption to verify:** nothing in this plan has run on Windows yet. Phase 1 and the checks in section 10 test it.
+- **Assumption to verify:** the installer, the app and the services in the real Task Scheduler have not run on Windows yet. Only the tests have, see [test-runs.md](test-runs.md). The checks in section 10 test the rest.

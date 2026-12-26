@@ -109,7 +109,7 @@ None were added. The three Windows calls for opening a page come from `shell32.d
 
 ## Limits and known risks
 
-- **Not yet seen on a real Windows PC.** The Windows code was compiled, and its tests ran in Wine. How long a first start takes there, and whether 60 and 30 seconds are enough on a slow PC, still has to be measured. `start.staging` and `start.helper` hold the numbers.
+- **Not yet seen on a real Windows PC.** The window's own tests of the start, of `desktop.log` and of opening pages passed on a Windows 11 PC on 2026-12-26 ([test runs](../test-runs.md)). The tests of `kairosd.log`, of the window's texts and of the terminal host's failed start have not run there yet, and nobody has started the app there. How long a first start takes there, and whether 60 and 30 seconds are enough on a slow PC, still has to be measured. `start.staging` and `start.helper` hold the numbers.
 - If Node.js itself cannot start, for example because its settings file is missing, no code of `kairosd` runs and `kairosd.log` stays silent. The window then says that the services did not answer.
 - When the web view of Windows (WebView2) is missing, no window can appear at all, so there is no message either.
 - The window shows time and not progress: it does not say how much is copied already.

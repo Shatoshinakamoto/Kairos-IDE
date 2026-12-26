@@ -88,7 +88,7 @@ None were added. The free space comes from one call of `kernel32.dll`, everythin
 
 ## Limits and known risks
 
-- Not yet run on a real Windows PC. The tests ran on Linux and, built for Windows, in Wine 9. Wine showed locked files, free space, flushing, the lock and the long form of paths (`\\?\C:\…`) in which the app learns its own folder. Three things only Windows itself can show: Wine cannot make a junction, it renames a folder in which a file is open, and it does not stop at 260 characters in a path. The tests for them are there. The Windows part of `.github/workflows/rust.yml` runs them for a pull request.
+- The app itself has not copied a package on Windows yet. The tests did run on a real Windows 11 PC on 2026-12-26, and all of them passed, also those that Wine cannot answer: junctions, a folder with an open file, and paths of more than 260 characters. The one test that copies a real package was left out, because no package was there. See [test runs](../test-runs.md). The Windows part of `.github/workflows/rust.yml` runs the same tests for every pull request.
 - The time for the first copy on Windows is not measured.
 - A changed file of the same size in a finished copy is not noticed. Hashing about 140 MB at every start would cost more than it brings, because a program that can change the file can change the list too.
 - Two builds with the same version share one folder, and the first one stays. The version holds the commit, so this only happens to builds with changes that are not committed. Commit your changes before you build a second setup, or a PC that has the first one keeps its services.

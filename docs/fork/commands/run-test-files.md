@@ -10,7 +10,7 @@ This page belongs to an unofficial fork that is not affiliated with haelyra. Lic
 node scripts/run-test-files.mjs --out <folder> [--jobs <n>] [--timeout <seconds>] [--list <file>] [--compare <results.json>]
 ```
 
-It needs no administrator rights. Install and build first: `pnpm install --frozen-lockfile`, then `pnpm run build`.
+It needs no administrator rights. Install and build first: `pnpm install --frozen-lockfile`, then `pnpm run build`. On Windows also build the terminal host, or `conformance/test/pty-conformance.test.mjs` is red: `cargo build --release --locked -p kairos-pty`.
 
 ## Options
 
@@ -62,4 +62,6 @@ node scripts/run-test-files.mjs --out ../kairos-results/run3 --compare ../kairos
 - "Git was not found": many tests make throwaway Git repositories. Install Git, or expect these tests to fail.
 - Some tests fail in containers for reasons of the container, for example when they run as root. So compare two runs instead of judging one.
 - A file that needs a built package says `Cannot find module`. Run `pnpm run build` first.
-- Test evidence: `scripts/test/run-test-files.test.mjs` (5 tests). No Windows run has been made yet.
+- `scripts/test/ci-quick.test.mjs` needs `pnpm` in the search path. The runner leaves it out unless it lies beside Node, so on macOS and Linux this file can fail for that reason. Run it once more with `node --test scripts/test/ci-quick.test.mjs`.
+- `services/kairosd/test/sync-convergence-full.test.mjs` runs 1,000 random cases and needed 685 seconds on Linux. Give it `--timeout 1800`.
+- Test evidence: `scripts/test/run-test-files.test.mjs` (5 tests). The script ran on Linux, on a Windows 11 PC and with the Windows version of Node in Wine. The results are in [../test-runs.md](../test-runs.md).
