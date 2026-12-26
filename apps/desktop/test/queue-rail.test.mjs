@@ -3,6 +3,7 @@
 // mutations go through task.update with the revision the user saw. Static
 // renders run no effects, so the model is loaded first (renderer.test.mjs).
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -213,7 +214,7 @@ test("New Agent profiles: Codex and Claude run the installed CLI unless an absol
   assert.equal(rememberedProfile(), "codex", "Codex first [MP]");
   assert.deepEqual(profileLaunch("codex", ""), { ok: true, provider: "codex", options: { argv: [] } }, "KAI-099: kairosd resolves the installed codex");
   assert.equal(profileLaunch("codex", "codex").ok, false, "a typed binary must be absolute");
-  assert.deepEqual(profileLaunch("codex", "/opt/codex"), { ok: true, provider: "codex", options: { binary: "/opt/codex", argv: [] } });
+  assert.deepEqual(profileLaunch("codex", resolve("/opt/codex")), { ok: true, provider: "codex", options: { binary: resolve("/opt/codex"), argv: [] } });
   assert.deepEqual(profileLaunch("claude", LAUNCH_PROFILES.claude.defaultField), { ok: true, provider: "claude", options: { argv: [] } }, "KAI-105: the Claude adapter, not the generic one");
   assert.deepEqual(profileLaunch("shell", LAUNCH_PROFILES.shell.defaultField), { ok: true, provider: "generic", options: { argv: ["/bin/zsh", "-l"] } });
   assert.equal(LAUNCH_PROFILES.shell.storageKey, "generic", "Shell shares Relaunch's remembered command");
