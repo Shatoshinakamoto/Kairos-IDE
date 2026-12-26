@@ -2,6 +2,7 @@
 // its full Vault Manager opens in the file column beside that group. Values are masked by default and
 // show only after View, for a countdown; locking, Hide, and the last panel closing hide them. The KSP
 // wrappers send a fresh command_id on every mutation and read a missing vault as "update the service".
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";

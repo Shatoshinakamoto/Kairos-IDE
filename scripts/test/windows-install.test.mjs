@@ -2,11 +2,12 @@
 // Windows install (junctions, schtasks, cmd.exe) has not been run.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { plantLink } from "../../conformance/lib/links.mjs";
 import { stageRuntime } from "../cli-runtime.mjs";
 import { assertManagedCommands, onPath, windowsCommands } from "../install-cli.mjs";
 
@@ -43,7 +44,7 @@ test("the installed command points at one runtime, and only our own files are re
   writeFileSync(join(bin, "kairos"), "#!/bin/sh\necho mine\n");
   assert.throws(() => assertManagedCommands(bin), /unmanaged command/);
   rmSync(join(bin, "kairos"));
-  symlinkSync(join(bin, "kairos.cmd"), join(bin, "kairos"));
+  plantLink(t, join(bin, "kairos.cmd"), join(bin, "kairos")); // Without the right to make a link, a stand-in takes its place.
   assert.throws(() => assertManagedCommands(bin), /unmanaged command/);
 });
 

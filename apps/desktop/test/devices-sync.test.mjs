@@ -1,6 +1,7 @@
 // KAI-193 L4: the Devices and sync screen (M21 section 10). Every cell state, header fact,
 // sheet, and pill wording renders from fixtures; missing rows (a lane not landed, or an older
 // kairosd) read "not available yet" and never an error; and the relay allowlists carry the rows.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
@@ -19,7 +20,7 @@ import { FakeBridge } from "./fake-bridge.mjs";
 import {
   CATALOG, CONFLICTS, DEVICES, GITHUB_OUT, L2_PEER_LIST_1, L2_PEER_LIST_2, L2_PEER_STATE_1, NOW, PEERS_APPROVED, PEERS_DARK, PEERS_MEMBER, PEERS_NEW_MAC, PEERS_OFF, PEERS_REQUEST, PEERS_WAITING, PROPOSAL, STATUS, answerAll, L3_CONFLICTS_1,
 } from "./devices-sync-fixtures.mjs";
-import { THIS_HOST } from "@kairos/domain/host";
+import { remoteHost, THIS_HOST } from "@kairos/domain/host";
 
 function manualClock(start = NOW) {
   const timers = new Map();
@@ -483,7 +484,7 @@ test("Remove from this Mac confirms that clones are kept", () => {
 });
 
 test("Remove: L1's only-copy refusal (B3) shows its sentence and turns Remove off", async () => {
-  const B3 = `No other ${THIS_HOST} has a full copy of this project yet; removing it here would delete its only copy.`;
+  const B3 = `No other ${remoteHost()} has a full copy of this project yet; removing it here would delete its only copy.`;
   const { bridge, store } = await loaded();
   // A KSP error as kairosd sends it; the code is L1's, the sentence is what the user reads.
   bridge.on("sync.project.remove", async () => { const e = new Error(B3); e.code = "E_CONFLICT"; e.retryable = false; throw e; });

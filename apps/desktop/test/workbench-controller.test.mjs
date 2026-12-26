@@ -5,6 +5,7 @@
 // KAI-107: Supervise's template is the agent multiplexer, so the generic
 // panel tests start from a saved welcome-only layout in Review mode.
 // KAI-123: Supervise is agents only; any other view switches to Review first (mockups switch to Prototype).
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WorkbenchController, SELECTED_AGENT_KEY } from "../dist/renderer/workbench/controller.js";

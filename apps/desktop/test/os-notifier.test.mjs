@@ -3,6 +3,7 @@
 // class toggles gate the claim; floods coalesce; a failed banner is a failed receipt; a click
 // resolves to the agent's project. Also the Settings › Notifications section and the phone's
 // matching section render.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";

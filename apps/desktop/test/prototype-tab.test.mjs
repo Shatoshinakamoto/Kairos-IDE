@@ -1,6 +1,7 @@
 // KAI-304: the Prototype tab. The worktree tree starts hidden there and one button shows and hides
 // it; both canvas modes are always named; and the native preview always ends up over its stage, so
 // it never covers the mode and edit buttons.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";

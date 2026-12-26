@@ -2,6 +2,7 @@
 // workspace tree sit at the left edge; a file view opens in one file column beside them, and every
 // time that column is (re)created the hierarchy narrows and the file takes most of the width.
 // Evidence documents join that column, also after a restored layout left one in the evidence group.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WorkbenchController } from "../dist/renderer/workbench/controller.js";

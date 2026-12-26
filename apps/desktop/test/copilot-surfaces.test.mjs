@@ -1,3 +1,4 @@
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LAUNCH_PROFILE_ORDER, profilePlan, placedLaunchBody, relaunchPlan, validChoices, launchOptions } from "../dist/renderer/launch-options.js";

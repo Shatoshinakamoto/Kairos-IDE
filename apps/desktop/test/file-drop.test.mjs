@@ -5,6 +5,7 @@
 // dropped file reads and saves through the shell in kairosd's file API shapes (so the viewers and
 // the editor work unchanged), the bridge binds one channel, and dropped documents open where they
 // were dropped, Review or Prototype.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DropRouter, DROP_OVER_ATTR, FILE_DRAG_ATTR } from "../dist/renderer/file-drop/router.js";

@@ -4,6 +4,7 @@
 // agent pick that retargets Review opens the new task's plan; a task without a plan, without a
 // task, or without an agent opens nothing. The lookup never blocks the mode switch.
 // KAI-298: Review's project view opens the project's central plan or master plan the same way.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WorkbenchController } from "../dist/renderer/workbench/controller.js";

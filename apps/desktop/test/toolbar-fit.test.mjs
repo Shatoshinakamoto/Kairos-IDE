@@ -1,5 +1,6 @@
 // KAI-240: which parts the window toolbar gives up, in which order, and that each control it hides
 // is in the "⋯" menu. The measuring runs in a browser: live/demo/scenarios.toolbar.mjs.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";

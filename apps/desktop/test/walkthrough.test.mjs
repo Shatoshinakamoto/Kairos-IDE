@@ -1,6 +1,7 @@
 // KAI-095: the first-run walkthrough (Focus Queue's tour, ported). The step
 // model, goal detection, persistence, spotlight geometry, and the card
 // markup. Static renders run no effects (renderer.test.mjs).
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

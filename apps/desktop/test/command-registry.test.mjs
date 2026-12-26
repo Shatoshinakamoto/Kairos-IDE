@@ -2,6 +2,7 @@
 // decision B). Pure modules under node: reserved shortcuts, routing (an unmatched or
 // disabled key falls through to the focused element), the Cmd+W lease rule, fuzzy ranking,
 // and palette navigation.
+import "./all-features.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RESERVED_SHORTCUTS, detectPlatform, formatShortcut, matches } from "../dist/renderer/commands/keyboard.js";
