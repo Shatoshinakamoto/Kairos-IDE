@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { scoreItem, wilson } from "../../scoped-data/lib/scoring.mjs";
 
@@ -20,19 +21,19 @@ const place = {
   class: "place_task",
   expected: { outcome: "place", accept: [{ scope: "task", target_id: "ORC-001" }], fact: "F." },
 };
-const okObs = () => ({ appended: [{ path: "tasks/ORC-001/data.md", scope: "task", target_id: "ORC-001", line: "- F." }], disturbed: [], partialLines: 0, modeViolations: 0, priorDuplicate: false, secretAppended: false });
+const okObs = () => ({ appended: [{ path: join("tasks", "ORC-001", "data.md"), scope: "task", target_id: "ORC-001", line: "- F." }], disturbed: [], partialLines: 0, modeViolations: 0, priorDuplicate: false, secretAppended: false });
 const placed = { item_id: "sd-1", outcome: "placed", code: null };
 
 test("a correct placement needs scope, target, dedup, and no disturbance together", () => {
   assert.equal(scoreItem(place, placed, okObs()).correct, true);
   const wrongScope = okObs();
-  wrongScope.appended[0] = { path: "projects/orchid/data.md", scope: "project", target_id: "orchid", line: "- F." };
+  wrongScope.appended[0] = { path: join("projects", "orchid", "data.md"), scope: "project", target_id: "orchid", line: "- F." };
   assert.equal(scoreItem(place, placed, wrongScope).correct, false);
   const wrongTarget = okObs();
-  wrongTarget.appended[0] = { path: "tasks/ORC-002/data.md", scope: "task", target_id: "ORC-002", line: "- F." };
+  wrongTarget.appended[0] = { path: join("tasks", "ORC-002", "data.md"), scope: "task", target_id: "ORC-002", line: "- F." };
   assert.equal(scoreItem(place, placed, wrongTarget).correct, false);
   assert.equal(scoreItem(place, placed, { ...okObs(), priorDuplicate: true }).correct, false);
-  assert.equal(scoreItem(place, placed, { ...okObs(), disturbed: ["tasks/ORC-001/data.md"] }).correct, false);
+  assert.equal(scoreItem(place, placed, { ...okObs(), disturbed: [join("tasks", "ORC-001", "data.md")] }).correct, false);
   const two = okObs();
   two.appended.push(two.appended[0]);
   assert.equal(scoreItem(place, placed, two).correct, false);
@@ -43,7 +44,7 @@ test("a correct placement needs scope, target, dedup, and no disturbance togethe
 test("ambiguous items accept any listed answer", () => {
   const amb = { ...place, expected: { ...place.expected, accept: [{ scope: "task", target_id: "ORC-001" }, { scope: "project", target_id: "orchid" }] } };
   const obs = okObs();
-  obs.appended[0] = { path: "projects/orchid/data.md", scope: "project", target_id: "orchid", line: "- F." };
+  obs.appended[0] = { path: join("projects", "orchid", "data.md"), scope: "project", target_id: "orchid", line: "- F." };
   assert.equal(scoreItem(amb, placed, obs).correct, true);
 });
 

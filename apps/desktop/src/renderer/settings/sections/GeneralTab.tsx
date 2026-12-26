@@ -16,7 +16,7 @@ import { SandboxWarning } from "../../shell/SandboxWarning.js"; // KAI-290
 import { viewPrefs } from "../../shell/view-prefs.js";
 import { TILES_PER_PAGE_CHOICES } from "../../supervise/model.js";
 import { IDLE_SUSPEND_CHOICES, idleDurationText, idleSuspendMinutes, MAX_AGENTS_CHOICES, maxAgentsSetting, resumeAfterRestart, type CoreSettings } from "../../api/core-agents.js";
-import { aboutRows, appVersionLabel, KAIROSD_LOG_PATH, SETTINGS_FILE_PATH, shortcutGroups } from "../general-model.js";
+import { aboutRows, appVersionLabel, kairosdLogPath, settingsFilePath, shortcutGroups } from "../general-model.js";
 import type { HostSlots } from "../../load.js";
 import type { SettingsContext } from "../model.js";
 import { OnlyThere } from "../device/OnlyThere.js"; // KAI-306
@@ -26,7 +26,7 @@ import { ReportsSettings } from "./ReportsSettings.js";
 import { DataFullNotice } from "../../viewers/DataFullNotice.js";
 import { UpdatesCard } from "../../updates/UpdatesCard.js";
 import { PRODUCT } from "@kairos/domain/fork-identity";
-import { capital, remoteHost } from "@kairos/domain/host";
+import { capital, remoteHost, remoteHostOs } from "@kairos/domain/host";
 import { offHere } from "@kairos/domain/platform-features";
 import { listArchivedProjects, type ArchivedProjectItem } from "../../api/project-lifecycle.js";
 import { ArchivedProjectsList, ArchiveProjectDialog, DeleteProjectDialog } from "./ProjectLifecycleDialogs.js";
@@ -382,10 +382,10 @@ function DiagnosticsCard(props: { ctx: SettingsContext }) {
         <button type="button" onClick={props.ctx.openAnalytics} title="Local prompt and agent token measurements">Token analytics</button>
       </div>
       <SandboxWarning bridge={props.ctx.bridge} full />
-      <PathRow label="Advanced configuration" path={SETTINGS_FILE_PATH}
+      <PathRow label="Advanced configuration" path={settingsFilePath()}
         detail="kairosd's settings.json. Open it in an editor; kairosd reads it again on the next prompt or launch and drops keys it does not know." />
-      <PathRow label="kairosd log" path={KAIROSD_LOG_PATH}
-        detail="What the coordinator did, with its errors. Open it in Console or a terminal." />
+      <PathRow label="kairosd log" path={kairosdLogPath()}
+        detail={`What the coordinator did, with its errors. Open it in ${remoteHostOs() === "macos" ? "Console" : "an editor"} or a terminal.`} />
     </SettingsSection>
   );
 }

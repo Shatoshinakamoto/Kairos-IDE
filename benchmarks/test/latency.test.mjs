@@ -1,5 +1,6 @@
 // Pure helpers of the R4 latency harness (KAI-117). The live smoke run is latency-smoke.test.mjs.
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 import { collectSystemInfo } from "../result-schema/system-info.mjs";
 import { validateResult } from "../result-schema/validate.mjs";
@@ -117,8 +118,8 @@ test("parseLatencyArgs: defaults, --samples for every metric, and warm-up", () =
 
 test("committedResultPath follows latency/<day>-<lane>-<sha7>-s<N>.json and never overwrites", () => {
   const result = { recordedAt: "2026-12-02T23:04:05.678Z", commit: "a8e4c70".padEnd(40, "0"), platform: { lane: "local" } };
-  assert.equal(committedResultPath("/r", result, 30, () => false), "/r/latency/2026-12-02-local-a8e4c70-s30.json");
-  assert.equal(committedResultPath("/r", result, 30, () => true), "/r/latency/2026-12-02-local-a8e4c70-s30-230405.json");
+  assert.equal(committedResultPath("/r", result, 30, () => false), join("/r", "latency", "2026-12-02-local-a8e4c70-s30.json"));
+  assert.equal(committedResultPath("/r", result, 30, () => true), join("/r", "latency", "2026-12-02-local-a8e4c70-s30-230405.json"));
 });
 
 function fakeMetrics() {
