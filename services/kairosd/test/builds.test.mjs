@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { openIdentityStore, seed } from "./identity-helpers.mjs";
@@ -25,10 +25,14 @@ const NOBODY = { agents: [], tasks: [] };
 
 function cache(t) {
   const dir = mkdtempSync(join(tmpdir(), "kairos-builds-"));
-  t.after(() => removeFolder(dir));
+  // What watches the folder is closed first, the last opened first, and only then is the folder removed:
+  // Windows handles a watched folder that disappears badly.
+  const closers = [];
+  t.after(async () => { for (const close of closers.reverse()) await close(); removeFolder(dir); });
   mkdirSync(join(dir, "ci-local.lock.queue"));
   return {
     dir,
+    closeWith: (close) => closers.push(close),
     hold: (owner) => { mkdirSync(join(dir, "ci-local.lock"), { recursive: true }); writeFileSync(join(dir, "ci-local.lock", "owner.json"), JSON.stringify(owner)); },
     free: () => rmSync(join(dir, "ci-local.lock"), { recursive: true, force: true }),
     wait: (n, row) => writeFileSync(join(dir, "ci-local.lock.queue", `${String(n).padStart(15, "0")}-${row.pid}.json`), JSON.stringify(row)),
@@ -128,7 +132,7 @@ test("the watcher reports a job that queues, starts and ends", async (t) => {
   const c = cache(t);
   let changes = 0;
   const source = createBuildSource({ dir: c.dir, owners: async () => NOBODY, changed: () => { changes += 1; }, isAlive: () => true });
-  t.after(() => source.close());
+  c.closeWith(() => source.close());
   source.start();
   const reaches = async (n) => { for (let i = 0; i < 100 && changes < n; i += 1) await new Promise((r) => setTimeout(r, 50)); assert.equal(changes, n); };
   c.wait(1, ticket("probe", 10, NOW));
@@ -157,7 +161,8 @@ test("over the protocol: a strict kairosd lists the queue and pushes schedule.up
   const dir = mkdtempSync(join(tmpdir(), "kd-builds-"));
   const daemon = await startDaemon({ support: join(dir, "kd"), supportOverridden: true, version: "test", strictKsp: true, testNoContextWatch: true, echo: () => {}, testBuildsDir: c.dir });
   const client = await ksp.KspClient.connect(socketPath(join(dir, "kd")), { strict: true });
-  t.after(async () => { client.close(); daemon.stop(); await daemon.stopped; removeFolder(dir); });
+  t.after(() => removeFolder(dir));
+  c.closeWith(async () => { client.close(); daemon.stop(); await daemon.stopped; });
   const hello = await client.hello({ token: readFileSync(join(dir, "kd", "run", "ksp.token"), "utf8"), role: "desktop", capabilities: [] });
   assert.equal(hello.ok, true, JSON.stringify(hello.error));
   assert.deepEqual((await client.request("schedule.list", {})).body.builds, []);
@@ -170,3 +175,7 @@ test("over the protocol: a strict kairosd lists the queue and pushes schedule.up
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
   assert.deepEqual(reply.body.builds.map((b) => [b.title, b.state, b.why, b.estimate]), [["Kairosd tests", "running", "Round trip", "none"]]);
 });
+
+// A run of this file on a Windows PC passed every test and then did not end. This says what still holds it. The timer
+// does not hold it by itself, so it speaks only when something else does.
+after(() => { setTimeout(() => console.error(`still open 10 s after the last test: ${process.getActiveResourcesInfo().join(", ")}`), 10_000).unref(); });

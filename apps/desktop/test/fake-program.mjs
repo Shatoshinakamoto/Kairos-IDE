@@ -39,13 +39,29 @@ export function program({ imports = [], delayed = [], machine = 0x8664, wide = t
       bytes.writeUInt32LE(name(dll), RAW + 0x400 + i * 32 + 4);
     });
   }
-  let at = RAW + 0xc00;
+  const data = 0xc00;
+  let at = RAW + data;
   for (const [key, text] of Object.entries(details)) {
     // As in a real file: each text starts at a multiple of four bytes.
     at += bytes.write(`${key}\0`, at, "utf16le");
     at += at % 4;
     at += bytes.write(`${text}\0`, at, "utf16le");
     at += at % 4;
+  }
+  if (Object.keys(details).length) {
+    // The resources as Windows keeps them: a folder for the kind (16, the version details), in it one for the
+    // name, in that one for the language, and at its end where the bytes are.
+    const tree = 0xb00, folder = (offset, id, to) => {
+      bytes.writeUInt16LE(1, RAW + tree + offset + 14);
+      bytes.writeUInt32LE(id, RAW + tree + offset + 16);
+      bytes.writeUInt32LE(to, RAW + tree + offset + 20);
+    };
+    bytes.writeUInt32LE(SECTION + tree, tables + 2 * 8);
+    folder(0, 16, 0x80000000 + 0x18);
+    folder(0x18, 1, 0x80000000 + 0x30);
+    folder(0x30, 0x409, 0x48);
+    bytes.writeUInt32LE(SECTION + data, RAW + tree + 0x48);
+    bytes.writeUInt32LE(at - RAW - data, RAW + tree + 0x4c);
   }
   return { bytes, tables, section };
 }

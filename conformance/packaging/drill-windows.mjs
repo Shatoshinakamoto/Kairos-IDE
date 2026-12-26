@@ -667,7 +667,10 @@ export function windowsSystem({ env: given = process.env, home = homedir(), run 
         }),
         realTasks: part(() => Object.values(LABELS).map((label) => { const shown = start(system32("schtasks.exe"), ["/Query", "/TN", label, "/XML"]); return shown.code === 0 ? shown.out : ""; })),
         realProgram: part(() => {
-          const ctx = { support: defaultSupportFor("win32", env, home), labels: LABELS, env }, app = join(local, "Programs", IDENTITY.product, `${IDENTITY.binary}.exe`);
+          // The same way of asking as everything else here, so a test can stand in for Windows, and a failed question is no answer.
+          const ask = (script) => { const call = schtasks.powershellCall(script, env); return start(system32("WindowsPowerShell\\v1.0\\powershell.exe"), call.args, { env: call.env }); };
+          const scheduler = { schtasks: (args) => start(system32("schtasks.exe"), args), processes: () => ask(schtasks.processList()), allProcesses: () => ask(schtasks.processList()) };
+          const ctx = { support: defaultSupportFor("win32", env, home), labels: LABELS, env, system: scheduler }, app = join(local, "Programs", IDENTITY.product, `${IDENTITY.binary}.exe`);
           const windows = schtasks.listProcesses(ctx).filter((row) => row.ExecutablePath && pathKey(row.ExecutablePath, "win32") === pathKey(app, "win32")).map((row) => row.ProcessId);
           return [windows, ["coordinator", "host"].map((unit) => schtasks.status(unit, ctx).pid)];
         }),

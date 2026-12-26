@@ -14,11 +14,34 @@ Each run started every test file on its own with [scripts/run-test-files.mjs](co
 | 2026-12-26 | Linux container, 4 cores, Node 24.24.0 | `aba07b77e` | 724 | 719 | 5 | 5,472 passed, 6 failed, 97 skipped, 19 minutes |
 | 2026-12-26 | Windows version of Node 24.24.0 in Wine 9, same container | `e9fef5b13` with the tests of `2d26966d7` | 724 | 613 | 111 | 5,017 passed, 300 failed, 133 skipped |
 
-The 31 newer files are tests of this fork. The Rust tests of the window ran once on the same PC, at `768c0ac55`: 205 passed, 4 failed and 2 were left out. Three of the 4 failed tests relied on something that only a Mac or Linux has, such as `/etc/hosts`. The fourth showed a wrong message for a dropped folder. All four are repaired, but they have not run on the PC again yet.
+The 31 newer files are tests of this fork. The Rust tests of the window ran once on the same PC, at `768c0ac55`: 205 passed, 4 failed and 2 were left out. Three of the 4 failed tests relied on something that only a Mac or Linux has, such as `/etc/hosts`. The fourth showed a wrong message for a dropped folder. All four are repaired, and all of them passed on the PC in the second run.
 
 The Wine row is one run in three parts. The first, at `39eada8c1`, left 168 files unstarted because its copy of Node was removed meanwhile. So 205 files were repeated at `e9fef5b13`, and 4 of them once more after their tests were changed. No program code changed in between. The time limit was 300 s for a file, later 400 s. Tests in files that ended at the time limit (39 on the PC, 3 in Wine) are not in the numbers of single tests, so more tests failed than the table says.
 
-**What Wine is good for.** Wine imitates Windows. In the files that were compared it showed the same failures as the PC, so the repairs could be tried at once. It has no links between folders, no working PowerShell, no Task Scheduler, no list of who may open a file, and no output from a console window. Node cannot open a network connection in it, and hears nothing about changes in a folder below the one that it watches. What needs one of these is red there and says nothing about Windows. Only a second run on the PC can confirm the repairs. It has not taken place yet.
+**What Wine is good for.** Wine imitates Windows. In the files that were compared it showed the same failures as the PC, so the repairs could be tried at once. It has no links between folders, no working PowerShell, no Task Scheduler, no list of who may open a file, and no output from a console window. Node cannot open a network connection in it, and hears nothing about changes in a folder below the one that it watches. What needs one of these is red there and says nothing about Windows. The second run on the PC, below, is what counts.
+
+## The second run on the PC
+
+2026-12-26, the same Windows 11 PC, commit `698dda4b1`, on a drive where every signed-in account may change files.
+
+- **All test files:** 666 of 724 green with several at a time, in 17 minutes (5,289 tests passed, 143 failed, 137 skipped). The red files were then run again one at a time: 56 stayed red, and `kill-matrix` and `sync-convergence-full` passed.
+- **The window and the terminal host in Rust:** 209 passed, none failed, 2 left out; and 61 passed, none failed.
+- **The test packages could not be built.** The check of the finished program read its version from the wrong place in the file and stopped the build. The program was right. The check is repaired.
+
+48 of the 56 are the files of the next section. The other 8 were not expected:
+
+| File | What was wrong | Now |
+|---|---|---|
+| `scripts/test/runtime-wrappers.test.mjs` | **A fault of the program:** `kairos.cmd`, started in quotes and found on the search path, looked for its files in the current folder | Repaired |
+| `conformance/test/packaging/drill-windows.test.mjs` | The test: its stand-in did not damage the program when Windows refused a renaming, one way of asking Windows could not be replaced by the test, and it expected a folder rule that this drive does not have | Repaired |
+| `scripts/test/kairos-services.test.mjs` | The test expected two spellings of an existing folder to differ for Linux | Repaired |
+| `services/kairosd/test/launch-gates.test.mjs` | The test ended a program that had ended already | Repaired |
+| `services/kairosd/test/startup-log.test.mjs` | The test's copy of the services did not find its packages through a link to a folder of links | Repaired, not confirmed |
+| `services/kairosd/test/builds.test.mjs` | Every test passed, and then the run did not end. The likely cause is a folder that was removed while it was watched | Order changed, and the test now says what is still open |
+| `services/kairos-pty/test/child-number.test.mjs` | The Node terminal host ended while it started a program. The Windows build does not carry this host | **Open.** The test now records what the host said |
+| `conformance/test/pty-conformance.test.mjs` | Six of 128 tests of the terminal host: `IN-08`, `EX-07`, `EX-08`, `EX-12`, `ST-06` and `MO-07`. In several, the bytes that arrive differ from those that were sent | **Open.** The causes are not known yet. Windows' own console rewrites output, but that has not been shown to explain them |
+
+None of these repairs has run on the PC yet.
 
 ## What the first run on the PC found
 
@@ -127,7 +150,7 @@ Two groups of `apps/desktop/test/windows-installer.test.mjs` run only after [pac
 1. Links: that a planted link is refused, that the link at the old name of a task folder leads to the new one, and that the uninstaller follows none.
 2. The real access list of the data folder, and the checks that ask PowerShell.
 3. Folders that are taken away with `icacls`.
-4. The terminal host under its own conformance tests, with real console output.
+4. The terminal host under its own conformance tests, with real console output. Six of them failed in the second run.
 5. The time limits: a second `kairosd` has to give up within a second, and a new one has to be ready 5 seconds after a crash.
 6. That a folder cannot be renamed while a file in it is open. Wine allows it, and one test of `copilot-gateway` now expects the refusal.
 7. Paths of more than 260 characters in the file window. One test of `files-api-review` fails on them in Wine. It was green in the first run on the PC.

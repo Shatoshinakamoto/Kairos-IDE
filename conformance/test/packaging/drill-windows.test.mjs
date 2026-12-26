@@ -65,6 +65,8 @@ function fakePc(t, faults = new Set()) {
     if (there && compareVersions(version, there) < 0 && !on("goes back to an older version")) return { code: 2, out: `A newer version is installed: ${there}` };
     closeApp();
     if (there && on("an upgrade ends the services")) endAll((row) => row.Name === "kairos-pty.exe");
+    // Before the renaming below: Windows refuses that while a file is open, and this fault has to happen there, too.
+    if (there === version && on("breaks the program when a file is in use")) { rmSync(join(program, "uninstall.exe")); return { code: 2, out: "A file is in use." }; }
     if (there && !on("an upgrade leaves old files")) {
       // As in installer.nsi. A folder with an open file in it cannot be renamed, and then nothing is changed. Or it can
       // (Linux and Wine), and what cannot be deleted stays until later.
@@ -80,7 +82,6 @@ function fakePc(t, faults = new Set()) {
     put(join(program, "uninstall.exe"), "uninstall");
     pc.registry.set(key, { DisplayName: names.product, DisplayVersion: version, UninstallString: `"${join(program, "uninstall.exe")}"` }).set(folderKey, { "": program, ...(on("never finishes the installation") ? { State: "copying" } : {}) });
     if (there && on("leaves an old part")) put(join(program, `${IDENTITY.binary}.exe.replaced-by-setup`), "app");
-    if (there === version && on("breaks the program when a file is in use")) { rmSync(join(program, "uninstall.exe")); return { code: 2, out: "A file is in use." }; }
     if (on("adds an autostart entry")) pc.others.autostart = "app";
     return { code: 0, out: "" };
   }
@@ -506,7 +507,10 @@ test("the real Windows answers every question of the test", { skip: process.plat
   assert.equal(typeof system.registry("HKCU\\Environment"), "object");
   const [rights] = system.rights([folder]);
   assert.match(rights.me, /^S-1-(5-21|12-1)-/);
-  assert.ok(rights.rules.some((rule) => rule.type === "Allow" && rule.sid === rights.me), JSON.stringify(rights.rules));
+  assert.match(rights.owner, /^S-1-/);
+  // The temporary folder can lie on a drive where no rule names the user: there a group that everybody is in does.
+  const mine = [rights.me, "S-1-1-0", "S-1-5-11", "S-1-5-32-545"];
+  assert.ok(rights.rules.some((rule) => rule.type === "Allow" && mine.includes(rule.sid)), JSON.stringify(rights.rules));
   assert.equal(system.window(process.pid, "C:\\another.exe"), null);
   const before = system.surroundings();
   for (const [part, value] of Object.entries(before)) assert.notEqual(value, null, part);

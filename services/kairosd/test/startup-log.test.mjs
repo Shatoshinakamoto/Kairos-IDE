@@ -2,7 +2,7 @@
 // stderr file, so each failing start here runs with its output closed, as it is there.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { failureLine, recordFailure } from "../dist/log.js";
@@ -56,7 +56,13 @@ function incompleteCopy(support) {
   const source = join(dirname(MAIN), "..");
   cpSync(join(source, "dist"), join(copy, "dist"), { recursive: true, filter: (path) => path !== join(source, "dist", "daemon.js") });
   cpSync(join(source, "package.json"), join(copy, "package.json"));
-  symlinkSync(join(source, "node_modules"), join(copy, "node_modules"), "junction");
+  // One link for each package, to its real folder: a link to the whole of node_modules holds links itself, and
+  // on a Windows PC Node did not find a package through the two of them.
+  const { dependencies } = JSON.parse(readFileSync(join(source, "package.json"), "utf8"));
+  for (const name of Object.keys(dependencies)) {
+    mkdirSync(dirname(join(copy, "node_modules", name)), { recursive: true });
+    symlinkSync(realpathSync(join(source, "node_modules", name)), join(copy, "node_modules", name), "junction");
+  }
   return join(copy, "dist", "main.js");
 }
 

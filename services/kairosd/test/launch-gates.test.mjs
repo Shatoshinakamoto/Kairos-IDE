@@ -145,7 +145,8 @@ test("G-1.7-c: a coordinator restart during an ambiguous spawn reconciles to one
   host.pid = proc.trace().find((l) => l.event === "host.start")?.pid ?? host.pid;
   proc.child.kill("SIGKILL");
   await proc.exit;
-  if (host.pid) process.kill(host.pid, "SIGKILL");
+  // On Windows the host can be gone by now, with the coordinator that started it for this test. That is the state wanted here.
+  try { if (host.pid) process.kill(host.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; }
 
   // The restart finds no live host: the open intent is failed with remediation, not re-spawned.
   const two = await startReady(t, support, ["--test-host-timeout-ms", "800"], { hostBin: GATE_HOST });

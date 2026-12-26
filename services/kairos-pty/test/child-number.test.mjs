@@ -46,6 +46,10 @@ test("ending one terminal ends its program only: the host and the other terminal
     assert.ok(alive(two.response.pid));
     assert.equal(host.child.exitCode, null, "the host is still there");
     client.close();
+  } catch (error) {
+    // What the host itself said: without it a host that ends leaves no trace.
+    error.message += `\nhost said: ${host.stderr}\nhost log: ${host.log().slice(-4_000)}`;
+    throw error;
   } finally {
     await host.stop();
   }

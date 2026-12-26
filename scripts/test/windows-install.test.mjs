@@ -32,7 +32,7 @@ test("a Windows runtime has .exe programs and a command for cmd and for Git Bash
   stageRuntime({ repo, out, commit: "a".repeat(40), platform: "win32" });
   for (const file of ["node/bin/node.exe", "kairos-pty/kairos-pty.exe", "bin/kairos"]) assert.ok(existsSync(join(out, file)), file);
   assert.equal(existsSync(join(out, "node/bin/node")), false);
-  assert.equal(readFileSync(join(out, "bin/kairos.cmd"), "utf8"), '@"%~dp0..\\node\\bin\\node.exe" "%~dp0..\\apps\\cli\\dist\\main.js" %*\r\n');
+  assert.equal(readFileSync(join(out, "bin/kairos.cmd"), "utf8").split("\r\n").at(-2), '"%here%..\\node\\bin\\node.exe" "%here%..\\apps\\cli\\dist\\main.js" %*');
 });
 
 test("the installed command points at one runtime, and only our own files are replaced", (t) => {

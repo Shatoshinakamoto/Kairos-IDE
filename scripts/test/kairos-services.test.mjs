@@ -134,7 +134,9 @@ test("a data folder behind a link is called by the user's own path, so every tas
   assert.equal(inDefaultFolder(real, join(root, "data"), "win32").rt, join(root, "data", "runtime", "1.0.0"));
   assert.equal(inDefaultFolder(real, join(root, "data"), "darwin"), real, "other systems keep what they had");
   assert.equal(inDefaultFolder(real, join(root, "elsewhere"), "win32"), real);
-  assert.ok(samePlace(join(root, "DATA"), join(root, "Data"), "win32") && !samePlace(join(root, "DATA"), join(root, "Data"), "linux"));
+  // Names of nothing: for a folder that exists, a disk that ignores case answers with one spelling for both.
+  const [upper, mixed] = ["DATA", "Data"].map((name) => join(root, "nothing here", name));
+  assert.ok(samePlace(upper, mixed, "win32") && !samePlace(upper, mixed, "linux"));
 });
 
 test("a non-default support folder never gets the user's real labels", () => {

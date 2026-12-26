@@ -18,7 +18,9 @@ const MACHINES = { 0x8664: "x64", 0x14c: "x86", 0xaa64: "arm64" };
 const MAX_SECTIONS = 96; // the Windows loader's own limit
 const MAX_IMPORTS = 512;
 const MAX_NAME = 256;
-const IMPORT_TABLE = 1, DELAY_IMPORT_TABLE = 13;
+const IMPORT_TABLE = 1, RESOURCE_TABLE = 2, DELAY_IMPORT_TABLE = 13;
+const MAX_ENTRIES = 4096;
+const VERSION_RESOURCE = 16; // RT_VERSION
 
 /** Reads numbers and names from the file, and refuses every position outside it. */
 class Reader {
@@ -46,14 +48,8 @@ class Reader {
 /** Whether the bytes start as every Windows program does ("MZ"). */
 export const isWindowsProgram = (bytes) => bytes.length >= 2 && bytes[0] === 0x4d && bytes[1] === 0x5a;
 
-/**
- * Reads one program file.
- * @param {Buffer} bytes the whole file
- * @returns {{ machine: string, imports: string[], delayed: string[] }} the processor it is for, the DLLs
- *   Windows loads before it starts, and those it loads at first use. Names as written in the file.
- * @throws {Error} when the file is not a Windows program or its tables point outside it
- */
-export function readProgram(bytes) {
+/** The parts of a program's header that the readers below need. Throws when it is not a Windows program. */
+function layout(bytes) {
   const file = new Reader(bytes);
   if (!isWindowsProgram(bytes)) throw new Error("not a Windows program");
   const header = file.u32(0x3c);
@@ -83,6 +79,18 @@ export function readProgram(bytes) {
     if (!section || address - section.address >= section.rawSize) throw new Error("broken program file: a table is outside every section");
     return section.raw + (address - section.address);
   };
+  return { file, machine, optional, optionalSize, tableCount, tables, position };
+}
+
+/**
+ * Reads one program file.
+ * @param {Buffer} bytes the whole file
+ * @returns {{ machine: string, imports: string[], delayed: string[] }} the processor it is for, the DLLs
+ *   Windows loads before it starts, and those it loads at first use. Names as written in the file.
+ * @throws {Error} when the file is not a Windows program or its tables point outside it
+ */
+export function readProgram(bytes) {
+  const { file, machine, optional, optionalSize, tableCount, tables, position } = layout(bytes);
   /** The names in one table. Each entry has `size` bytes, with the name's address at `nameAt`. An entry without a name ends the table. */
   const names = (index, size, nameAt, entryCheck = () => {}) => {
     if (index >= tableCount) return [];
@@ -110,16 +118,56 @@ export function readProgram(bytes) {
 }
 
 /**
+ * The bytes of the version details (the resource of kind RT_VERSION), or null when the file is not a program or has none.
+ * The resources are a tree of three levels: kind, name, language. The depth is fixed, so no file can make this run without end.
+ * @param {Buffer} bytes the whole file
+ * @returns {Buffer | null}
+ * @throws {Error} when the tree points outside the file
+ */
+function versionDetails(bytes) {
+  if (!isWindowsProgram(bytes)) return null;
+  const { file, tableCount, optional, optionalSize, tables, position } = layout(bytes);
+  if (RESOURCE_TABLE >= tableCount) return null;
+  if ((RESOURCE_TABLE + 1) * 8 > optionalSize - (tables - optional)) throw new Error("broken program file: the header is too short for its tables");
+  const address = file.u32(tables + RESOURCE_TABLE * 8);
+  if (address === 0) return null;
+  const root = position(address);
+  /** Where the entry that `wanted` picks points to: [position, is it a folder], or null. */
+  const follow = (folder, wanted) => {
+    const count = file.u16(folder + 12) + file.u16(folder + 14);
+    if (count > MAX_ENTRIES) throw new Error("broken program file: too many resources");
+    for (let i = 0; i < count; i += 1) {
+      const at = folder + 16 + i * 8;
+      if (!wanted(file.u32(at))) continue;
+      const to = file.u32(at + 4);
+      return [root + (to % 0x80000000), to >= 0x80000000];
+    }
+    return null;
+  };
+  const kind = follow(root, (id) => id === VERSION_RESOURCE);
+  const named = kind?.[1] ? follow(kind[0], () => true) : null;
+  const language = named?.[1] ? follow(named[0], () => true) : null;
+  if (!language || language[1]) return null;
+  const at = position(file.u32(language[0])), length = file.u32(language[0] + 4);
+  file.check(at, length);
+  return bytes.subarray(at, at + length);
+}
+
+/**
  * One text of a program's version details, which Windows shows under "Properties", such as "ProductName".
  * @param {Buffer} bytes the whole file
  * @param {string} name
  * @returns {string | null} null when the program does not say it
  */
 export function versionText(bytes, name) {
+  // SECURITY: only the version details are searched. The same words stand elsewhere in a program too: a real
+  // Microsoft build holds a text "ProductVersion" long before them (seen on a real PC, 2026-12-26).
+  const details = versionDetails(bytes);
+  if (details === null) return null;
   // The name ends with a zero, then come zeros up to the next multiple of four bytes, then the text and a zero.
-  const key = Buffer.from(`${name}\0`, "utf16le"), at = bytes.indexOf(key);
+  const key = Buffer.from(`${name}\0`, "utf16le"), at = details.indexOf(key);
   if (at < 0) return null;
-  const rest = bytes.toString("utf16le", at + key.length, at + key.length + 2 * MAX_NAME).replace(/^\0/, "");
+  const rest = details.toString("utf16le", at + key.length, at + key.length + 2 * MAX_NAME).replace(/^\0/, "");
   const end = rest.indexOf("\0");
   return end > 0 ? rest.slice(0, end) : null;
 }

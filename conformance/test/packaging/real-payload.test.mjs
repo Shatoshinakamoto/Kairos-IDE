@@ -83,7 +83,7 @@ test("a Windows payload's kairos.cmd names the CLI where hoisting put it (KWB-10
   put(join(f.repo, "target/release/kairos-pty.exe"), "host fixture");
   stageRuntime({ ...f, relocatable: true, platform: "win32" });
   const command = () => readFileSync(join(f.out, "bin/kairos.cmd"), "utf8");
-  const target = () => /^@"%~dp0\.\.\\node\\bin\\node\.exe" "%~dp0\.\.\\([^"%]+)" %\*\r\n$/.exec(command())[1].split("\\");
+  const target = () => /^"%here%\.\.\\node\\bin\\node\.exe" "%here%\.\.\\([^"%]+)" %\*\r$/m.exec(command())[1].split("\\");
   assert.ok(existsSync(join(f.out, ...target())), "before hoisting");
   rewriteEntries(f.out, hoistRuntime(f.out, ["apps/cli", "services/kairosd", "services/kairos-term"]), "win32");
   assert.deepEqual(target(), ["node_modules", "@kairos", "cli", "dist", "main.js"]);

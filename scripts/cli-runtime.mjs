@@ -183,8 +183,16 @@ exec "$rt/node/bin/node" "$rt/${script}" "$@"
 /**
  * The same for cmd and PowerShell: the text of a .cmd file in <runtime>/bin that runs `script` on the
  * runtime's own Node. `script` is a path below the runtime with "/", chosen by this source.
+ *
+ * The folder is read inside `call`: when a program runs "kairos" in quotes and cmd finds it on PATH, a plain
+ * %~dp0 names the current folder instead of this file's (seen on a real PC, 2026-12-26; npm's own .cmd files
+ * do the same). The name "here" is not npm's "dp0", so that the terminal host does not take the file for one of npm.
+ * SECURITY: delayed expansion is off, so a "!" in a path or a word stays a "!" (CWE-78).
  */
-export const windowsCommand = (script) => `@"%~dp0..\\node\\bin\\node.exe" "%~dp0..\\${script.split("/").join("\\")}" %*\r\n`;
+export const windowsCommand = (script) => [
+  "@echo off", "goto start", ":find_here", 'set "here=%~dp0"', "exit /b", ":start", "setlocal DisableDelayedExpansion", "call :find_here",
+  `"%here%..\\node\\bin\\node.exe" "%here%..\\${script.split("/").join("\\")}" %*`, "",
+].join("\r\n");
 export const SERVICES_WRAPPER = runtimeWrapper("bin/kairos-services.js", "# Runs kairos-services on this runtime's own Node.\n");
 
 /** Puts kairos-services, with the files it imports, into <root>/bin. */

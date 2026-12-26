@@ -22,6 +22,11 @@ test("the version details of a program are read, and a file without them says no
   assert.equal(versionText(bytes, "ProductVersion"), "0.0.1-drill.1");
   for (const name of ["Empty", "CompanyName"]) assert.equal(versionText(bytes, name), null, name);
   assert.equal(versionText(Buffer.from("ProductName\0", "utf16le"), "ProductName"), null, "cut off");
+  // What a build with Microsoft's tools showed: the words stand in the program also before the version details.
+  const decoy = Buffer.from("ProductVersion\0another text\0", "utf16le");
+  decoy.copy(bytes, RAW + 0x900);
+  assert.equal(versionText(bytes, "ProductVersion"), "0.0.1-drill.1", "only the version details count");
+  assert.equal(versionText(program().bytes, "ProductVersion"), null, "no version details");
 });
 
 test("a program that calls TaskDialogIndirect needs the manifest for version 6 of the Common Controls", () => {
@@ -89,6 +94,16 @@ test("no cut or changed file crashes the reader or runs without end", () => {
     for (let i = 0; i < 4; i += 1) copy[next(round % 2 ? 0x200 : copy.length)] = next(256);
     read(copy);
   }
+});
+
+test("broken version details end in an error or in no answer", () => {
+  const made = () => program({ details: { ProductVersion: "1.2.3" } });
+  const change = (edit) => { const { bytes, tables } = made(); edit(bytes, tables); return () => versionText(bytes, "ProductVersion"); };
+  assert.equal(versionText(made().bytes, "ProductVersion"), "1.2.3");
+  assert.throws(change((bytes, tables) => bytes.writeUInt32LE(0xfffffff0, tables + 16)), /outside every section/);
+  assert.throws(change((bytes) => bytes.writeUInt16LE(0xffff, RAW + 0xb00 + 14)), /too many resources/);
+  assert.throws(change((bytes) => bytes.writeUInt32LE(0x7fffffff, RAW + 0xb00 + 0x4c)), /outside the file/);
+  assert.equal(change((bytes) => bytes.writeUInt32LE(0x80000000, RAW + 0xb00 + 0x30 + 20))(), null, "a folder where the bytes should be");
 });
 
 test("every program of a folder is read, also one with another name", (t) => {

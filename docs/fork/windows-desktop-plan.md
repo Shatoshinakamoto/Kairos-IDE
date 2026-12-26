@@ -101,7 +101,7 @@ Apple code signing, macOS privacy prompts and the DMG have no counterpart here.
 |---|---|
 | Done | KWB-01 to KWB-07 |
 | Written, tested on Linux and partly in Wine, not yet run as an app on Windows | KWB-09 to KWB-19. The whole package was built on Linux for checks only, and never installed. The window's Rust tests for KWB-12, KWB-13 and KWB-16 passed on the PC on 2026-12-26, also with junctions, open files and paths of more than 260 characters. The app itself has not copied or started anything there yet |
-| In work | KWB-08. The first run on a PC found 271 of 693 test files red. The faults of the program that it showed are repaired, and every file that is still red has a reason in [test-runs.md](test-runs.md). The second run on the PC has to confirm it |
+| In work | KWB-08. The first run on a PC found 271 of 693 test files red. The faults of the program that it showed are repaired, and every file that is still red has a reason in [test-runs.md](test-runs.md). The second run on the PC confirmed the repairs of the first one and showed 8 more red files |
 | Needs a Windows PC | The first build of the package with Microsoft's tools, and its first throwaway install (KWB-19, after a yes) |
 | Not started, except for parts of KWB-26 and KWB-28. Needs the owner's decision | KWB-20 and later |
 
