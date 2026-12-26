@@ -18,8 +18,9 @@ import { uuidv7 } from "@kairos/storage";
 
 export const SCRATCH_DIR = "scratch-workspaces";
 
-/** True for a checkout Kairos made under its support folder's scratch-workspaces (KAI-099). */
-export const isScratchPath = (path: string): boolean => path.includes(`/${SCRATCH_DIR}/`);
+/** True for a checkout Kairos made under its support folder's scratch-workspaces (KAI-099). On Windows its path has "\" (KWB-08). */
+export const isScratchPath = (path: string, platform: NodeJS.Platform = process.platform): boolean =>
+  (platform === "win32" ? path.replaceAll("\\", "/") : path).includes(`/${SCRATCH_DIR}/`);
 
 /** KAI-182: the checkouts a launch may choose, with a scratch stand-in dropped once a real one exists. */
 export function choosableRepositories<T extends { primary_path: string }>(repositories: readonly T[]): T[] {

@@ -13,6 +13,7 @@ import { HandlerRegistry } from "../dist/ksp/handlers.js";
 import { registerIdentity, storageIdentitySource } from "../dist/ksp/identity.js";
 import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
+import { findProgram } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 
 const human = { role: "desktop", readonly: false, binding: null };
@@ -22,7 +23,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 function wire(store) {
   const handlers = new HandlerRegistry();
-  registerSetup(handlers, async () => storageSetupSource(store.storage, { machineId: "task-update-test", gitPath: "/usr/bin/git", env: process.env }));
+  registerSetup(handlers, async () => storageSetupSource(store.storage, { machineId: "task-update-test", gitPath: findProgram("git"), env: process.env }));
   registerIdentity(handlers, async () => storageIdentitySource(storageIdentity(store.storage), STORAGE_CODES), () => null);
   const call = (type, body, request = human) => handlers.get(type).handler(request, body);
   const mutation = (type, body, id = uuidv7(), request = human) => call(type, { ...body, command_id: id }, request);

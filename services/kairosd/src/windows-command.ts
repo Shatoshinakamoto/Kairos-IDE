@@ -5,12 +5,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { win32 } from "node:path";
 
-/** What an npm .cmd file starts, relative to its own folder; null for any other batch file. */
+/**
+ * What a .cmd file of npm or of Kairos itself starts, relative to its own folder; null for any other batch
+ * file. `%~dp0` ends with a backslash, so Kairos' `"%~dp0..\node\bin\node.exe"` has none after it.
+ */
 export function parseNpmShim(text: string): { node: boolean; target: string } | null {
   const line = text.split(/\r?\n/).findLast((l) => l.includes("%*"));
   if (line === undefined) return null;
   const quoted = line.split('"').filter((_, index) => index % 2 === 1);
-  const target = quoted.map((part) => /^%(?:~dp0|dp0%)\\(.+)$/.exec(part)?.[1]).findLast((part) => part !== undefined);
+  const target = quoted.map((part) => /^%(?:~dp0\\?|dp0%\\)(.+)$/.exec(part)?.[1]).findLast((part) => part !== undefined);
   if (target === undefined || target.includes("%")) return null;
   if (line.includes("%_prog%") || quoted.some((part) => part.toLowerCase().endsWith("node.exe"))) return /node/i.test(text) ? { node: true, target } : null;
   return { node: false, target };

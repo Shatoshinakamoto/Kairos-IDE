@@ -1,13 +1,13 @@
 // KAI-110 lane 3: the project wizard's backend. The first two groups port Focus Queue's
 // ProjectSetupTests and ProjectSetupGitHubTests (ECCFocusQueue Tests/FocusQueueCoreTests) to
-// node:test, with `gh` stubbed and `git` passed through to /usr/bin/git, as Focus Queue's
+// node:test, with `gh` stubbed and `git` passed through to the real one, as Focus Queue's
 // SetupGitHubRunner and GitHubPreflightRunner do. The last group drives project.setup and its
 // sibling methods through the KSP handlers over real storage: each folder mode, the receipt
 // replay, a retry after a partial failure, the stored task prefix and keyless task keys.
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, normalize } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { STORAGE_CODES, uuidv7 } from "@kairos/storage";
@@ -22,12 +22,13 @@ import { registerProjectSetup } from "../dist/project-setup/register.js";
 import { DRAFT_DEFAULTS, defaultRunner, githubRepositoryName, githubSignInCommand, prdStarter, ProjectSetupService } from "../dist/project-setup/service.js";
 import { createPlacementService } from "../dist/placement/index.js";
 import { locateGh } from "../dist/project-setup/index.js";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
-import { makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { GIT_PATH, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
 // KAI-187: migration 0023 puts the built-in All project in every database; counts of the rows a
 // command wrote leave it out (settings_scope 'app').
 
-const GIT = "/usr/bin/git";
+const GIT = GIT_PATH;
 const GH = "/fake/gh";
 const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
 const realGit = defaultRunner({ ghPath: null, env: GIT_ENV });
@@ -114,7 +115,7 @@ test("Discovery finds Git root, SSH origin, other remotes and docs without touch
   assert.equal(result.suggested_remote.name, "origin");
   assert.equal(result.suggested_remote.url, "git@github.com:example/product.git");
   assert.equal(result.remotes.length, 2);
-  assert.deepEqual(new Set(result.documents.map((d) => d.split("/").at(-1))), new Set(["README.md", "PRD.md"]));
+  assert.deepEqual(new Set(result.documents.map((d) => basename(d))), new Set(["README.md", "PRD.md"]));
   assert.deepEqual(readFileSync(join(root, ".git/config")), before);
   assert.equal(existsSync(join(root, "dashboard.json")), false);
   const nested = await service(join(root, "support")).discover(docs);
@@ -127,7 +128,7 @@ test("A new project persists purpose, manual remote, PRD answers and managed sto
   const project = await service(root).prepare(request, []);
   const directory = join(root, "projects", request.project_id);
   assert.equal(project.repository_path, "");
-  assert.ok(project.workspace_path.endsWith("/workspace"));
+  assert.equal(basename(project.workspace_path), "workspace");
   assert.ok(readFileSync(join(directory, "plan.md"), "utf8").includes(request.purpose));
   const prd = readFileSync(join(directory, "prd.md"), "utf8");
   assert.ok(prd.includes(request.audience) && prd.includes(request.success_criteria));
@@ -417,9 +418,9 @@ test("project.setup in an existing folder with a remote: documents, context, PRD
   assert.equal(done.project_dir, join(f.support, "projects", request.project_id));
   assert.equal(done.receipt.replayed, false);
   const dir = done.project_dir;
-  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  if (!IS_WINDOWS) assert.equal(statSync(dir).mode & 0o777, 0o700); // Windows has no file modes: the folder in the user's profile keeps other accounts out.
   assert.equal(readFileSync(join(dir, "plan.md"), "utf8"), "# Example project\n\nOrganize research and build a prototype.\n\nTasks use `EXP-###` IDs.\n");
-  assert.equal(statSync(join(dir, "plan.md")).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) assert.equal(statSync(join(dir, "plan.md")).mode & 0o777, 0o600);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "context.json"), "utf8")), {
     audience: "", links: [{ kind: "repository", label: "Main repository", url: "git@github.com:example/product.git" }],
     purpose: request.purpose, sourceDocuments: found.documents, successCriteria: "Ship it.",
@@ -432,7 +433,7 @@ test("project.setup in an existing folder with a remote: documents, context, PRD
   assert.equal(development.enabled, true);
   assert.equal(development.currentPhase, "planning");
   assert.equal(development.planningGuidelines, true);
-  assert.equal(statSync(join(dir, "development.json")).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) assert.equal(statSync(join(dir, "development.json")).mode & 0o777, 0o600);
   const [project] = await f.store.all("SELECT name, task_prefix FROM projects WHERE id = ?", request.project_id);
   assert.deepEqual(project, { name: "Example project", task_prefix: "EXP" });
   const repos = await f.store.all("SELECT r.id, r.primary_path, r.integration_ref, r.origin_url FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id WHERE pr.project_id = ?", request.project_id);
@@ -504,7 +505,7 @@ test("KAI-194: a new folder and a new GitHub repository under a parent that is i
   const request = draft({ folder_path: parent, new_folder_name: "new-product", create_repository: true, repository_name: "example/new-product" });
   const done = await f.call("project.setup", { command_id: uuidv7(), draft: request });
   const folder = join(parent, "new-product");
-  assert.equal(await git(["rev-parse", "--show-toplevel"], folder), folder);
+  assert.equal(normalize(await git(["rev-parse", "--show-toplevel"], folder)), folder); // Git writes "/" on Windows too.
   assert.equal(await git(["remote", "get-url", "origin"], folder), "https://github.com/example/new-product.git");
   assert.equal(await git(["remote"], parent), "", "the parent repository gets no remote");
   assert.equal(commands.filter((c) => c.args[0] === "repo" && c.args[1] === "create").length, 1);
@@ -583,6 +584,11 @@ test("project.validate runs Focus Queue's step 1 folder checks and the full pre-
   assertWire("project.validate", ok);
   assert.deepEqual(ok, { ok: true });
   assert.equal(existsSync(join(parent, "Free")), false);
+  // "\" parts folders on Windows, so this name would make the folder beside the chosen one (KWB-08).
+  if (IS_WINDOWS) {
+    const outside = await refusal(f.call("project.validate", { scope: "folder", draft: draft({ folder_path: parent, new_folder_name: "..\\outside" }) }));
+    assert.equal(outside.message, "Enter a new folder name without slashes, colons, or surrounding spaces.");
+  }
   // scope all: the purpose, then the documents, as validate orders them; nothing is written.
   const purpose = await refusal(f.call("project.validate", { scope: "all", draft: draft({ folder_path: parent, new_folder_name: "Free", purpose: "  " }) }));
   assert.equal(purpose.message, "Describe the project's purpose before continuing.");
@@ -595,7 +601,7 @@ test("project.validate runs Focus Queue's step 1 folder checks and the full pre-
 
 test("a launchd kairosd finds gh outside its PATH: KAIROS_GH, then ~/.local/bin and the system folders, then PATH", (t) => {
   const root = temporaryRoot(t);
-  const place = (dir) => { mkdirSync(dir, { recursive: true }); const gh = join(dir, "gh"); writeFileSync(gh, "#!/bin/sh\n"); chmodSync(gh, 0o755); return gh; };
+  const place = (dir) => { mkdirSync(dir, { recursive: true }); const gh = join(dir, IS_WINDOWS ? "gh.exe" : "gh"); writeFileSync(gh, "#!/bin/sh\n"); chmodSync(gh, 0o755); return gh; };
   const brew = place(join(root, "homebrew", "bin"));
   const launchd = { HOME: join(root, "home"), PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
   assert.equal(locateGh(launchd, [join(root, "homebrew", "bin")]), brew, "the system folders hold Homebrew's gh");

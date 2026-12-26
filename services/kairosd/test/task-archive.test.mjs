@@ -15,6 +15,7 @@ import { registerIdentity, storageIdentitySource } from "../dist/ksp/identity.js
 import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { STORAGE_CODES } from "@kairos/storage";
+import { findProgram } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 
 const human = { role: "desktop", readonly: false, binding: null };
@@ -24,7 +25,7 @@ const MIGRATION = "0017-task-archived.sql";
 
 function wire(store) {
   const handlers = new HandlerRegistry();
-  registerSetup(handlers, async () => storageSetupSource(store.storage, { machineId: "task-archive-test", gitPath: "/usr/bin/git", env: process.env }));
+  registerSetup(handlers, async () => storageSetupSource(store.storage, { machineId: "task-archive-test", gitPath: findProgram("git"), env: process.env }));
   registerIdentity(handlers, async () => storageIdentitySource(storageIdentity(store.storage), STORAGE_CODES), () => null);
   const call = (type, body, request = human) => handlers.get(type).handler(request, body);
   const mutation = (type, body, id = uuidv7(), request = human) => call(type, { ...body, command_id: id }, request);

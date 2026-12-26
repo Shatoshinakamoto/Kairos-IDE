@@ -4,9 +4,9 @@
 // with a fake `claude` executable under strict schemas. KAI-154: the orchestrator tab comes first and
 // is active in a new QChat; the App assistant's first tab is still `main`.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { antigravityReply, claudeAllowedTools, claudeReply, codexReply, kimiReply, QCHAT_KAIROS_COMMANDS, QCHAT_ORCHESTRATOR_COMMANDS, qchatCommand, qchatProviderEnv, qchatTurnUsage } from "../dist/qchat/command.js";
@@ -16,6 +16,11 @@ import { providerProgram } from "../dist/launch/resolve-binary.js";
 import { registerQChat } from "../dist/qchat/register.js";
 import { HandlerRegistry } from "../dist/ksp/handlers.js";
 import { startDaemon } from "../dist/daemon.js";
+import { callGatewayTool } from "../dist/qchat/copilot-gateway.js";
+import { directCommand } from "../dist/windows-command.js";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
+import { windowsCommand } from "../../../scripts/cli-runtime.mjs";
+import { nodeProgram } from "./fake-program.mjs";
 import { client, socketPath, tempSupport } from "./helpers.mjs";
 import { cmd } from "./remote-helpers.mjs";
 
@@ -24,7 +29,7 @@ const envelope = (result, extra = {}) => JSON.stringify({ type: "result", subtyp
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "kairos-qchat-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeFolder(dir));
   return dir;
 }
 
@@ -114,6 +119,9 @@ async function code(promise) {
     assert.deepEqual(ask.argv.slice(11), ["--setting-sources", "", "--permission-mode", "dontAsk", "--allowedTools", ...claudeAllowedTools("/S")]);
     const tools = claudeAllowedTools("/S");
     assert.ok(tools.includes("Edit(//S/tasks/**)") && tools.includes("Bash(kairos task:*)") && tools.includes("Bash(kairos session create:*)"));
+    // Claude compares Windows paths in their Git Bash form, so the rule needs that form too (KWB-08).
+    const windowsTools = claudeAllowedTools("C:\\Users\\Ada\\AppData\\Local\\Kairos", "assistant", "win32");
+    for (const tool of ["Edit", "Write"]) assert.ok(windowsTools.includes(`${tool}(//c/Users/Ada/AppData/Local/Kairos/tasks/**)`), tool);
     assert.ok(!tools.includes("Bash(kairos:*)"), "no blanket kairos rule: cleanup, setup, and session control stay out");
     assert.ok(!tools.some((tool) => /^Bash\(kairos (cleanup|project (setup|github-check|add-repository)|session (terminate|attach|resume)|agent (message|approv))/.test(tool)));
     // KAI-154: the App assistant changes settings; the Orchestrator messages, resumes, and researches, and never changes settings.
@@ -133,9 +141,9 @@ async function code(promise) {
     const codexAsk = qchatCommand({ ...base, provider: "codex", executable: "/bin/codex", model: null, effort: null, permission: "ask" });
     assert.equal(codexAsk.cwd, "/S/qchat/turns/t1", "ask roots Codex's writable sandbox at the turn folder");
     assert.deepEqual(codexAsk.argv.slice(0, 4), ["/bin/codex", "-a", "never", "exec"]);
-    for (const flag of ["--ephemeral", "--ignore-user-config", "--json", "workspace-write", "sandbox_workspace_write.network_access=true", "/S/tasks", "/S/cli"]) assert.ok(codexAsk.argv.includes(flag), flag);
+    for (const flag of ["--ephemeral", "--ignore-user-config", "--json", "workspace-write", "sandbox_workspace_write.network_access=true", join("/S", "tasks"), join("/S", "cli")]) assert.ok(codexAsk.argv.includes(flag), flag);
     assert.equal(codexAsk.argv.at(-1), "-");
-    assert.equal(codexAsk.argv[codexAsk.argv.indexOf("-o") + 1], "/S/qchat/turns/t1/reply.txt");
+    assert.equal(codexAsk.argv[codexAsk.argv.indexOf("-o") + 1], join("/S/qchat/turns/t1", "reply.txt"));
     assert.ok(!codexAsk.argv.includes("-m"));
     const codexAuto = qchatCommand({ ...base, provider: "codex", executable: "/bin/codex", model: "gpt-6", effort: "high", permission: "auto" });
     assert.equal(codexAuto.cwd, "/repo");
@@ -183,17 +191,37 @@ async function code(promise) {
 
   test("an installed kairosd gives turns its own runtime's CLI; the repository and tests fall back to PATH", () => {
     const all = () => true;
-    assert.equal(runtimeCli("/S/runtime/0.0.55+abc/kairosd/main.js", all), "/S/runtime/0.0.55+abc/bin/kairos");
-    assert.equal(runtimeCli("/S/runtime/cli-abc/kairosd/main.js", all), "/S/runtime/cli-abc/bin/kairos");
+    const cli = IS_WINDOWS ? "kairos.cmd" : "kairos";
+    assert.equal(runtimeCli("/S/runtime/0.0.55+abc/kairosd/main.js", all), join("/S/runtime/0.0.55+abc/bin", cli));
+    assert.equal(runtimeCli("/S/runtime/cli-abc/kairosd/main.js", all), join("/S/runtime/cli-abc/bin", cli));
+    assert.equal(basename(runtimeCli("/S/runtime/cli-abc/kairosd/main.js", all, "win32")), "kairos.cmd", "Windows cannot start the script for Git Bash");
+    assert.equal(basename(runtimeCli("/S/runtime/cli-abc/kairosd/main.js", all, "linux")), "kairos");
     assert.equal(runtimeCli("/S/runtime/cli-abc/kairosd/main.js", () => false), null, "a runtime without the CLI");
     assert.equal(runtimeCli("/repo/services/kairosd/dist/main.js", all), null);
     assert.equal(runtimeCli("/repo/services/kairosd/test/qchat.test.mjs", all), null);
     assert.equal(runtimeCli(undefined, all), null);
   });
 
+  test("a Copilot turn runs a runtime's kairos command, and text for a shell arrives unchanged (KWB-08)", async (t) => {
+    const raw = String.raw, text = 'say "hi" & calc %PATH% $(id)';
+    // The program behind a Windows runtime's kairos.cmd, on every system.
+    const seams = { platform: "win32", read: () => windowsCommand("apps/cli/dist/main.js"), exists: () => false, node: raw`K:\node.exe` };
+    assert.deepEqual(directCommand([raw`C:\rt\bin\kairos.cmd`, "task", text], seams), [raw`K:\node.exe`, raw`C:\rt\apps\cli\dist\main.js`, "task", text]);
+    // The real thing, as this system starts it.
+    const dir = scratch(t), source = "process.stdout.write(JSON.stringify([process.argv.slice(2), process.env.KAIROS_SUPPORT]));";
+    let kairos = nodeProgram(join(dir, "rt", "bin"), "kairos", source);
+    if (IS_WINDOWS) {
+      mkdirSync(join(dir, "rt", "cli"));
+      writeFileSync(join(dir, "rt", "cli", "main.cjs"), source);
+      writeFileSync(kairos, windowsCommand("cli/main.cjs"));
+    }
+    const options = { mode: "assistant", support: dir, cwd: dir, kairos, env: { ...process.env } };
+    assert.deepEqual(JSON.parse(await callGatewayTool(options, "kairos_command", { argv: ["task", "show", text] })), [["task", "show", text], dir]);
+  });
+
   test("turnEnvironment drops agent identity and Kairos variables, names the support folder, and puts kairos on PATH", () => {
     const env = turnEnvironment({ PATH: "/usr/bin:/bin", HOME: "/h", CLAUDECODE: "1", TMUX: "x", KAIROS_SOCKET: "s", FOCUS_QUEUE_TASK_ID: "f" }, "/S", "/opt/kairos/bin/kairos");
-    assert.deepEqual(env, { PATH: "/opt/kairos/bin:/usr/bin:/bin", HOME: "/h", KAIROS_SUPPORT: "/S", KAIROS_QCHAT_CHILD: "1" });
+    assert.deepEqual(env, { PATH: ["/opt/kairos/bin", "/usr/bin:/bin"].join(delimiter), HOME: "/h", KAIROS_SUPPORT: "/S", KAIROS_QCHAT_CHILD: "1" });
     assert.equal(turnEnvironment({ PATH: "/opt/kairos/bin" }, "/S", "/opt/kairos/bin/kairos").PATH, "/opt/kairos/bin");
   });
 
@@ -233,7 +261,7 @@ async function code(promise) {
     assert.equal(turn.env.KAIROS_SUPPORT, support);
     assert.equal(turn.env.CLAUDECODE, undefined);
     assert.ok(turn.argv.includes("dontAsk"));
-    assert.equal(existsSync(join(support, "qchat/turns", turn.stdinFile.split("/").at(-2))), false, "a collected turn's folder is removed");
+    assert.equal(existsSync(join(support, "qchat/turns", basename(dirname(turn.stdinFile)))), false, "a collected turn's folder is removed");
 
     await s.send(REQUEST, cmd({ conversation: "tab:main", text: "And after that?" }));
     await s.idle();
@@ -310,7 +338,7 @@ async function code(promise) {
     assert.equal(mainTab(sent).title, "Chat 1", "a task message never names a tab");
     assert.equal(sent.mode, "orchestrator", "a task chat runs the Orchestrator");
     await s.idle();
-    assert.match(runner.turns[0].prompt, new RegExp(`Task scope: KAI-130 \\(task_id t-1\\)\\. Read its central plan at ${support}/tasks/KAI-130/plan\\.md\\. Project: Kairos\\.`));
+    assert.match(runner.turns[0].prompt, new RegExp(`Task scope: KAI-130 \\(task_id t-1\\)\\. Read its central plan at ${join(support, "tasks", "KAI-130").replaceAll("\\", "\\\\")}/plan\\.md\\. Project: Kairos\\.`));
     assert.match(runner.turns[0].prompt, /^You are the Claude Orchestrator for Kairos\./);
     assert.match(runner.turns[0].prompt, /Orchestrator contract: follow the plan\./);
     assert.equal((await s.get(REQUEST, { conversation: "task:KAI-130" })).conversation.messages.length, 2);
@@ -1020,10 +1048,8 @@ async function code(promise) {
   test("qchat.* through a real kairosd: strict schemas and a fake claude turn", { timeout: 90_000 }, async (t) => {
     const support = tempSupport(t);
     const bin = scratch(t);
-    const fake = join(bin, "claude");
     // Reads the prompt from stdin and answers with Claude's JSON envelope, naming the support folder it was given.
-    writeFileSync(fake, `#!/usr/bin/env node\nlet input = "";\nprocess.stdin.on("data", (d) => (input += d));\nprocess.stdin.on("end", () => {\n  const asked = input.includes("<queue-user-message>") ? "prompt ok" : "prompt missing";\n  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: asked + " · " + process.env.KAIROS_SUPPORT + " · " + process.argv.includes("dontAsk") }));\n});\n`);
-    chmodSync(fake, 0o755);
+    const fake = nodeProgram(bin, "claude", `let input = "";\nprocess.stdin.on("data", (d) => (input += d));\nprocess.stdin.on("end", () => {\n  const asked = input.includes("<queue-user-message>") ? "prompt ok" : "prompt missing";\n  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: asked + " · " + process.env.KAIROS_SUPPORT + " · " + process.argv.includes("dontAsk") }));\n});\n`);
     const daemon = await startDaemon({ support, supportOverridden: true, version: "test", strictKsp: true, testNoContextWatch: true, echo: () => {}, testReports: { timers: false, resultsRoot: null }, testSchedules: { timers: false },
       testQChat: { timers: false, resolve: (name) => (name === "claude" ? fake : null) } });
     // Stopped here, not in t.after: tempSupport's cleanup removes the folder first, and kairosd traces as it stops.
@@ -1115,7 +1141,7 @@ test("Copilot assistant and orchestrator complete native streams and account onl
   assert.notEqual(provider[0].id, provider[1].id);
   for (const turn of runner.turns) {
     assert.ok(turn.argv.includes("builtin:*")); assert.ok(turn.argv.at(-1).includes(turn.prompt));
-    assert.ok(turn.env.PATH.split(":").includes("/opt/homebrew/bin"));
+    assert.ok(turn.env.PATH.split(delimiter).includes(IS_WINDOWS ? "/usr/local/bin" : "/opt/homebrew/bin")); // Homebrew is not on Windows; its CLI's own folder is.
   }
 });
 
@@ -1136,7 +1162,7 @@ test("KAI-301: Antigravity and Kimi commands, env, replies, usage, and binary pr
   assert.ok(agy.argv.includes("--dangerously-skip-permissions"));
   assert.equal(agy.argv.at(-1), "--print=-leading dash prompt");
   const agySettings = JSON.parse(agy.argv[agy.argv.indexOf("--settings") + 1]);
-  assert.deepEqual(agySettings.trustedWorkspaces, ["/repo", "/S/tasks"]);
+  assert.deepEqual(agySettings.trustedWorkspaces, ["/repo", join("/S", "tasks")]);
 
   const agyAuto = qchatCommand({
     provider: "antigravity", mode: "assistant", executable: "/opt/homebrew/bin/agy",

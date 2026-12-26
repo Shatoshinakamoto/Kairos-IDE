@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { SCRATCH_DIR, environmentProblem, launchEnvironment } from "../dist/launch/project-workspace.js";
 import { MACHINE, openIdentityStore } from "./identity-helpers.mjs";
-import { git, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { GIT_PATH, git, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
 
 let store;
 let tmp;
@@ -21,7 +21,7 @@ before(async () => {
     query: (name, params) => store.storage.query(name, params),
     addRepository: async (body) => store.run("project.add_repository", { project_id: body.project_id, repository: { machine_id: MACHINE, common_dir: join(body.path, ".git"), primary_path: body.path } }),
     support: join(tmp.dir, "support"),
-    gitPath: "/usr/bin/git",
+    gitPath: GIT_PATH,
   };
 });
 after(async () => { await store?.close(); tmp?.cleanup(); });

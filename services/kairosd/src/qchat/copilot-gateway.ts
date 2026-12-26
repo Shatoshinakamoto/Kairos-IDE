@@ -8,6 +8,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { QCHAT_PROVIDERS, type QChatMode } from "@kairos/domain/qchat";
+import { directCommand } from "../windows-command.js";
 import { QCHAT_KAIROS_COMMANDS, QCHAT_ORCHESTRATOR_COMMANDS } from "./command.js";
 
 const CAP = 1024 * 1024;
@@ -97,7 +98,10 @@ async function validateWriteDescriptor(file: FileHandle, target: { path: string;
 
 function runKairos(options: GatewayOptions, argv: string[]): Promise<string> {
   return new Promise((done, reject) => {
-    const child = spawn(options.kairos, argv, { cwd: options.cwd, env: { ...options.env, KAIROS_SUPPORT: options.support, KAIROS_QCHAT_CHILD: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+    // SECURITY: on Windows `kairos` is a .cmd file. The program behind it gets the arguments as a list, so cmd.exe
+    // never reads a model's text (CWE-78).
+    const [program, ...args] = directCommand([options.kairos, ...argv]);
+    const child = spawn(program!, args, { cwd: options.cwd, env: { ...options.env, KAIROS_SUPPORT: options.support, KAIROS_QCHAT_CHILD: "1" }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "", stderr = "";
     child.stdout.on("data", (d: Buffer) => { if (stdout.length < CAP) stdout += d.toString("utf8"); });
     child.stderr.on("data", (d: Buffer) => { if (stderr.length < CAP) stderr += d.toString("utf8"); });

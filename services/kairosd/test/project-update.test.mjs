@@ -16,10 +16,11 @@ import { HandlerRegistry } from "../dist/ksp/handlers.js";
 import { registerIdentity, storageIdentitySource } from "../dist/ksp/identity.js";
 import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
-import { moveRekeyedFolders } from "../dist/project-setup/rekey-folders.js";
+import { leadsTo, linkTaskFolder, moveRekeyedFolders } from "../dist/project-setup/rekey-folders.js";
 import { CANVAS_HANDLER_MODULE, CANVAS_TASK_QUERY } from "../dist/canvas/store.js";
 import { REMOTE_STORE_MODULE } from "../dist/remote/store.js";
 import { SCHEDULE_HANDLER_MODULE } from "../dist/schedule/store.js";
+import { findProgram, IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 import { setupEndpoint } from "./setup-helpers.mjs";
 
@@ -28,12 +29,19 @@ const registry = ksp.kspRegistry();
 const errorOf = (promise) => promise.then((value) => assert.fail(`expected a refusal, got ${JSON.stringify(value)}`), (error) => error.error ?? error);
 const wire = (type, direction, body) => assert.equal(registry.validateBody(type, direction, body), null, `${type} ${direction}: ${JSON.stringify(registry.validateBody(type, direction, body))}`);
 
+/** A task folder's link names the folder beside it. A Windows PC that refuses symbolic links has a junction, which holds the full path. */
+function assertLink(tasks, from, to) {
+  const target = readlinkSync(join(tasks, from));
+  if (IS_WINDOWS) assert.ok(leadsTo(target, tasks, to), target);
+  else assert.equal(target, to);
+}
+
 async function fixture(t) {
   const store = await openIdentityStore({ modules: [LAUNCH_HANDLER_MODULE, CANVAS_HANDLER_MODULE, REMOTE_STORE_MODULE, SCHEDULE_HANDLER_MODULE] });
   const support = mkdtempSync(join(tmpdir(), "kairos-project-update-"));
   t.after(async () => { await store.close(); rmSync(support, { recursive: true, force: true }); });
   const handlers = new HandlerRegistry();
-  registerSetup(handlers, async () => storageSetupSource(store.storage, { machineId: "project-update-test", gitPath: "/usr/bin/git", env: process.env, support }));
+  registerSetup(handlers, async () => storageSetupSource(store.storage, { machineId: "project-update-test", gitPath: findProgram("git"), env: process.env, support }));
   const snapshot = async () => ({ status: null, status_runtime: null, attention: [], latest_completion: null });
   registerIdentity(handlers, async () => storageIdentitySource(storageIdentity(store.storage), STORAGE_CODES, snapshot), () => null);
   const call = (type, body, request = human) => handlers.get(type).handler(request, body);
@@ -96,7 +104,7 @@ test("--rekey renames, keeps aliases, resolves old keys everywhere, and moves fo
   // Folder: moved, old name is a relative link, the bot's path keeps working.
   assert.ok(lstatSync(join(f.support, "tasks", "ECX-005")).isDirectory());
   assert.ok(lstatSync(join(f.support, "tasks", "ECC-005")).isSymbolicLink());
-  assert.equal(readlinkSync(join(f.support, "tasks", "ECC-005")), "ECX-005");
+  assertLink(join(f.support, "tasks"), "ECC-005", "ECX-005");
   assert.equal(readFileSync(join(f.support, "tasks", "ECC-005", "outputs", "REPORT.md"), "utf8"), "# report\n");
   writeFileSync(join(f.support, "tasks", "ECC-005", "outputs", "NEXT.md"), "via the old name\n");
   assert.equal(readFileSync(join(f.support, "tasks", "ECX-005", "outputs", "NEXT.md"), "utf8"), "via the old name\n");
@@ -243,9 +251,26 @@ test("moveRekeyedFolders: both folders present is a conflict that moves nothing"
   const [back] = await moveRekeyedFolders(support, [{ from: "DD-001", to: "CC-001" }]);
   assert.equal(back.outcome, "moved", JSON.stringify(back));
   assert.ok(lstatSync(join(support, "tasks", "CC-001", "outputs")).isDirectory());
-  assert.equal(readlinkSync(join(support, "tasks", "DD-001")), "CC-001");
+  assertLink(join(support, "tasks"), "DD-001", "CC-001");
   const [bad] = await moveRekeyedFolders(support, [{ from: "../x", to: "BB-002" }]);
   assert.equal(bad.outcome, "failed");
+});
+
+test("a Windows PC that refuses symbolic links gets a junction to the moved folder; elsewhere the refusal stays (KWB-08)", async () => {
+  const made = [];
+  const refuses = async (target, path, type) => {
+    made.push([target, path, type]);
+    if (type === undefined) throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+  };
+  const tasks = join(tmpdir(), "tasks");
+  await linkTaskFolder(tasks, "AA-001", "BB-001", "win32", refuses);
+  assert.deepEqual(made, [["BB-001", join(tasks, "AA-001"), undefined], [join(tasks, "BB-001"), join(tasks, "AA-001"), "junction"]]);
+  await assert.rejects(linkTaskFolder(tasks, "AA-001", "BB-001", "darwin", refuses), /not permitted/);
+  // What Windows answers for a junction: the full path with a backslash at its end, in any case.
+  if (IS_WINDOWS) {
+    assert.equal(leadsTo(`${join(tasks, "BB-001").toUpperCase()}\\`, tasks, "BB-001"), true);
+    assert.equal(leadsTo(`${join(tasks, "BB-002")}\\`, tasks, "BB-001"), false);
+  }
 });
 
 test("task.resolve over authenticated KSP: report tokens resolve only their own task; hook tokens are refused", { timeout: 60_000 }, async (t) => {
@@ -308,7 +333,7 @@ test("file sync after a rekey: the moved folder keeps its file IDs (no delete), 
   writeFileSync(join(store.dir, "tasks", "PEER-1", "a.md"), "a\n");
   keyChanged(two.task_id, "PEER-1", "PEER-2", true);
   await service.idle();
-  assert.equal(readlinkSync(join(store.dir, "tasks", "PEER-1")), "PEER-2");
+  assertLink(join(store.dir, "tasks"), "PEER-1", "PEER-2");
   assert.equal(readFileSync(join(store.dir, "tasks", "PEER-2", "a.md"), "utf8"), "a\n");
   // A collision rename (no alias) moves without a link: the old name belongs to the winner.
   mkdirSync(join(store.dir, "tasks", "LOSE-1"), { recursive: true });
