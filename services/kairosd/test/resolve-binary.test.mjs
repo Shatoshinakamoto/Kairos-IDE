@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { LINUX_CLI_INSTALL } from "@kairos/domain/cli-install";
 import { THIS_HOST } from "@kairos/domain/host";
+import { providerPath } from "../dist/launch/copilot.js";
+import { opencodePath } from "../dist/launch/opencode.js";
 import { installHint, providerBinary, resolveBinary, resolveGenericArgv } from "../dist/launch/resolve-binary.js";
 
 const tool = (dir, name) => { mkdirSync(dir, { recursive: true }); const p = join(dir, name); writeFileSync(p, "#!/bin/sh\n"); chmodSync(p, 0o755); return p; };
@@ -58,8 +60,8 @@ test("a missing CLI's hint: Linux names the vendor's installer, Mac and Windows 
   assert.deepEqual(Object.keys(sentence).sort(), Object.keys(LINUX_CLI_INSTALL).sort());
   for (const [provider, text] of Object.entries(sentence)) {
     assert.equal(installHint(provider, "linux"), text(` (${LINUX_CLI_INSTALL[provider]})`));
-    const elsewhere = text(provider === "antigravity" ? " (brew install --cask antigravity-cli)" : "");
-    for (const platform of ["darwin", "win32"]) assert.equal(installHint(provider, platform), elsewhere, `${provider} on ${platform}`);
+    const own = provider !== "antigravity" ? { darwin: "", win32: "" } : { darwin: " (brew install --cask antigravity-cli)", win32: " for Windows" };
+    for (const platform of ["darwin", "win32"]) assert.equal(installHint(provider, platform), text(own[platform]), `${provider} on ${platform}`);
   }
   for (const platform of ["darwin", "win32", "linux"]) assert.match(installHint("gemini", platform), /npm install -g @google\/gemini-cli/);
   assert.equal(installHint("kairos-absent-cli", "linux"), undefined, "a program Kairos does not know keeps the general hint");
@@ -92,4 +94,19 @@ test("Windows: name.exe, then npm's name.cmd, never the sh shim; Path and APPDAT
     assert.equal(find("codex"), native);
     assert.equal(resolveBinary("codex", env, noShell, [], "linux"), null, "another system does not read Path");
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("an agent's search path on Windows holds no Unix folder, which would be one on the current drive (KWB-28)", () => {
+  const env = { HOME: "C:\\Users\\Ada", PATH: "C:\\Windows\\System32;D:\\Tools;relative;;C:\\Windows\\System32" };
+  const npm = "C:\\Users\\Ada\\AppData\\Roaming\\npm";
+  assert.deepEqual(providerPath(`${npm}\\gemini.cmd`, env, "win32").split(";"), [npm, "C:\\Users\\Ada\\.local\\bin", "C:\\Windows\\System32", "D:\\Tools"]);
+  assert.deepEqual(opencodePath(env, env.HOME, "win32").split(";"), ["C:\\Users\\Ada\\.local\\bin", "C:\\Users\\Ada\\.opencode\\bin", "C:\\Windows\\System32", "D:\\Tools"], "a drive letter's colon splits nothing");
+  assert.equal(opencodePath({}, env.HOME, "win32"), "C:\\Users\\Ada\\.local\\bin;C:\\Users\\Ada\\.opencode\\bin");
+});
+
+test("an agent's search path on macOS and Linux stays as it was", () => {
+  const env = { HOME: "/home/ada", PATH: "/usr/bin:/opt/tools:relative" };
+  assert.equal(providerPath("/opt/cli/bin/gemini", env, "linux"), "/opt/cli/bin:/opt/homebrew/bin:/usr/local/bin:/home/ada/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/tools");
+  assert.equal(opencodePath(env, "/home/ada", "darwin"), "/opt/homebrew/bin:/usr/local/bin:/home/ada/.local/bin:/home/ada/.opencode/bin:/usr/bin:/opt/tools:relative");
+  assert.equal(opencodePath({}, "/home/ada", "linux"), "/opt/homebrew/bin:/usr/local/bin:/home/ada/.local/bin:/home/ada/.opencode/bin:/usr/bin:/bin");
 });

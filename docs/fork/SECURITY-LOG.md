@@ -2,6 +2,16 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — No Unix folders in the agents' search path on Windows (KWB-28, first part)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none. CWE-426, CWE-427
+- **Severity:** not scored, no known attack
+- **Affected:** `services/kairosd/src/launch/copilot.ts`, `gemini.ts`, `openrouter.ts`, `opencode.ts`, `services/kairosd/src/core-agents/copilot.ts`
+- **What changed:** Kairos adds fixed folders such as `/usr/local/bin` and `/bin` to the search path of an agent. On Windows such a path means a folder on the current drive, which another account may be able to create. They are now left out there. OpenCode's search path was also cut at `:`, which damaged every Windows path, and is now cut at `;`
+- **Why it is secure now:** on Windows an agent finds programs only in the folder of its own CLI, in the user's own folders and on the user's own search path. Relative entries are left out
+- **Verification:** `node --test services/kairosd/test/resolve-binary.test.mjs` with Windows and Unix rules. Not yet run on Windows
+
 ## 2026-12-26 — The uninstall no longer mistakes an error for "nothing runs" (KWB-14, review)
 
 - **Type:** patch

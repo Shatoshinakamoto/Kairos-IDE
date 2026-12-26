@@ -47,7 +47,7 @@ You can switch the old behaviour on in Settings, General, "Resume agents after a
 
 With the switch off, agents that were stopped for a restart that you then cancelled also wait for you. Three things do not depend on the switch, because you ordered them yourself: Resume, schedules, and the end of a pause for a set time (`kairos session pause-all --hold-minutes 30`).
 
-Ten minutes after an agent ended, the window folds it away, as in the original. To find it, open its task and choose, for example, "Show 2 archived". Play is there.
+A paused agent stays in sight until you press Play or archive it. Ten minutes after an agent ended in another way, also by a restart, the window folds it away, as in the original. To find it, open its task and choose, for example, "Show 2 archived". Play is there.
 
 ## How it works
 

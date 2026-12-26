@@ -120,14 +120,14 @@ const AUTO_ARCHIVED_STATES: ReadonlySet<string> = new Set(["sleeping", "cancelle
  * only: kairosd's record is unchanged, so Resume, auto-resume and scheduled resumes still reach the
  * agent, and a resume (a new live session) shows it again. A failed agent stays: it needs a look.
  * A status without a readable `since` counts as old.
- * KAI-220: an agent the user paused waits for Play, so it stays however long that takes. A drain's
- * pause gets the grace only, like any sleep a drain causes.
+ * KAI-220: a paused agent waits for Play, so it stays however long that takes. KWB-18: that counts for
+ * a pause by Kairos too (a drain, `kairos session pause-all`), because in this fork no restart ends it.
  */
 export function isAutoArchived(agent: QueueAgent, now: number = Date.now()): boolean {
   if (isLive(agent)) return false;
   const status = agent.status ?? null;
   if (status === null || !AUTO_ARCHIVED_STATES.has(status.state)) return false;
-  if (pausedCause(agent)?.by === "user") return false;
+  if (pausedCause(agent) !== null) return false;
   const since = Date.parse(status.since);
   return !Number.isFinite(since) || now - since >= AUTO_ARCHIVE_AFTER_MS;
 }

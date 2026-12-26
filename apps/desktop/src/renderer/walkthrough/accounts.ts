@@ -73,7 +73,8 @@ export function cliInstall(provider: AccountProvider, platform: InstallPlatform 
   if (provider === "github") return githubInstall(platform);
   const command = platform === "linux" ? LINUX_CLI_INSTALL[provider] : undefined;
   if (command !== undefined) return `The ${CLI[provider]} CLI isn't installed. Run: ${command}`;
-  return provider === "antigravity" ? ANTIGRAVITY_INSTALL : `The ${CLI[provider]} CLI isn't installed`;
+  // Homebrew, which that text names, does not exist on Windows.
+  return provider === "antigravity" && platform !== "windows" ? ANTIGRAVITY_INSTALL : `The ${CLI[provider]} CLI isn't installed`;
 }
 /** Gemini CLI's own sign-in guide (the URL its bundle cites), for paid or API-key access. */
 export const GEMINI_AUTH_DOCS = "https://geminicli.com/docs/get-started/authentication/";
