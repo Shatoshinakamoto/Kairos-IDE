@@ -24,16 +24,18 @@ test("kairos session pause-all pauses, holds, and resume-paused resumes", { time
 
   const paused = await ok(["session", "pause-all"]);
   assert.match(paused.out, /^ {2}paused {6}0 agents \(0 ended at the deadline, 0 had already ended\)$/m);
-  assert.match(paused.out, /^ {2}resumes {5}when Kairos next starts, or: kairos session resume-paused$/m);
+  assert.match(paused.out, /^ {2}resumes {5}kairos session resume-paused$/m);
+  // KWB-18: a restart resumes nothing unless the user switched that on, so the answer must not promise it.
+  assert.match(paused.out, /^ +\(also when Kairos next starts, if sessions\.resume_after_restart is on\)$/m);
 
   const held = await ok(["session", "pause-all", "--hold-minutes", "90", "--deadline-ms", "2000", "--json"]);
   assert.deepEqual(held.json().response.body, { suspended: 0, forced: 0, already_ended: 0 });
   const replay = await command(support, ["retry", held.json().command_id]);
   assert.equal(replay.code, EXIT.ok, replay.err);
   assert.match(replay.out, /^ {2}paused {6}0 agents /m);
-  assert.match(replay.out, /^ {2}resumes {5}in 90 min, when Kairos next starts/m);
+  assert.match(replay.out, /^ {2}resumes {5}in 90 min, or: kairos session resume-paused$/m);
   assert.match(replay.out, new RegExp(`^ {2}command_id {2}${held.json().command_id}$`, "m"), "the same command, asked again");
-  assert.match((await ok(["session", "pause-all", "--hold-minutes", "5"])).out, /^ {2}resumes {5}in 5 min, when Kairos next starts/m);
+  assert.match((await ok(["session", "pause-all", "--hold-minutes", "5"])).out, /^ {2}resumes {5}in 5 min, or: kairos session resume-paused$/m);
 
   const resumed = await ok(["session", "resume-paused"]);
   assert.match(resumed.out, /^ {2}resuming {4}0 paused agents, 2 s apart$/m);
@@ -46,7 +48,7 @@ test("kairos session pause-all pauses, holds, and resume-paused resumes", { time
   assert.equal(unknown.code, EXIT.refused, "refused before anything ran");
   assert.match(unknown.out + unknown.err, /E_NOT_FOUND/);
   assert.equal(endCauseLine({ reason: "paused", by: "user", paused_at: "2026-12-15T22:00:00.000Z" }), "\n    paused: by you, until you resume it, since 2026-12-15T22:00:00.000Z");
-  assert.match(endCauseLine({ reason: "paused", by: "kairos", paused_at: "x" }), /by Kairos, until it next starts/);
+  assert.match(endCauseLine({ reason: "paused", by: "kairos", paused_at: "x" }), /by Kairos, until it is resumed/);
 
   for (const bad of [["session", "pause"], ["session", "pause", "a", "b"], ["session", "pause", "a", "--deadline-ms", "999"], ["session", "pause-all", "--hold-minutes", "0"], ["session", "pause-all", "--hold-minutes", "1441"], ["session", "pause-all", "--deadline-ms", "999"], ["session", "pause-all", "extra"], ["session", "resume-paused", "extra"]]) {
     const result = await command(support, bad);

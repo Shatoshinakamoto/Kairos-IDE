@@ -692,9 +692,10 @@ test("startup resumes pauses up to 24 h old like a restart, with the pause note,
 });
 
 /** An engine whose suspend writes each closed agent as a paused candidate, as restart.suspend_record does. */
-function pauseEngine(targets) {
+function pauseEngine(targets, overrides = {}) {
   const sessions = new Map();
   const { ports: rp } = resumePorts([], {
+    ...overrides,
     candidates: async () => [...sessions.values()].map((c) => ({ ...c })),
     resume: async (c) => { sessions.delete(c.session_id); return { session_id: c.session_id, runtime_epoch: 2 }; },
   });
@@ -743,6 +744,22 @@ test("a pause's hold resumes what it closed when it expires; a newer pause's hol
   assert.equal(pass[1].mode, "pause_expired");
   assert.deepEqual(pass[1].sessions.sort(), ["a", "b"], "both pauses' agents; not one this hold never closed");
   assert.ok(sessions.has("other"));
+  e.stop();
+});
+
+test("KWB-18: a pause for a set time ends by itself although agents do not come back after a restart on their own", async () => {
+  const { e, timers, traces, sessions } = pauseEngine([{ session_id: "a", runtime_epoch: 1, provider: "codex" }], { settingOn: () => false });
+  await e.suspend({ command_id: "p", reason: "pause", hold_ms: 600_000 });
+  // Not this pause's: an agent paused earlier, and one that a restart ended. Both wait for the user.
+  sessions.set("other", paused({ session_id: "other", suspend: { at: NOW, reason: "pause", turn: "idle" } }));
+  sessions.set("restarted", candidate({ session_id: "restarted", ended: null, exit_json: JSON.stringify({ reason: "terminated" }), suspend: { at: NOW, reason: "restart", turn: "idle" } }));
+  timers.at(-1).fn();
+  await settle();
+  const pass = traces.find(([event]) => event === "restart.auto_resume");
+  assert.deepEqual([pass[1].mode, pass[1].sessions], ["pause_expired", ["a"]], "the user set the time, so it is kept whatever the restart setting says");
+  assert.deepEqual([...sessions.keys()].sort(), ["other", "restarted"]);
+  // The next start resumes nothing: that is what the setting decides.
+  assert.deepEqual((await e.startup(NOW, null)).resumed, []);
   e.stop();
 });
 

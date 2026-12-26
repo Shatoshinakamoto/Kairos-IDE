@@ -64,7 +64,7 @@ test("Prototype mode, its command and its mockup files are offered only where th
   const actions = new Proxy({}, { get: () => () => {} });
   const command = appRegistry(actions).get("mode.prototype");
   assert.deepEqual(both(() => command.enabled(IDLE_CONTEXT)), [true, false]);
-  assert.deepEqual(both(() => prototypeKeepsFile("mockups/a.html")), [true, false], "an HTML file opens in Review, as text");
+  assert.deepEqual(both(() => prototypeKeepsFile("mockups/a.html")), [true, false], "an HTML file opens in Review");
   const [tour, tourWindows] = both(() => STEP_SPECS.workModes.message);
   assert.match(tour, /Prototype shows/);
   assert.doesNotMatch(tourWindows, /Prototype/);
@@ -102,14 +102,15 @@ test("the project view has no Vault tab, and a saved Vault panel says why withou
   assert.deepEqual(bridge.calls, []);
 });
 
-test("HTML and LaTeX files open as text, with the reason; the other kinds keep every view", () => {
+test("LaTeX files open as text, with the reason; HTML files keep the still view only; the other kinds keep every view", () => {
   const views = (path) => shownViews(fileKindFor(path)).map((v) => v.id);
-  assert.deepEqual(both(() => views("a.html")), [["rendered", "source"], ["source"]]);
   assert.deepEqual(both(() => views("paper.tex")), [["pdf", "source", "log"], ["source"]]);
-  for (const path of ["plan.md", "a.pdf", "a.png"]) { const [mac, windows] = both(() => views(path)); assert.deepEqual(windows, mac); assert.equal(viewsOff(fileKindFor(path)), null); }
+  for (const path of ["plan.md", "a.pdf", "a.png", "a.html"]) { const [mac, windows] = both(() => views(path)); assert.deepEqual(windows, mac); assert.equal(viewsOff(fileKindFor(path)), null); }
   assert.deepEqual(both(() => chooseView(fileKindFor("paper.tex"), "pdf").id), ["pdf", "source"], "a remembered view that is off gives way");
-  assert.deepEqual(both(() => viewsOff(fileKindFor("a.html"))), [null, offReason("html_preview", "win32")]);
-  assert.deepEqual(both(() => editorViewsFor("a.html", true).map((v) => v.id)), [["preview", "design", "source"], []]);
+  assert.deepEqual(both(() => viewsOff(fileKindFor("paper.tex"))), [null, offReason("latex", "win32")]);
+  // The running page and Design need preview://localhost, blank on Windows; the sandboxed still view does not.
+  assert.deepEqual(both(() => editorViewsFor("a.html", true).map((v) => v.id)), [["preview", "design", "source"], ["source", "preview"]]);
+  assert.deepEqual(both(() => editorViewsFor("a.html", true).find((v) => v.id === "preview").title), ["Show the page running (⌘E switches to editing)", offReason("html_preview", "win32")]);
   assert.deepEqual(both(() => editorViewsFor("a.md").length), [3, 3]);
 });
 

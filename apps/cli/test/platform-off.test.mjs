@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { featuresOff } from "@kairos/domain/platform-features";
 import { EXIT, run } from "@kairos/cli";
-import { finishedWorktreesHelp, switchedOffHelp, trashLine } from "../dist/cli.js";
+import { finishedWorktreesHelp, removeLine, switchedOffHelp, trashLine } from "../dist/cli.js";
 
 test("kairos node on Windows: each command that would connect says why not, and starts nothing", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "kairos-cli-off-"));
@@ -59,11 +59,17 @@ test("the help and the clean-up preview say what is lost on Windows, and stay as
   assert.match(finishedWorktreesHelp("win32"), /stay until you run kairos cleanup/);
   assert.match(finishedWorktreesHelp("win32"), /Files that Git ignores, such as \.env, are lost\./);
   assert.match(trashLine("win32"), /^deleted {3}at once .*\.env, are lost\.$/);
+  // A worktree without uncommitted changes is the usual case, and it loses its ignored files too.
+  assert.match(removeLine("win32"), /^removed {3}at once \(no uncommitted changes\)\. .*\.env, are lost\.$/);
+  // `kairos cleanup` keeps no order to restore (restore_on_reopen belongs to the automatic path only).
+  assert.match(finishedWorktreesHelp("win32"), /restores only worktrees that the automatic clean-up removed, not\nthose you removed with kairos cleanup\./);
   for (const row of featuresOff("win32")) assert.ok(switchedOffHelp("win32").includes(row.reason), row.title);
   for (const platform of ["darwin", "linux"]) {
     assert.match(finishedWorktreesHelp(platform), /worktrees at once\.\n.*\n.*goes to the Mac Trash/);
+    assert.match(finishedWorktreesHelp(platform), /\nMoving the task back to the queue restores the worktrees whose work was not integrated\. A\nworktree with a live session waits until the session ends; .*\non its own\.$/);
+    assert.equal(removeLine(platform), "removed   at once (no uncommitted changes)");
     assert.match(trashLine(platform), /^trash {5}to the .* Trash \(uncommitted changes/);
     assert.equal(switchedOffHelp(platform), "");
   }
-  for (const text of [finishedWorktreesHelp("win32"), trashLine("win32"), switchedOffHelp("win32")]) assert.doesNotMatch(text, /Trash|Mac Trash/);
+  for (const text of [finishedWorktreesHelp("win32"), removeLine("win32"), trashLine("win32"), switchedOffHelp("win32")]) assert.doesNotMatch(text, /Trash|Mac Trash/);
 });

@@ -18,14 +18,15 @@
 //   program's is refused. Only known names in it are deleted, and no link is followed (CWE-59, CWE-73).
 // - It refuses to run inside one of the terminals that it would end, so an agent cannot uninstall the
 //   program that runs it (CWE-862).
-// - The report names no command line and no output of another program, and anything that looks like a
-//   token is taken out (CWE-532). Text for the window is ASCII without control characters (CWE-117).
+// - The report names no command line of a running process. Of other programs it repeats only what
+//   schtasks.exe and PowerShell say about their own errors, and anything that looks like a token is taken
+//   out (CWE-532). Text for the window is ASCII without control characters (CWE-117).
 // Dependencies: Node built-ins, fork-identity.mjs and the files beside this one.
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, win32 } from "node:path";
 import { IDENTITY } from "../fork-identity.mjs";
-import { defaultSupportFor } from "../service-units.mjs";
+import { defaultSupportFor, LABELS } from "../service-units.mjs";
 import { ASIDE, isWithin, pathKey, reasonOf, removeRuntime, removeTree, sizeOf } from "./remove-files.mjs";
 import { splitCommandLine } from "./schtasks.mjs";
 import { liveSessionsIn } from "./sessions.mjs";
@@ -56,6 +57,11 @@ const KNOWN = new Set([...PROGRAM, ...DATA.flatMap(([, names]) => names)]);
 const RUN_FILES = ["kairosd.env", "kairosd.clean-stop", "kairosd.fault", "kairosd.crash-count", "kairosd.stop-marker", "kairosd.stop-marker.last", "ksp.token", "pty.token"];
 /** What an interrupted write leaves beside them (schtasks.mjs). */
 const RUN_LEFTOVER = /^(?:kairosd|kairos-pty|install)\.[\w.-]*\.(?:utf16|tmp-\d+)$/;
+
+/** Whether a name in runtime\ is what an interrupted staging or deletion left there. */
+const isLeftoverCopy = (name) => name.startsWith(".staging-") || name.startsWith(ASIDE);
+/** Whether a folder in runtime\ is a program copy, whole or damaged: it has one of the copy's own files. manifest.json is no proof, many programs have one. */
+const isProgramCopy = (rt) => ["kairosd/main.js", "kairos-pty/kairos-pty.exe", "bin/kairos-services.js", "node/bin/node.exe"].some((file) => existsSync(join(rt, file)));
 
 export class UsageError extends Error {}
 
@@ -190,27 +196,46 @@ export function uninstall({ support, labels, manager, payload, system, drain = f
   if (danger) return refuse(EXIT.usage, `the data folder cannot be ${support}: ${danger}`);
   const scheduler = manager.available(ctx); // Without it every task would look as if it were not there.
   if (!scheduler.ok) return refuse(EXIT.incomplete, `${scheduler.reason}. Nothing was changed`);
+  // SECURITY: a test that sets its own service names and forgets its own data folder must not reach the user's data (CWE-73).
+  if (labels.coordinator !== LABELS.coordinator && pathKey(realOf(support), "win32") === pathKey(realOf(defaultSupportFor("win32", env, home)), "win32")
+    && UNITS.some((unit) => manager.registeredRuntime(unit, { ...ctx, labels: LABELS }) !== null)) {
+    return refuse(EXIT.usage, "this data folder belongs to the services that are installed without KAIROS_SERVICE_LABEL_PREFIX. Remove that variable, or set KAIROS_SUPPORT to the folder of the test. Nothing was changed");
+  }
   const isFolder = (path) => { try { return statSync(path).isDirectory(); } catch { return false; } };
   const names = (path) => { try { return readdirSync(path); } catch { return []; } };
   const present = isFolder(support);
-  // SECURITY: without one of these marks the folder is somebody else's, whatever its name is (CWE-73).
-  const marked = present && (existsSync(join(support, "run", "install.id")) || isFolder(join(support, "runtime")));
+  const isLink = (path) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+  // SECURITY: without one of these marks the folder is somebody else's, whatever its name is (CWE-73). A folder with the
+  // plain name "runtime" proves nothing: many repositories have one. A program copy in it does.
+  const marked = present && (existsSync(join(support, "run", "install.id"))
+    || (!isLink(join(support, "runtime")) && names(join(support, "runtime")).some((name) => isLeftoverCopy(name) || isProgramCopy(join(support, "runtime", name)))));
 
   // Whose services are they? Task Scheduler says which program copy a task runs, and the file on disk when there is no task.
   // The coordinator decides: the host's task can still name the copy that was replaced (activate() waits for a running host).
-  const [ofCoordinator, ofHost] = UNITS.map((unit) => {
-    const registered = manager.registeredRuntime(unit, ctx);
-    if (registered) return registered;
-    try { return manager.runtimeOf(readFileSync(manager.file(unit, ctx), "utf8")); } catch { return null; }
+  const named = UNITS.map((unit) => {
+    let onDisk = null;
+    try { onDisk = manager.runtimeOf(readFileSync(manager.file(unit, ctx), "utf8")); } catch { /* no such file */ }
+    return [manager.registeredRuntime(unit, ctx), onDisk].filter(Boolean);
   });
-  const runtimes = [ofCoordinator, ofHost].filter((rt) => rt && [support, realOf(support)].some((folder) => isWithin(join(folder, "runtime"), rt, "win32")));
+  const [ofCoordinator = null, ofHost = null] = named.map(([first]) => first);
+  // Both sources count here: schtasks can damage letters outside ASCII in its answer, and then only the file has the right path.
+  const supports = [support, realOf(support)];
+  const runtimes = named.flat().filter((rt) => supports.some((folder) => isWithin(join(folder, "runtime"), rt, "win32")));
   const owner = win32.basename((ofCoordinator ?? ofHost ?? "").replaceAll("/", "\\"));
   const script = owner.startsWith("cli-") && isFolder(join(support, "runtime", owner)) ? owner : null;
 
   let rows, coordinator, host;
   try {
     rows = manager.listProcesses(ctx);
-    [coordinator, host] = UNITS.map((unit) => manager.status(unit, ctx));
+    // SECURITY: this program itself is always in a real list. A list without it says nothing about agents either (fail closed, NIST SI-17).
+    if (!rows.some((row) => row.ProcessId === (system.pid ?? process.pid))) throw new Error("the list of processes is not complete");
+    [coordinator, host] = UNITS.map((unit) => {
+      const found = manager.status(unit, ctx);
+      // SECURITY: a service can name this folder by its real path when the folder was moved behind a link. It must count as
+      // running, because its agents may only be ended after a yes.
+      const other = () => supports.map((folder) => manager.findProcess(unit, { ...ctx, support: folder }, JSON.stringify(rows))).find(Boolean);
+      return found.pid ? found : { ...found, pid: other()?.pid ?? null };
+    });
   } catch (error) { return refuse(EXIT.incomplete, `${error.message}, so it is unknown whether agents run. Nothing was changed`); }
   const above = new Set(ancestors(rows, system.pid ?? process.pid).map(identity));
   const installer = scriptInstallRunning();
@@ -274,7 +299,7 @@ export function uninstall({ support, labels, manager, payload, system, drain = f
 
   if (present && !marked) {
     if (purge && names(support).length === 0) removeEmptyFolder(); // An earlier run emptied it while another program had it open.
-    else report.notes.push("The data folder does not look like this program's (it has neither run\\install.id nor runtime), so nothing in it was deleted.");
+    else report.notes.push("The data folder does not look like this program's (it has neither run\\install.id nor a program copy in runtime), so nothing in it was deleted.");
     return finish();
   }
   if (present) {
@@ -296,10 +321,11 @@ export function uninstall({ support, labels, manager, payload, system, drain = f
 
   /** Ends what outlives both services: chat turns, hosted programs, and anything that still runs from the program copies. */
   function endLeftovers() {
-    const supports = [support, realOf(support)], folders = purge ? supports : supports.map((folder) => join(folder, "runtime"));
+    const folders = purge ? supports : supports.map((folder) => join(folder, "runtime"));
     const scripts = supports.map((folder) => join(folder, "runtime", "cli-")); // Script installs keep their programs, unless everything goes.
     const isScript = (row) => !purge && scripts.some((start) => pathKey(row.ExecutablePath ?? "", "win32").startsWith(pathKey(start, "win32")));
     const ended = new Map(), turns = new Set(chats.map(identity));
+    let tries = 0;
     for (const until = now() + END_MS; ; pause(300)) {
       let left;
       try {
@@ -311,9 +337,11 @@ export function uninstall({ support, labels, manager, payload, system, drain = f
         left = listed.filter((row) => !above.has(identity(row)) && startedMs(row) !== null && !isScript(row) && (turns.has(identity(row)) || hosted.has(identity(row)) || isOurs(row, folders, supports)));
       } catch (error) { report.stayed.push({ path: "running programs", reason: error.message }); break; }
       if (left.length === 0) break;
-      if (now() >= until) { report.stayed.push(...left.map((row) => ({ path: `process ${row.ProcessId} (${row.Name})`, reason: "it did not end" }))); break; }
+      // On a slow PC one look can take longer than END_MS, so nobody gives up before the processes were ended once.
+      if (now() >= until && tries > 0) { report.stayed.push(...left.map((row) => ({ path: `process ${row.ProcessId} (${row.Name})`, reason: "it did not end" }))); break; }
       // SECURITY: endProcesses asks for the start time again right before it ends anything (CWE-367).
       manager.endProcesses(left.map((row) => ({ pid: row.ProcessId, started: row.Started })), ctx);
+      tries += 1;
       for (const row of left) ended.set(identity(row), row);
     }
     const stayed = new Set(report.stayed.map((one) => one.path));
@@ -326,11 +354,18 @@ export function uninstall({ support, labels, manager, payload, system, drain = f
   /** Deletes the program copies in runtime\, except those that `keep` names, and what broken copies left there. */
   function removeRuntimes(keep) {
     const folder = join(support, "runtime");
+    // SECURITY: the app never makes a link here, so what is behind it is not this program's (CWE-59).
+    if (isLink(folder)) {
+      if (!script && removeFrom("runtime")) report.notes.push("runtime was a link to another folder. Only the link was deleted.");
+      return;
+    }
     for (const name of names(folder)) {
       const rt = join(folder, name);
-      if (name.startsWith(".staging-") || name.startsWith(ASIDE)) { removeFrom("runtime", name); continue; }
+      if (isLeftoverCopy(name)) { removeFrom("runtime", name); continue; }
       if (!lstatSync(rt, { throwIfNoEntry: false })?.isDirectory()) continue; // A file or a link: not a program copy.
       if (keep(name)) { report.kept.push({ what: name.startsWith("cli-") ? "Program copy of an install from the source code" : "Program copy that is in use", path: rt, ...sizeOf(rt) }); continue; }
+      // A folder that somebody else put here. An empty one holds nothing to lose.
+      if (!purge && names(rt).length > 0 && !isProgramCopy(rt)) { report.kept.push({ what: "Folder in runtime that is no program copy", path: rt, ...sizeOf(rt) }); continue; }
       const { state, stayed } = removeRuntime(rt, options);
       report.stayed.push(...stayed);
       if (state === "deleted") report.runtimes.push(name);
@@ -444,5 +479,5 @@ export function asText(report, { env = process.env, home = homedir() } = {}) {
     add(report.ok ? "Done." : "Not finished.");
   }
   // SECURITY: last, for every line: no control character, nothing that looks like a token (CWE-117, CWE-532).
-  return lines.map((line) => `${shown(line).replace(/[0-9a-f]{64,}/gi, "<removed>").replace(/[^\x20-\x7e]/g, "?")}\r\n`).join("");
+  return lines.map((line) => `${shown(line).replace(/[\r\n\t]+/g, " ").replace(/[0-9a-f]{64,}/gi, "<removed>").replace(/[^\x20-\x7e]/g, "?")}\r\n`).join("");
 }

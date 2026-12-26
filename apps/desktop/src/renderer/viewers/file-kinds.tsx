@@ -4,7 +4,6 @@
 // To add a kind: import it and add it to FILE_KINDS (lane I: LaTeX). Define view Components as
 // function declarations: this module sits in an import cycle (panels.ts -> here -> MarkdownView ->
 // links.ts -> panels.ts), and only hoisted functions are safe to reference while it evaluates.
-import { offHere } from "@kairos/domain/platform-features";
 import { HtmlView } from "./HtmlView.js";
 import { ImageInfoView, ImageView } from "./ImageView.js";
 import { LATEX_KIND } from "./latex-kind.js";
@@ -20,7 +19,7 @@ export const MARKDOWN_KIND: FileKind = {
 
 export const HTML_KIND: FileKind = {
   id: "html", label: "HTML", extensions: ["html", "htm"],
-  views: [{ id: "rendered", label: "Rendered", Component: HtmlView, off: () => offHere("html_preview") }, { id: "source", label: "Source", Component: SourceView }],
+  views: [{ id: "rendered", label: "Rendered", Component: HtmlView }, { id: "source", label: "Source", Component: SourceView }],
 };
 
 export const IMAGE_KIND: FileKind = {

@@ -152,8 +152,7 @@ fn main() {
     }
     let panic_log = log.clone();
     std::panic::set_hook(Box::new(move |info| {
-        let message: String = info.to_string().chars().take(300).collect();
-        panic_log.write("internal_error", json!({ "message": message }));
+        panic_log.write("internal_error", json!({ "message": loggable(&info.to_string()) }));
         std::process::exit(EXIT_INTERNAL);
     }));
     let schemas = schema::Schemas::load().unwrap_or_else(|e| die(log_file(), EXIT_INTERNAL, &e));

@@ -103,6 +103,9 @@ function stderrIsFile(): boolean {
 }
 
 if (options.version) {
+  // The installers ask for the version to prove that every part of a new runtime loads, before they put it in
+  // place (scripts/install-cli.mjs, apps/desktop/scripts/package-linux.mjs). A missing part ends this with an error.
+  await import("./daemon.js");
   console.log(`kairosd ${manifest.version}`);
   process.exit(EXIT.clean);
 }

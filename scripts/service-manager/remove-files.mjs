@@ -44,6 +44,20 @@ export function isWithin(folder, path, platform = process.platform) {
 export const reasonOf = (error) => (LOCKED.has(error.code) ? "another program uses it, or access is denied" : `error ${error.code ?? "unknown"}`);
 
 /**
+ * The real path of the folder that `target` is in, or why `target` must be left alone.
+ * SECURITY: a link between `root` and `target` leads into a folder that is not this program's (CWE-59).
+ *
+ * @returns {{ path?: string, gone?: boolean, reason?: string }} `gone` when there is no such folder
+ */
+function parentOf(target, root, platform, fs) {
+  if (!isWithin(root, target, platform) || pathKey(root, platform) === pathKey(target, platform)) throw new Error("only something inside the given folder can be deleted");
+  try {
+    const relative = pathKey(dirname(target), platform).slice(pathKey(root, platform).length), path = fs.realpath(dirname(target));
+    return pathKey(path, platform) === `${pathKey(fs.realpath(root), platform)}${relative}` ? { path } : { reason: "it is reached through a link" };
+  } catch (error) { return error.code === "ENOENT" ? { gone: true } : { reason: reasonOf(error) }; }
+}
+
+/**
  * Deletes a file or a folder with everything in it.
  *
  * @param {string} target what to delete; it must lie in `root`
@@ -52,7 +66,9 @@ export const reasonOf = (error) => (LOCKED.has(error.code) ? "another program us
  */
 export function removeTree(target, { root, platform = process.platform, system = {}, retryMs = RETRY_MS }) {
   const fs = { ...defaults, ...system };
-  if (!isWithin(root, target, platform) || pathKey(root, platform) === pathKey(target, platform)) throw new Error("only something inside the given folder can be deleted");
+  const parent = parentOf(target, root, platform, fs);
+  if (parent.gone) return [];
+  if (parent.reason) return [{ path: target, reason: parent.reason }];
   let stayed;
   const stays = (path, reason, again = false) => { stayed.push({ path, reason, again }); return false; };
   const attempt = (path, action) => {
@@ -77,18 +93,9 @@ export function removeTree(target, { root, platform = process.platform, system =
     const gone = names.map((name) => remove(join(path, name), join(real, name)));
     return gone.every(Boolean) && attempt(path, fs.rmdir);
   };
-  let realParent;
-  try {
-    const relative = pathKey(dirname(target), platform).slice(pathKey(root, platform).length);
-    realParent = fs.realpath(dirname(target));
-    if (pathKey(realParent, platform) !== `${pathKey(fs.realpath(root), platform)}${relative}`) return [{ path: target, reason: "it is reached through a link" }];
-  } catch (error) {
-    if (error.code === "ENOENT") return [];
-    return [{ path: target, reason: reasonOf(error) }];
-  }
   for (const until = fs.now() + retryMs; ; fs.pause(RETRY_PAUSE_MS)) {
     stayed = [];
-    if (remove(target, join(realParent, basename(target)))) return [];
+    if (remove(target, join(parent.path, basename(target)))) return [];
     if (!stayed.some((entry) => entry.again) || fs.now() >= until) return stayed.map(({ path, reason }) => ({ path, reason }));
   }
 }
@@ -102,6 +109,10 @@ export function removeTree(target, { root, platform = process.platform, system =
  */
 export function removeRuntime(rt, options) {
   const fs = { ...defaults, ...options.system };
+  // SECURITY: asked before the new name is given, which would already change a folder that is not ours (CWE-59).
+  const parent = parentOf(rt, options.root, options.platform, fs);
+  if (parent.gone) return { state: "deleted", stayed: [] };
+  if (parent.reason) return { state: "in use", stayed: [{ path: rt, reason: parent.reason }] };
   const aside = join(dirname(rt), `${ASIDE}${basename(rt)}-${randomBytes(4).toString("hex")}`);
   for (const until = fs.now() + (options.retryMs ?? RETRY_MS); ; fs.pause(RETRY_PAUSE_MS)) {
     try { fs.rename(rt, aside); break; } catch (error) {

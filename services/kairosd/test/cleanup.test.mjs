@@ -19,7 +19,7 @@ import { after, describe, test } from "node:test";
 import { DOMAIN_HANDLER_MODULE } from "@kairos/domain";
 import { RepoMutex, branchName, taskSlug, trashManifestPath, trashPath, utcStamp, worktreePath } from "@kairos/git";
 import { UUID_V7, openStorage, uuidv7 } from "@kairos/storage";
-import { CLEANUP_HANDLER_MODULE, CleanupRuntime, InjectedCrash } from "../dist/cleanup/runtime.js";
+import { CLEANUP_HANDLER_MODULE, CleanupRuntime, InjectedCrash, inside } from "../dist/cleanup/runtime.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { MACHINE, TEST_MODULE, meta } from "./identity-helpers.mjs";
 import { createBody, fakeHost, kspCode, makePipeline, migrationsWithPending, seedRepo } from "./launch-helpers.mjs";
@@ -490,4 +490,15 @@ cleanupCase("task trigger: cleanupTask previews and executes; the sweep finds a 
   assert.equal(execFileSync(GIT_PATH, ["for-each-ref", "refs/heads/kairos/"], { cwd: f.repo.primary, encoding: "utf8" }), "", "both merged branches are gone");
   assert.equal(MACHINE.length > 0, true);
 });
+});
+
+test("KWB-18: a live terminal below a worktree is seen with Windows paths too, so its worktree is not deleted", () => {
+  const wt = "C:\\Users\\dev\\repo\\.worktrees\\KAI-1\\a";
+  for (const cwd of [wt, `${wt}\\src`, `${wt}\\`, "c:\\users\\DEV\\repo\\.worktrees\\kai-1\\A\\src", "C:/Users/dev/repo/.worktrees/KAI-1/a/src", `${wt}\\src\\..\\lib`]) assert.equal(inside(cwd, wt, "win32"), true, cwd);
+  // A neighbour whose name only starts the same, a folder above, and a path that climbs out.
+  for (const cwd of [`${wt}b`, "C:\\Users\\dev\\repo", `${wt}\\..\\b`, "D:\\Users\\dev\\repo\\.worktrees\\KAI-1\\a", ""]) assert.equal(inside(cwd, wt, "win32"), false, cwd);
+  // Elsewhere it is an exact comparison, as before.
+  assert.equal(inside("/r/.worktrees/K/a/src", "/r/.worktrees/K/a", "linux"), true);
+  assert.equal(inside("/r/.worktrees/K/A", "/r/.worktrees/K/a", "darwin"), false);
+  assert.equal(inside("/r/.worktrees/K/ab", "/r/.worktrees/K/a", "linux"), false);
 });

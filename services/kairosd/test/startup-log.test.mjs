@@ -1,11 +1,13 @@
 // KWB-16: a kairosd that ends by itself leaves the reason in logs/kairosd.log. A Windows task has no
 // stderr file, so each failing start here runs with its output closed, as it is there.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { failureLine, recordFailure } from "../dist/log.js";
+import { layoutFor } from "../dist/paths.js";
+import { assessCrashLoop, CRASH_LIMIT } from "../dist/state.js";
 import { MAIN, tempSupport } from "./helpers.mjs";
 
 const logOf = (support) => join(support, "logs", "kairosd.log");
@@ -48,18 +50,30 @@ test("an argument kairosd does not know is in the log when a service started it"
   assert.match(line.message, /unknown argument --from-a-newer-version/);
 });
 
-test("a part that cannot be loaded is a failed start with its reason, not silence", { timeout: 60_000 }, async (t) => {
-  // A copy of kairosd without daemon.js, the shape of an install that lost a file.
-  const support = tempSupport(t);
+/** The main.js of a copy of kairosd without daemon.js, the shape of an install that lost a file. */
+function incompleteCopy(support) {
   const copy = join(dirname(support), "kairosd");
   const source = join(dirname(MAIN), "..");
   cpSync(join(source, "dist"), join(copy, "dist"), { recursive: true, filter: (path) => path !== join(source, "dist", "daemon.js") });
   cpSync(join(source, "package.json"), join(copy, "package.json"));
   symlinkSync(join(source, "node_modules"), join(copy, "node_modules"), "junction");
-  assert.equal(await runSilent(t, ["--support", support], join(copy, "dist", "main.js")), 70);
+  return join(copy, "dist", "main.js");
+}
+
+test("a part that cannot be loaded is a failed start with its reason, not silence", { timeout: 60_000 }, async (t) => {
+  const support = tempSupport(t);
+  assert.equal(await runSilent(t, ["--support", support], incompleteCopy(support)), 70);
   const [line] = events(support);
   assert.equal(line.event, "startup.failed");
   assert.match(line.message, /daemon\.js/);
+});
+
+test("--version fails when a part is missing, because the installers prove a new runtime with it", { timeout: 60_000 }, (t) => {
+  const main = incompleteCopy(tempSupport(t));
+  const asked = spawnSync(process.execPath, [main, "--version"], { encoding: "utf8" });
+  assert.notEqual(asked.status, 0);
+  assert.equal(asked.stdout, "");
+  assert.match(asked.stderr, /daemon\.js/);
 });
 
 test("no log of a good or a refused start holds a token", { timeout: 60_000 }, async (t) => {
@@ -82,6 +96,23 @@ test("no log of a good or a refused start holds a token", { timeout: 60_000 }, a
     const text = readFileSync(join(support, "logs", name), "utf8");
     for (const token of tokens) assert.equal(text.includes(token), false, `${name} holds a token`);
   }
+});
+
+test("the window names the right files for a kairosd that is locked after crashes", (t) => {
+  // apps/desktop/src-tauri/src/lifecycle/daemon.rs reads kairosd.fault and tells the person to delete kairosd.crash-count.
+  const support = tempSupport(t);
+  const run = join(support, "run");
+  mkdirSync(run, { recursive: true, mode: 0o700 });
+  const layout = layoutFor(support);
+  writeFileSync(layout.epoch, "1");
+  const minute = 60_000;
+  let now = Date.now();
+  // One start a minute, as the Windows task does it: the lock never ends by itself.
+  const locked = Array.from({ length: 60 }, () => assessCrashLoop(layout, (now += minute)).faulted);
+  assert.deepEqual([locked.indexOf(true), locked.slice(4).every(Boolean)], [CRASH_LIMIT - 1, true]);
+  assert.ok(existsSync(join(run, "kairosd.fault")));
+  rmSync(join(run, "kairosd.crash-count"));
+  assert.equal(assessCrashLoop(layout, now + minute).faulted, false);
 });
 
 test("a failure line is one line, hides what looks like a token, and has a limit", () => {

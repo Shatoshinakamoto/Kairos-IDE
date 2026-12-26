@@ -336,6 +336,9 @@ export function uninstallCommand(flags, { scriptPath = fileURLToPath(import.meta
     const unknown = flags.find((flag) => !UNINSTALL_FLAGS.includes(flag));
     if (unknown !== undefined) throw new UsageError(`unknown option ${unknown}. Usage: kairos-services uninstall [--drain | --force] [--purge-data] [--text]`);
     support ??= dataFolder(env, home, platform);
+    // The tasks name the default folder as inDefaultFolder writes it. Another path to the same folder would not find the running services.
+    const standard = defaultSupportFor(platform, env, home);
+    if (samePlace(support, standard, platform)) support = standard;
     const payload = dirname(dirname(scriptPath));
     const kairos = (args, runtimes) => {
       // The installed program speaks the services' language; this command's own can be newer or older.
@@ -345,7 +348,7 @@ export function uninstallCommand(flags, { scriptPath = fileURLToPath(import.meta
       return run(cli.command, cli.args, 30_000);
     };
     // SECURITY: the user's own services are removed only together with the user's own data folder (labelsForLayout refuses otherwise).
-    const labels = labelsForLayout({ support }, env, home, defaultSupportFor(platform, env, home));
+    const labels = labelsForLayout({ support }, env, home, standard);
     report = uninstall({ support, labels, manager, payload, system: { kairos, ...system }, drain: flags.includes("--drain"), force: flags.includes("--force"), purge: flags.includes("--purge-data"), env, home });
   } catch (error) {
     const usage = error instanceof UsageError || error instanceof Refusal;

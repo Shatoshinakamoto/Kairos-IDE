@@ -183,7 +183,7 @@ test("a paused agent says so, by the user or by Kairos", () => {
   assert.equal(pausedText(cause("user"), now), "paused · 5 min");
   assert.equal(pausedText(cause("kairos"), now), "paused by Kairos · 5 min");
   assert.equal(endCauseText(cause("user")), "Paused; press Play to continue");
-  assert.equal(endCauseText(cause("kairos")), "Paused by Kairos; it resumes when Kairos restarts");
+  assert.equal(endCauseText(cause("kairos")), "Paused by Kairos; press Play to continue");
   assert.equal(pausedCause(live({ end_cause: cause("user") })), null, "a live session is not paused");
   assert.equal(pausedCause(asleep({ end_cause: { reason: "idle_exit", idle_minutes: 5, idle_since: PAUSED_AT } })), null);
   const html = row(new FakeBridge(), asleep({ end_cause: cause("user") }));

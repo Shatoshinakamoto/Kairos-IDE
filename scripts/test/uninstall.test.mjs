@@ -3,7 +3,7 @@
 // docs/fork/commands/kairos-services.md lists the checks that need a real Windows PC.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { placeKairosServices } from "../cli-runtime.mjs";
@@ -11,7 +11,7 @@ import { IDENTITY } from "../fork-identity.mjs";
 import { uninstallCommand } from "../kairos-services.mjs";
 import { pathKey } from "../service-manager/remove-files.mjs";
 import { ancestors, asText, chatTurns, dangerousFolder, dataFolder, descendants, EXIT, sizeText, uninstall } from "../service-manager/uninstall.mjs";
-import { LABELS } from "../service-units.mjs";
+import { LABELS, labelsFor } from "../service-units.mjs";
 import { fakeWindows, filetime, TOKEN } from "./fake-windows.mjs";
 
 const run = (pc, options = {}) => uninstall({ support: pc.support, labels: LABELS, manager: pc.manager, payload: pc.payload, system: pc.system, env: pc.env, home: pc.home, ...options });
@@ -121,7 +121,7 @@ test("an answer that is not readable counts as no answer", (t) => {
 
 test("without a list of processes nothing is changed, and what Windows said is not repeated", (t) => {
   const pc = fakeWindows(t).installed();
-  for (const answer of [{ code: 1, out: "secret-command-line" }, { code: 0, out: "secret-command-line" }, { code: 0, out: "" }]) {
+  for (const answer of [{ code: 1, out: "secret-command-line" }, { code: 0, out: "secret-command-line" }, { code: 0, out: "" }, { code: 0, out: "[]" }, { code: 0, out: '[{"ProcessId":4,"Name":"System"}]' }]) {
     pc.listFails = answer;
     const report = run(pc, { force: true });
     assert.equal(report.code, EXIT.incomplete);
@@ -364,6 +364,37 @@ test("no link is followed out of the data folder", (t) => {
   assert.equal(readFileSync(join(outside, "deep", "precious.txt"), "utf8"), "mine");
 });
 
+test("a runtime folder that leads elsewhere loses only the link, and nothing behind it is renamed", (t) => {
+  for (const purge of [false, true]) {
+    const pc = fakeWindows(t, { files: { ...DATA, "run/install.id": "a".repeat(32) } });
+    const outside = join(pc.base, "work");
+    mkdirSync(join(outside, "src"), { recursive: true });
+    writeFileSync(join(outside, "src", "precious.txt"), "mine");
+    pc.link("runtime", outside);
+    const report = run(pc, { purge });
+    assert.deepEqual([report.code, report.stayed], [EXIT.done, []]);
+    assert.equal(readFileSync(join(outside, "src", "precious.txt"), "utf8"), "mine");
+    assert.equal(lstatSync(pc.path("runtime"), { throwIfNoEntry: false }), undefined);
+    if (!purge) assert.match(text(pc, report), /Note: runtime was a link to another folder\. Only the link was deleted\./);
+  }
+});
+
+test("a folder in runtime that is no program copy stays, and a runtime folder alone proves nothing", (t) => {
+  // A repository that somebody named as the data folder by mistake.
+  const repository = fakeWindows(t, { files: { "runtime/src/main.c": "mine", "data/x": "mine", ".git/HEAD": "ref" } });
+  const untouched = run(repository, { purge: true, force: true });
+  assert.equal(untouched.code, EXIT.done);
+  assert.match(text(repository, untouched), /does not look like this program's/);
+  for (const name of ["runtime/src/main.c", "data/x", ".git/HEAD"]) assert.ok(repository.has(name), name);
+
+  const pc = fakeWindows(t, { files: { "runtime/my tools/x.js": "mine", "runtime/my tools/manifest.json": "{}" } }).installed();
+  mkdirSync(pc.path("runtime", "0.1.0-fork.1+empty"));
+  const report = run(pc);
+  assert.deepEqual([report.code, report.runtimes.sort()], [EXIT.done, ["0.1.0-fork.1+empty", "0.1.0-fork.5+abc"]]);
+  assert.deepEqual(readdirSync(pc.path("runtime")), ["my tools"]);
+  assert.match(text(pc, report), /Folder in runtime that is no program copy: 6 bytes/);
+});
+
 test("a run folder that leads elsewhere is left alone", (t) => {
   const pc = fakeWindows(t);
   const outside = join(pc.base, "work");
@@ -387,6 +418,54 @@ test("a data folder that the user moved behind a link is cleaned there", (t) => 
   const report = run(pc, { purge: true });
   assert.deepEqual([report.code, pc.processes.has(helper)], [EXIT.done, false]);
   assert.ok(!existsSync(moved) && !existsSync(pc.support));
+});
+
+test("a terminal host that names the data folder by its real path is not ended without a yes", (t) => {
+  const pc = fakeWindows(t, { files: DATA }).installed();
+  for (const unit of ["coordinator", "host"]) pc.end(pc.unit(unit));
+  pc.tasks.get(LABELS.coordinator).on = false;
+  const moved = join(pc.base, "D", "KairosFork");
+  mkdirSync(join(pc.base, "D"));
+  renameSync(pc.support, moved);
+  pc.link("", moved);
+  const host = pc.start({ exe: join(moved, "runtime", "0.1.0-fork.5+abc", "kairos-pty", "kairos-pty.exe"), args: ["--token-file", join(moved, "run", "pty.token")] });
+  const report = run(pc);
+  assert.deepEqual([report.code, report.refused], [EXIT.noAnswer, true]);
+  assert.ok(report.reason.includes(`(process ${host})`));
+  assert.ok(pc.processes.has(host) && pc.tasks.size === 2);
+  assert.equal(run(pc, { force: true }).code, EXIT.done);
+  assert.ok(!pc.processes.has(host));
+});
+
+test("the real path of the default folder means the default folder", (t) => {
+  const pc = fakeWindows(t, { files: DATA }).installed();
+  const moved = join(pc.base, "D", "KairosFork");
+  mkdirSync(join(pc.base, "D"));
+  renameSync(pc.support, moved);
+  pc.link("", moved);
+  pc.agent("s1");
+  const { code, output } = uninstallCommand([], { scriptPath: join(pc.payload, "bin", "kairos-services.js"), env: pc.env, home: pc.home, platform: "win32", support: moved, system: pc.system });
+  assert.equal(code, EXIT.agents, "the services were found by the folder that their tasks name");
+  assert.equal(JSON.parse(output).support, pc.support);
+});
+
+test("a drill that forgot its own data folder does not touch the real one", (t) => {
+  const pc = fakeWindows(t, { files: DATA }).installed();
+  const labels = labelsFor("dev.drill");
+  const report = run(pc, { labels, force: true, purge: true });
+  assert.deepEqual([report.code, report.refused], [EXIT.usage, true]);
+  assert.match(report.reason, /belongs to the services that are installed without KAIROS_SERVICE_LABEL_PREFIX/);
+  assert.ok(kept(pc) && pc.unit("coordinator") && pc.unit("host") && pc.has("run", "ksp.token"));
+  pc.tasks.clear(); // On a PC without the real services a drill can use the default folder.
+  assert.equal(run(pc, { labels, force: true }).code, EXIT.done);
+});
+
+test("on a slow PC leftover processes are ended before anybody gives up", (t) => {
+  const pc = fakeWindows(t).installed();
+  const helper = pc.start({ exe: pc.path("runtime", "0.1.0-fork.5+abc", "node", "bin", "node.exe"), args: ["x.js"] });
+  pc.listTakes = 25_000;
+  const report = run(pc);
+  assert.deepEqual([report.code, report.processes, pc.processes.has(helper)], [EXIT.done, 1, false]);
 });
 
 test("a purge that was cut off knows the folder again, and an open empty folder goes the next time", (t) => {
@@ -448,6 +527,7 @@ test("no token, no control character and no user name reaches the text or the lo
     assert.ok(!shown.includes(TOKEN) && !shown.includes("\u001b"));
     assert.match(shown, /^[\x20-\x7e\r\n]*$/);
     assert.ok(shown.split("\r\n").every((line) => !line.includes("\n")));
+    assert.ok(!shown.includes("??"), "a line break in a message becomes a space");
     assert.ok(!shown.includes(pc.home));
   }
 });

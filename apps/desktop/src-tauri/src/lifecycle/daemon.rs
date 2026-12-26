@@ -9,9 +9,10 @@ use std::io::Write;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -299,7 +300,9 @@ fn start_and_log(
     desktop_log::record(logs, "start.end", end);
     if status.state == DaemonState::Failed {
         let text = status.remediation.take().unwrap_or_default();
-        status.remediation = Some(format!("{text} The log is {}.", desktop_log::path_in(logs).display()));
+        // A reason can end with a path or a command, which must not run into the next sentence.
+        let stop = if text.ends_with('.') { "" } else { "." };
+        status.remediation = Some(format!("{text}{stop} The log is {}.", desktop_log::path_in(logs).display()));
     }
     status
 }
@@ -321,6 +324,7 @@ fn start_steps(
         started_by,
         elapsed_ms: started.elapsed().as_millis() as u64,
     };
+    let locked_before = crash_lock(endpoint);
     let by;
     // A kairosd started just now answers "recovering" until its startup ends.
     let mut recovering = None;
@@ -362,15 +366,28 @@ fn start_steps(
     if let Some(status) = recovering {
         return status;
     }
-    desktop_log::record(logs, "start.no_answer", json!({ "reason": last, "ms": asked.elapsed().as_millis() as u64 }));
-    failed(
+    let locked = crash_lock(endpoint).filter(|now| Some(*now) != locked_before).is_some();
+    desktop_log::record(logs, "start.no_answer", json!({ "reason": last, "crash_lock": locked, "ms": asked.elapsed().as_millis() as u64 }));
+    let why = logs.join("kairosd.log");
+    let text = if locked {
+        // Each failed start in the ten minutes renews the lock, and on Windows the task starts kairosd every
+        // minute, so Retry alone never ends it. A missing count reads as zero (services/kairosd/src/state.ts).
         format!(
-            "The services were started, but they did not answer within {} seconds. Why is usually in {}.",
-            timings.deadline.as_secs(),
-            endpoint.layout.logs.join("kairosd.log").display()
-        ),
-        Some(by),
-    )
+            "The services crashed several times in a short time, so they no longer start. Why is usually in {}. To let them start again, delete the file {} and press Retry.",
+            why.display(),
+            endpoint.layout.run.join("kairosd.crash-count").display()
+        )
+    } else {
+        format!("The services were started, but they did not answer within {} seconds. Why is usually in {}.", timings.deadline.as_secs(), why.display())
+    };
+    failed(text, Some(by))
+}
+
+/// When kairosd last refused to start because it had crashed too often (`assessCrashLoop` in
+/// services/kairosd/src/state.ts), or `None`. The marker stays after a good start, so only one
+/// that changed while this start ran says something about it.
+fn crash_lock(endpoint: &Endpoint) -> Option<SystemTime> {
+    std::fs::metadata(endpoint.layout.run.join("kairosd.fault")).and_then(|marker| marker.modified()).ok()
 }
 
 /// Text of another program or of the system, for the window: one line, no control characters, not endless.
@@ -382,11 +399,42 @@ fn shown(text: &str) -> String {
 
 /// `ensure_started`, one at a time in this app, because every window asks. Staging deletes the
 /// partial copies it finds, so a second start would delete the first one's. The second caller
-/// waits, then finds kairosd running.
+/// waits, then finds kairosd running, or hears why the start it waited for failed.
 pub fn ensure_started_once(endpoint: &Endpoint, find_starter: impl FnOnce() -> Result<Box<dyn Starter>, String>, timings: Timings) -> DaemonStatus {
-    static STARTING: Mutex<()> = Mutex::new(());
-    let _one = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
-    ensure_started(endpoint, find_starter, timings)
+    static STARTS: OneAtATime = OneAtATime::new();
+    STARTS.run(|| ensure_started(endpoint, find_starter, timings))
+}
+
+/// Runs one start at a time and hands a failure on to everybody who waited for that start (KWB-13).
+/// Without this, a Retry pressed while a start still ran repeated all of it, up to the helper's full
+/// time. The window counts only the newest attempt's failure, so the reason came minutes late, or
+/// never for somebody who kept pressing Retry.
+struct OneAtATime {
+    /// How many starts have ended.
+    ended: AtomicU64,
+    /// Held while a start runs. How the last one failed, or `None` when it did not.
+    failed: Mutex<Option<DaemonStatus>>,
+}
+
+impl OneAtATime {
+    const fn new() -> Self {
+        Self { ended: AtomicU64::new(0), failed: Mutex::new(None) }
+    }
+
+    fn run(&self, start: impl FnOnce() -> DaemonStatus) -> DaemonStatus {
+        // Read before the wait: only a start that ended after this caller asked is an answer to it.
+        let before = self.ended.load(Ordering::SeqCst);
+        let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.ended.load(Ordering::SeqCst) != before
+            && let Some(status) = &*failed
+        {
+            return status.clone();
+        }
+        let status = start();
+        *failed = (status.state == DaemonState::Failed).then(|| status.clone());
+        self.ended.fetch_add(1, Ordering::SeqCst);
+        status
+    }
 }
 
 /// Picks how to start kairosd for this endpoint (section 8 step 3).

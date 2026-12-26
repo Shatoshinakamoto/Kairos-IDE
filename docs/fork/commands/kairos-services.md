@@ -53,9 +53,9 @@ There are no short forms. An unknown option stops the command before it does any
 |---|---|---|
 | 0 | Done. Also when there was nothing to do | Done |
 | 1 | Something could not be removed or found out. The text says what. Running it again is safe | An error |
-| 2 | Wrong option, or a data folder that is not allowed. Nothing was changed | not used |
+| 2 | Wrong option, or a data folder that is not allowed (also when a test names its own services but not its own data folder). Nothing was changed | not used |
 | 3 | Agents, terminals or chat answers are running. Nothing was changed. Ask the user, then use `--drain` | Refused: agents run, or the command is in the wrong place. Nothing was changed |
-| 4 | The services do not answer and agents may be running, or agents did not end within the 30 seconds of `--drain`. Everything is still installed. Ask the user, then use `--force` | not used |
+| 4 | The services do not answer and agents may be running, or agents did not end within the 30 seconds of `--drain`. Everything is still installed. Without `--drain` nothing was changed; with it some agents may already have ended. Ask the user, then use `--force` | not used |
 
 ### Output
 
@@ -68,7 +68,7 @@ With `--text` it is plain ASCII with Windows line ends, one thing per line. `uni
 | Variable | Used by | Meaning |
 |---|---|---|
 | `KAIROS_SUPPORT` | `uninstall` | Another data folder. It must be a full path on a drive |
-| `KAIROS_SERVICE_LABEL_PREFIX` | all | Other names for the services, for tests. A data folder other than the default is refused without it, so a test can never replace your own services |
+| `KAIROS_SERVICE_LABEL_PREFIX` | all | Other names for the services, for tests. A data folder other than the default is refused without it, so a test can never replace your own services. `uninstall` also refuses it together with the default data folder while your own services are installed, so a test that forgot `KAIROS_SUPPORT` cannot delete your data |
 | `LOCALAPPDATA`, `USERPROFILE`, `HOME`, `XDG_DATA_HOME` | all | Where the default data folder is |
 | `SystemRoot` | all, on Windows | Where `schtasks.exe` and PowerShell are |
 | `XDG_RUNTIME_DIR` | all, on Linux | Where the services' sockets are |
@@ -81,7 +81,7 @@ No option and no variable takes a password or a token.
 2. It asks kairosd for running agents and looks for chat answers. With any of them it stops with 3 or 4, unless you allowed it to go on.
 3. It ends the agents, then kairosd, then the terminal host. For each service the task is switched off, ended and deleted. When a service does not stop within 15 seconds, its task is switched on again and the text says so, so that nothing is left switched off for good.
 4. It ends what is still there: chat answers, programs that left the terminal host, and programs that run from the program copies.
-5. It deletes both tokens, the task files, the state of the services and the program copies. `run\install.id` stays, because it is this PC's name in the history.
+5. It deletes both tokens, the task files, the state of the services and the program copies. `run\install.id` stays, because it is this PC's name in the history. A folder in `runtime` that holds none of the program's own files stays too and is named. If `runtime` is a link, only the link is deleted.
 6. With `--purge-data` it deletes the known entries of the data folder, then the folder itself if it is empty. Other files stay and are named.
 7. It says what was removed, what stayed and why, and what was kept, with sizes.
 
@@ -98,12 +98,12 @@ The data folder is not trusted: agents, tools and other programs of the same use
 | Threat | Control | References |
 |---|---|---|
 | A process of somebody else is ended | A process counts as ours only by its program file in the program copies (with `--purge-data` anywhere in the data folder), by its own `--support` or `--token-file` option, as a child of the terminal host, or as a chat answer whose id, program and start time all fit | CWE-283 |
-| Windows gives an id to another program between looking and ending | Always id and start time together. A handle is opened first, then the start time is read again, then the process is ended through that handle | CWE-367 |
-| A link in the data folder leads the deletion somewhere else | A link is deleted, never followed. Before a folder is entered its real path is compared with the expected one | CWE-59, CWE-22 |
-| A wrong setting makes it delete a drive or your profile | The root of a drive, your profile, Windows, and every folder around them are refused. A folder without `run\install.id` or `runtime` is left alone. Only known names are deleted | CWE-73 |
-| Agents are ended without your yes | Everything that cannot be found out counts as "agents may be running". Exit codes 3 and 4 change nothing | NIST SI-17 |
+| Windows gives an id to another program between looking and ending | Always id and start time together. A handle is opened first, then the start time is read again, then the process is ended through that handle. Where a company's rules restrict PowerShell there is no handle, and the process is ended right after the comparison | CWE-367 |
+| A link in the data folder leads the deletion somewhere else | A link is deleted, never followed. Before a folder is entered or renamed its real path is compared with the expected one | CWE-59, CWE-22 |
+| A wrong setting makes it delete a drive or your profile | The root of a drive, your profile, Windows, and every folder around them are refused. A folder without `run\install.id` and without a program copy in `runtime` is left alone. Only known names are deleted | CWE-73 |
+| Agents are ended without your yes | Everything that cannot be found out counts as "agents may be running": no answer from kairosd, no list of processes, or a list without this command itself in it. An error in PowerShell ends the query with an error, never with an empty list. A service counts as running also when it names the data folder by its real path | NIST SI-17 |
 | An agent uninstalls the program that runs it, or deletes your history | It refuses to run below the terminal host, kairosd or a chat answer. This stops accidents. An agent has your rights, so it can still delete files by itself | CWE-862 |
-| Tokens, passwords or your user name end up in the report | Command lines and answers of other programs are never repeated. Long hexadecimal text is taken out, your folders are written as `%LOCALAPPDATA%`, and control characters are replaced | CWE-532, CWE-117 |
+| Tokens, passwords or your user name end up in the report | Command lines of running processes are never repeated. Of other programs only the error messages of `schtasks.exe` and PowerShell appear. Long hexadecimal text is taken out, your folders are written as `%LOCALAPPDATA%`, and control characters are replaced | CWE-532, CWE-117 |
 | A file name becomes a command | Programs are started without a shell. PowerShell gets fixed text and digits only | CWE-78 |
 | The log is written into another file through a link | The log is written only when the folder and the file are no links | CWE-59 |
 
@@ -137,6 +137,7 @@ For the uninstaller of the app there is no need to type any of this: "Installed 
 - Started from a program copy in the data folder it cannot delete that copy, because it runs from it. It says so and ends with 1. Use the copy in the program folder.
 - With `KAIROS_SUPPORT` set to a folder that you also use for other things, `--purge-data` deletes everything there with a name that Kairos uses, for example `projects`, `data` and `logs`. Give Kairos a folder of its own.
 - These things stay, because they are not in the data folder: entries that Kairos made in the settings of Claude and other agent programs, the build files of a source install in `%LOCALAPPDATA%\kairos-fork`, and its `kairos` command in `%USERPROFILE%\.local\bin`. The web view's folder is removed by the app's uninstaller.
+- An agent that starts in the few seconds between the question and the stop of kairosd is ended with the terminal host.
 - `remove` does not end chat answers and does not delete tokens. It is meant for people who install from the source code. For the app use `uninstall`.
 - A program that a finished agent left running outside the terminal host is not found, unless it runs from the data folder.
 - Moving the services to the new version after an upgrade is `activate`. Nothing calls it by itself yet (KWB-25), so an upgrade takes effect for the services only after that.
@@ -150,28 +151,33 @@ For the uninstaller of the app there is no need to type any of this: "Installed 
 | "another program uses it, or access is denied" | Close the Kairos window and terminals that are open in the data folder. A virus scanner may still read the files. Then run it again |
 | "Its task is still there and switched off" | Windows refused the last step. Run the command again, or delete the task by hand in Task Scheduler. Both names start with `io.github.shatoshinakamoto.kairos-fork` |
 | "this command runs inside a terminal of Kairos Fork" | Start it from a normal Windows terminal |
-| "The data folder does not look like this program's" | The folder has neither `run\install.id` nor `runtime`. Look at it yourself and delete it by hand if it is yours |
+| "The data folder does not look like this program's" | The folder has neither `run\install.id` nor a program copy in `runtime`. Look at it yourself and delete it by hand if it is yours |
 | "is damaged: it does not hold an install id" | `run\install.id` holds other text. Look at the file. If it is empty, `ensure` repairs it |
+| "schtasks /Change ... failed" with "Access is denied" (in the language of your Windows) | The task belongs to an administrator, for example because Kairos was once started as administrator. Delete the task in Task Scheduler as administrator, then run the command again |
+| "cannot list processes" | PowerShell or the Windows service "Windows Management Instrumentation" is off, broken or blocked by a rule of your company. Nothing was changed. `ensure`, `activate` and `status` need the list too |
+| "PowerShell is restricted on this PC, and the data folder's name has special letters" | A rule of your company restricts PowerShell, and its answer damages letters such as ö. End the agents yourself, delete the two tasks in Task Scheduler, then the data folder's `runtime` |
 | "Task Scheduler does not answer" | The Windows service "Task Scheduler" is off or blocked by a rule of your company |
 
 ## Test evidence
 
 | Tests | What they show |
 |---|---|
-| `scripts/test/uninstall.test.mjs` (46) | The whole uninstall on a PC in memory (`scripts/test/fake-windows.mjs`): tasks, processes, locked files, agents, chat answers, links, half-finished runs, dangerous folders |
-| `scripts/test/remove-files.test.mjs` (9) | Deleting without following links, retries, sizes |
-| `scripts/test/schtasks.test.mjs` (17) | The Windows tasks: stopping, putting back, repair |
+| `scripts/test/uninstall.test.mjs` (52) | The whole uninstall on a PC in memory (`scripts/test/fake-windows.mjs`): tasks, processes, locked files, agents, chat answers, links, half-finished runs, dangerous folders |
+| `scripts/test/remove-files.test.mjs` (10) | Deleting without following links, retries, sizes |
+| `scripts/test/schtasks.test.mjs` (24, one on Windows only) | The Windows tasks: stopping, putting back, repair. The one for Windows runs the real PowerShell commands on a Node that it starts itself |
 | `scripts/test/kairos-services.test.mjs` (19, one on Windows only) | The other commands |
 
 ```
 node --test scripts/test/uninstall.test.mjs scripts/test/remove-files.test.mjs scripts/test/schtasks.test.mjs scripts/test/kairos-services.test.mjs
 ```
 
-On 2026-12-26 they passed on Linux. `uninstall`, `remove-files` and `schtasks` also ran with Node for Windows in Wine. There everything passed except the tests with junctions, which that Wine does not have. The real commands of PowerShell and Task Scheduler have not run yet.
+On 2026-12-26 they passed on Linux. `uninstall`, `remove-files` and `schtasks` also ran with Node for Windows in Wine. There everything passed except the tests with junctions and the one test that needs PowerShell, because that Wine has neither. The two PowerShell commands, which list processes and end one, also ran in PowerShell 7 on Linux, in the normal and in the restricted mode, with a stand-in for the Windows query. They have not run in Windows PowerShell 5.1 yet, and no command has reached a real Task Scheduler.
 
 ### Checks that need a real Windows PC
 
 Use a PC or a virtual machine where Kairos may be removed. `status` means `kairos-services status`.
+
+First run `node --test scripts/test/schtasks.test.mjs scripts/test/remove-files.test.mjs scripts/test/uninstall.test.mjs scripts/test/kairos-services.test.mjs`. It touches no service. Expected: no test fails, and "the real PowerShell lists processes and ends one only with the right start time" is not skipped.
 
 1. Install the app, start it, close the window. Run `uninstall --text`. Expected: exit code 0, both tasks are gone from Task Scheduler, no `kairos-pty.exe` is left in Task Manager, `runtime` is gone, `projects` and `data` are there.
 2. The same with an agent that runs a long command. Expected: exit code 3 and nothing changed. Then `--drain`: exit code 0, and the agent and its command are gone from Task Manager.
@@ -181,3 +187,4 @@ Use a PC or a virtual machine where Kairos may be removed. `status` means `kairo
 6. Move the data folder to another drive, put a junction in its place, start the app, then uninstall with `--purge-data`. Expected: both the junction and the folder are gone.
 7. Switch the task that ends in `.kairosd` off and run `ensure`. Expected: it is switched on, and `status` shows a process id.
 8. With a user name that has a letter such as ö: `uninstall --text`. Expected: `%LOCALAPPDATA%` in place of the folder and no `?` in it.
+9. Start `status` from PowerShell 7 (`pwsh`). Expected: the same answer as from the normal Windows terminal.

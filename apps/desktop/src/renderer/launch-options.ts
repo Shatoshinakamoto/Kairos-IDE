@@ -93,7 +93,7 @@ export type LaunchOptions = { ok: true; options: Record<string, unknown> } | { o
 const fieldKey = (provider: string) => `kairos.launch.${provider}`;
 /** The last value this device launched or relaunched the provider with (Launch and Relaunch share it). */
 export function rememberedField(provider: string): string {
-  const fallback = provider === "generic" ? LAUNCH_DEFAULTS.generic : "";
+  const fallback = provider === "generic" ? shellArgv().join(" ") : "";
   try { return globalThis.localStorage?.getItem(fieldKey(provider)) ?? fallback; }
   catch { return fallback; }
 }
@@ -489,9 +489,16 @@ export function profilePlan(profile: LaunchProfile, choices: LaunchChoices, prom
       return { ok: true, provider: "opencode", options: { argv: flags, ...perms, ...(first === "" ? {} : { start_args: ["--prompt", first] }) } };
     }
     case "claude": return { ok: true, provider: "claude", options: withStart({ argv: flags }) };
-    case "shell": return { ok: true, provider: "generic", options: { argv: ["/bin/zsh", "-l"] } };
+    case "shell": return { ok: true, provider: "generic", options: { argv: shellArgv() } };
   }
 }
+
+/**
+ * What the Shell choice runs on the computer the services run on. SECURITY: on Windows `/bin/zsh` would
+ * mean a folder `bin` on the drive, which other accounts may be able to create (CWE-426). The bare name
+ * is looked up on the user's search path by kairosd (resolve-binary.ts) (KWB-18; choosing a shell is KWB-21).
+ */
+const shellArgv = (): string[] => (remoteHostOs() === "windows" ? ["powershell.exe", "-NoLogo"] : LAUNCH_DEFAULTS.generic.split(" "));
 
 /** KAI-191: the plan for a cluster node. kairosd runs an agent here with the node named in its brief, and a terminal on the node. */
 export function nodePlan<P extends { options: Record<string, unknown> }>(plan: P, node: string | undefined): P {

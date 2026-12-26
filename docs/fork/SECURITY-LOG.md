@@ -2,6 +2,36 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — The uninstall no longer mistakes an error for "nothing runs" (KWB-14, review)
+
+- **Type:** patch
+- **CVE / CWE / advisory:** CWE-636, CWE-754, CWE-59, CWE-73. No CVE
+- **Severity:** not scored. Found in our own review before any release
+- **Affected:** `scripts/service-manager/schtasks.mjs`, `uninstall.mjs`, `remove-files.mjs`, `uninstall` in `scripts/kairos-services.mjs`
+- **What changed:** a failed process query in PowerShell gave an empty list and a success code, so agents could be ended without a question. It now ends with an error, and a list without the command itself is refused. Services that name the data folder by its real path are found. A link in place of `runtime` is checked before anything behind it gets a new name. A folder counts as ours only with `run\install.id` or a real program copy. A test with its own service names cannot delete the data of the installed services
+- **Why it is secure now:** what cannot be found out stops the uninstall (NIST SI-17), and no folder outside the data folder is changed
+- **Verification:** `node --test scripts/test/schtasks.test.mjs scripts/test/uninstall.test.mjs scripts/test/remove-files.test.mjs`. 19 of 19 deliberate faults in the new rules were noticed. The PowerShell commands ran in PowerShell 7 on Linux, not yet in Windows PowerShell 5.1
+
+## 2026-12-26 — A shell on Windows is not started from a folder on the drive (KWB-18, review)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none. CWE-426
+- **Severity:** not scored, no known attack
+- **Affected:** `apps/desktop/src/renderer/launch-options.ts`
+- **What changed:** the choice Shell started `/bin/zsh`, which on Windows means a folder `bin` on the current drive. It now starts `powershell.exe`
+- **Why it is secure now:** `kairosd` looks the program up on your own search path, not in a folder that another account could create
+- **Verification:** `node --test apps/desktop/test/launch-options.test.mjs`. Not yet run on Windows
+
+## 2026-12-26 — A clean-up notices a terminal below a worktree on Windows (KWB-18, review)
+
+- **Type:** patch
+- **CVE / CWE / advisory:** none. CWE-41
+- **Severity:** not scored
+- **Affected:** `services/kairosd/src/cleanup/runtime.ts`
+- **What changed:** paths were compared with `/` only. Now both slashes count, and on Windows upper and lower case do not matter
+- **Why it is secure now:** a worktree is not removed while a terminal works in it (NIST SI-17)
+- **Verification:** `node --test services/kairosd/test/cleanup.test.mjs`. Not yet run on Windows
+
 ## 2026-12-26 — A build cannot name a source it was not made from (KWB-05, review)
 
 - **Type:** hardening
@@ -49,7 +79,7 @@ Newest first. This page belongs to an unofficial fork that is not affiliated wit
 - **Severity:** not scored, changed default
 - **Affected:** sessions.resume_after_restart in services/kairosd/src/core-agents/settings.ts, on every system
 - **What changed:** the default is now off. A value that a user set before is kept
-- **Why secure now:** an agent works with all rights of the account and uses up the user's plan. Nobody has to be at the computer when the services start, so continuing is the user's choice. Every automatic path goes through the one check of this setting
+- **Why secure now:** an agent works with all rights of the account and uses up the user's plan. Nobody has to be at the computer when the services start, so continuing is the user's choice. Every automatic path after a restart goes through the one check of this setting. The end of a pause for a set time does not, because the user ordered it
 - **Verification:** node --test services/kairosd/test/platform-settings.test.mjs services/kairosd/test/restart-daemon.test.mjs apps/desktop/test/restart-settings.test.mjs (no failures)
 
 ## 2026-12-26 — No worktree is deleted without a question where it cannot be brought back (KWB-18)

@@ -27,6 +27,7 @@ import {
   GitError,
   archiveRef,
   checkOwnership,
+  nativePath,
   pathExists,
   samePath,
   slugOfWorktree,
@@ -305,7 +306,17 @@ const review = (code: string, reason: string, observed?: unknown): Review => ({ 
 const isReview = (value: unknown): value is Review => typeof value === "object" && value !== null && "review" in value;
 
 const liveSession = (row: { state: string; ended: string | null; exit_json: string | null }) => row.state === "created" || row.state === "starting" || isLive(row);
-const inside = (dir: string, path: string) => dir === path || dir.startsWith(`${path}/`);
+
+/**
+ * Whether `dir` is `path` or lies below it, by name only (nothing is read from the disk).
+ * SECURITY: this keeps the worktree of a live terminal from being deleted. A terminal's folder can come
+ * with either slash and in any case on Windows, where both name the same folder (KWB-18, KWB-26).
+ */
+export function inside(dir: string, path: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== "win32") return dir === path || dir.startsWith(`${path}/`);
+  return samePath(dir, path, platform) || nativePath(dir, platform).toLowerCase().startsWith(`${nativePath(path, platform).toLowerCase()}\\`);
+}
+
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /** M9 section 7.3 `plan_hash`: SHA-256 of the RFC 8785 JSON of the items sorted by workspace_id, each with its dirty-state hash. */
@@ -806,6 +817,7 @@ export class CleanupRuntime {
         if (!pathExists(r.common_dir)) continue;
         const root = join(r.primary_path, ".worktrees");
         for (const w of await this.#o.git.worktreeList(r.common_dir)) {
+          // KWB-26: only "/" is split here, so on Windows no stray is found and none is deleted.
           const slug = inside(w.path, root) ? w.path.slice(root.length + 1).split("/")[0]! : "";
           if (!slugs.has(slug) || known.has(w.path) || w.locked || w.head === null || !pathExists(w.path) || busy.some((cwd) => inside(cwd, w.path))) continue;
           try {
@@ -1017,7 +1029,7 @@ class Lists {
 
 /** Removes now-empty directories from `path`'s parent up to, not including, `stop`. Never a non-empty one. */
 function removeEmptyParents(path: string, stop: string): void {
-  for (let dir = dirname(path); dir.startsWith(`${stop}/`); dir = dirname(dir)) {
+  for (let dir = dirname(path); dir !== stop && inside(dir, stop); dir = dirname(dir)) {
     try {
       if (readdirSync(dir).length > 0) return;
       rmdirSync(dir);

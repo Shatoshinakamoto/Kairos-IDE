@@ -25,7 +25,7 @@ flowchart TD
   F -->|Retry| B
 ```
 
-**Times.** The copy has no time limit. The helper gets 60 seconds on Windows, because each of its steps asks PowerShell and the Task Scheduler, and 10 seconds elsewhere. The 30 seconds for the answer start only after both, so a slow disk does not use them up. Only one start runs at a time in the program: a second window waits for the first one's start.
+**Times.** The copy has no time limit. The helper gets 60 seconds on Windows, because each of its steps asks PowerShell and the Task Scheduler, and 10 seconds elsewhere. The 30 seconds for the answer start only after both, so a slow disk does not use them up. Only one start runs at a time in the program. A second window, or a **Retry** while a start still runs, waits for that start. If it fails, everybody who waited gets its reason, and nothing is started again until somebody presses Retry after that.
 
 **The pipe name.** On Windows the window talks to `kairosd` through a named pipe whose name contains a random ID. On a first start that ID does not exist until the helper has made it, so the window reads it again afterwards.
 
@@ -56,25 +56,26 @@ In the first three files every line is one JSON object with the time in UTC (`t`
 | `desktop.log` | `start.begin` | The services did not answer (`reason`), so a start begins |
 | | `start.staging` | The copy: `present` (was there already), `staged` (copied now), `failed` with the step and the error, or `no_payload`. `ms` is the time it took |
 | | `start.helper` | The helper: `ok`, or the `error` it gave, and `ms` |
-| | `start.no_answer` | The services were started and did not answer in time |
+| | `start.no_answer` | The services were started and did not answer in time. `crash_lock` says whether `kairosd` refused to start because it had crashed too often |
 | | `start.end` | How it ended: `ready`, `recovering` or `failed`, with the text the window shows |
-| | `app.crash` | The window itself crashed |
+| | `app.crash` | An error in the program's own code, with the place. Usually the window ended with it |
 | `kairosd.log` | `startup.step` | The steps of its start. Step 9 is `ready` |
 | | `startup.failed` | Why it could not start, with its exit code |
 | | `crashed` | An error nobody handled, with the place in the code |
+| | `crash_loop.fault` | It had crashed too often and refused to start, see [Troubleshooting](#troubleshooting) |
 | `kairos-pty.log` | `serving` | It is ready |
 | | `startup_failed` | Why it could not start, with its exit code |
 
-**Opening a page.** Some buttons in the window open a page in your browser. The window may not do that itself. It asks the program, which checks the address against a short fixed list and then hands it to Windows (`ShellExecuteW`), to `/usr/bin/open` on a Mac. The list is unchanged: the Tailscale download page, pages of the Tailscale admin console, and a screen tunnel on this computer.
+**Opening a page.** Some buttons in the window open a page in your browser. The window may not do that itself. It asks the program, which checks the address against a short fixed list and then hands it to Windows (`ShellExecuteW`), to `/usr/bin/open` on a Mac. The list has the entries of the original: the Tailscale download page, pages of the Tailscale admin console, the two Mac apps of Tailscale, and a screen tunnel on this computer. The fork added the links of its [About page](about-and-licences.md): its own source code, the source of one commit in it, and the original program's page.
 
 ## How it is secure
 
 | Threat | Control | Reference |
 |---|---|---|
-| A token ends up in a log that somebody sends along with a question | No code passes a token, the environment or a whole answer to a log. As a second net, every place that writes a failure replaces 64 or more hex characters in a row, the shape of our tokens, with `[hidden]`, before the text is shortened. Tests start the services and search every log for the real tokens | CWE-532, NIST AU-9 |
+| A token ends up in a log that somebody sends along with a question | No code passes a token, the environment or a whole answer to a log. As a second net, all of `desktop.log`, the lines `startup.failed` and `crashed` of `kairosd`, and the lines of the terminal host about a failed start or a crash replace 64 or more hex characters in a row, the shape of our tokens, with `[hidden]`, before the text is shortened. Tests start the services and search every log for the real tokens | CWE-532, NIST AU-9 |
 | Text of another program forges a log line or hides something in a terminal | Every line is JSON. Line breaks, control characters and the characters that turn the reading direction are escaped | CWE-117, NIST AU-3 |
 | A log fills the disk | Every value, line and file has a limit, and old files are dropped | CWE-400 |
-| Other users of the PC read the logs | On Windows the data folder admits only you. On Mac and Linux the files have the mode 0600. `kairosd` refuses a log folder that is a link or belongs to somebody else | CWE-732, CWE-59 |
+| Other users of the PC read the logs | On Windows the data folder admits only you and the system account. On Mac and Linux the files have the mode 0600. `kairosd` refuses a log folder that is a link or belongs to somebody else | CWE-732, CWE-59 |
 | A changed `install.id` sends the window to a foreign pipe | Only 32 lowercase hex characters are accepted as an ID | CWE-20, NIST SI-10 |
 | A helper that hangs, or prints without end, blocks the window | It is ended after its time, and only the first part of its output is kept | CWE-400 |
 | A start that fails halfway leaves the window in a state without a way out | Every state offers Retry, at the latest after 90 seconds | |
@@ -90,7 +91,7 @@ Usually there is nothing to do. When the services do not start:
 1. Read the message in the window. It names the reason and the log file.
 2. Press **Retry**. A start that was only slow then usually finds the services running.
 3. Open the log: press Windows+R, enter `%LOCALAPPDATA%\KairosFork\logs`, and open `desktop.log` with any editor. The newest lines are at the end.
-4. If `start.helper` says `"ok":true` and the services still did not answer, the reason is in `kairosd.log`: look for `startup.failed` or `crashed`.
+4. If `start.helper` says `"ok":true` and the services still did not answer, the reason is in `kairosd.log`: look for `startup.failed`, `crashed` or `crash_loop.fault`.
 
 **Before you send a log to somebody**, read it. It holds no tokens, but it holds folder names, and with them usually your user name. It can also hold the names of projects. SHA-256 sums show up as `[hidden]`, because they look like a token.
 
@@ -112,7 +113,7 @@ None were added. The three Windows calls for opening a page come from `shell32.d
 - If Node.js itself cannot start, for example because its settings file is missing, no code of `kairosd` runs and `kairosd.log` stays silent. The window then says that the services did not answer.
 - When the web view of Windows (WebView2) is missing, no window can appear at all, so there is no message either.
 - The window shows time and not progress: it does not say how much is copied already.
-- After several crashes in a short time `kairosd` stays down on purpose. This page does not change that rule (KWB-24).
+- After five starts within a short time that did not end cleanly, `kairosd` refuses to start. On Windows this lock does not end by itself while you are signed in, because Windows starts `kairosd` every minute and each refused start renews it. The window names the lock and the file to delete. Changing the rule itself is a later step (KWB-24).
 - Two of the targets for opening are Mac apps. On Windows they give an error instead of an app. Phone access, where they are used, is off in this fork's Windows build.
 
 ## Troubleshooting
@@ -124,6 +125,7 @@ None were added. The three Windows calls for opening a page come from `shell32.d
 | "The program files … are incomplete or damaged" | Install the program again. Your projects stay |
 | "… could not set up its services. Details: …" | The details come from the helper. On a work PC the Task Scheduler or PowerShell may be blocked by a rule of your administrator |
 | "The services were started, but they did not answer within 30 seconds" | Look for `startup.failed` in `kairosd.log`, then press Retry |
+| "The services crashed several times in a short time, so they no longer start" | Read in `kairosd.log` why, and solve that first. Then delete the file `kairosd.crash-count` in the folder `run` of your data folder and press Retry. The file holds only a counter |
 | "The running services belong to another version…" | Update the program. The services and your agents keep running meanwhile |
 | `startup.failed` with exit code 20 | Another `kairosd` was running already. This is normal when two starts meet |
 | `startup.failed` with exit code 21 | A folder or its access rights are not as they must be. The message names it |

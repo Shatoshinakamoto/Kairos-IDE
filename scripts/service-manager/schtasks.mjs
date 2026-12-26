@@ -27,6 +27,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { join, win32 } from "node:path";
 import { IDENTITY } from "../fork-identity.mjs";
 import { rtNamedByArguments, serviceArguments } from "../service-units.mjs";
+import { pathKey } from "./remove-files.mjs";
 
 const NAMES = { host: "kairos-pty", coordinator: "kairosd" };
 const STOP_MS = 15_000;
@@ -34,17 +35,37 @@ const SID = /S-1-5-21(?:-\d+){4}|S-1-12-1(?:-\d+){4}/;
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 const system32 = (env = process.env) => win32.join(env.SystemRoot ?? "C:\\Windows", "System32");
-const run = (name, args) => {
-  const result = spawnSync(win32.join(system32(), name), args, { encoding: "utf8", timeout: 60_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+const run = (name, args, env = process.env) => {
+  const result = spawnSync(win32.join(system32(), name), args, { encoding: "utf8", env, timeout: 60_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
   const code = result.error ? -1 : result.status;
   // After a success only the answer itself counts: PowerShell can write progress notes to stderr, which would spoil the JSON.
   return { code, out: (code === 0 ? result.stdout ?? "" : `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? result.error.message : ""}`).trim() };
 };
-const powershell = (script) => run("WindowsPowerShell\\v1.0\\powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$ProgressPreference='SilentlyContinue';${script}`]);
+
+/**
+ * The arguments and the environment for one command in Windows PowerShell 5.1.
+ *
+ * SECURITY: 'Stop' makes every error end the command with exit code 1. Without it a query that fails (WMI is
+ * off or broken) only prints its error, and the command goes on with an empty list and ends with 0: "no
+ * agents run" (fail closed, NIST SI-17).
+ * PSModulePath is left out because a PowerShell 7 above this program puts its own modules there, which 5.1
+ * cannot load. Windows PowerShell then takes its own default (Microsoft's page about_PSModulePath).
+ */
+export function powershellCall(script, env = process.env) {
+  return {
+    args: ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';${script}`],
+    env: Object.fromEntries(Object.entries(env).filter(([name]) => name.toUpperCase() !== "PSMODULEPATH")),
+  };
+}
+function powershell(script) {
+  const { args, env } = powershellCall(script);
+  return run("WindowsPowerShell\\v1.0\\powershell.exe", args, env);
+}
 
 // schtasks prints its state in the user's language and knows no pid, so ask for the processes.
 // Started is the start time as Windows counts it (100 ns since 1601), in digits: JSON would round the number.
-const processList = (filter = "") => `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ConvertTo-Json -Compress @(Get-CimInstance Win32_Process${filter} | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,@{n='Started';e={if($_.CreationDate){$_.CreationDate.ToFileTimeUtc().ToString()}}})`;
+// "?" comes first where PowerShell's constrained mode does not let the encoding be set (see readList).
+export const processList = (filter = "") => `try{[Console]::OutputEncoding=[Text.Encoding]::UTF8}catch{'?'};ConvertTo-Json -Compress @(Get-CimInstance Win32_Process${filter} | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,@{n='Started';e={if($_.CreationDate){$_.CreationDate.ToFileTimeUtc().ToString()}}})`;
 const PROCESSES = processList(" -Filter \"Name='node.exe' or Name='kairos-pty.exe'\"");
 
 /**
@@ -53,13 +74,15 @@ const PROCESSES = processList(" -Filter \"Name='node.exe' or Name='kairos-pty.ex
  * SECURITY: it opens a handle first, which keeps Windows from giving the id away, then asks for the start
  * time again and ends the process through that same handle. A process that is gone or another one is
  * skipped without a word (CWE-367). Throws for anything but digits, so nothing else gets into the command (CWE-78).
+ * PowerShell's constrained mode (AppLocker, App Control) allows no .NET call, so there is no handle and
+ * Stop-Process ends it right after the start time was compared.
  */
 export function endScript(processes) {
   const pairs = processes.map(({ pid, started }) => {
     if (!Number.isSafeInteger(pid) || pid <= 4 || !/^\d{1,20}$/.test(started ?? "")) throw new Error(`process ${Number(pid)} has no known start time, so it was not ended`);
     return `'${pid}:${started}'`;
   });
-  return `foreach($pair in @(${pairs.join(",")})){$id,$start=$pair.Split(':');try{$p=[Diagnostics.Process]::GetProcessById([int]$id);$null=$p.Handle;$row=Get-CimInstance Win32_Process -Filter "ProcessId=$id";if($row -and $row.CreationDate.ToFileTimeUtc() -eq [long]$start){$p.Kill()}}catch{}}`;
+  return `foreach($pair in @(${pairs.join(",")})){$id,$start=$pair.Split(':');$p=$null;try{$p=[Diagnostics.Process]::GetProcessById([int]$id);$null=$p.Handle}catch{$p=$null};try{$row=Get-CimInstance Win32_Process -Filter "ProcessId=$id";if($row -and $row.CreationDate.ToFileTimeUtc() -eq [long]$start){if($p){$p.Kill()}else{Stop-Process -Id $id -Force}}}catch{}}`;
 }
 
 /**
@@ -173,8 +196,11 @@ function installId(ctx) {
 export const repair = (ctx) => { installId(ctx); };
 
 export function available(ctx = {}) {
-  const result = system(ctx).schtasks(["/Query", "/FO", "LIST"]);
-  return result.code === 0 ? { ok: true, reason: null } : { ok: false, reason: `Task Scheduler does not answer (${result.out.split("\n")[0] || `exit ${result.code}`})` };
+  const { schtasks } = system(ctx);
+  const result = schtasks(["/Query", "/FO", "LIST"]);
+  // One damaged task of another program must not count as "no Task Scheduler": an answer about a task of ours is proof enough.
+  const answers = result.code === 0 || Object.values(ctx.labels ?? {}).some((name) => schtasks(["/Query", "/TN", name]).code === 0);
+  return answers ? { ok: true, reason: null } : { ok: false, reason: `Task Scheduler does not answer (${result.out.split("\n")[0] || `exit ${result.code}`})` };
 }
 
 /** The service's own command line, without the console wrapper. */
@@ -240,16 +266,28 @@ export function install(unit, ctx, text = render(unit, ctx)) {
   return path;
 }
 
+/**
+ * The rows of PowerShell's answer. Throws when it cannot be read; the message repeats nothing of it, because
+ * it holds command lines (CWE-532).
+ *
+ * SECURITY: callers replace or remove a service that is not in the list, so an unreadable list must never
+ * look like "nothing runs". After a "?" letters outside ASCII are damaged, so a data folder with such a
+ * letter would never be found (fail closed, NIST SI-17).
+ */
+function readList(listed, ctx) {
+  const damaged = listed.startsWith("?");
+  if (damaged && /[^\x20-\x7e]/.test(ctx.support ?? "")) throw new Error("cannot read the list of processes: PowerShell is restricted on this PC, and the data folder's name has special letters");
+  try { return [JSON.parse(listed.slice(damaged ? 1 : 0))].flat().filter((row) => row !== null && typeof row === "object" && Number.isSafeInteger(row.ProcessId)); } catch { throw new Error("cannot read the list of processes"); }
+}
+
 /** The running process of a unit, { pid, command, started }, in PowerShell's list, matched by the support folder it serves. */
 export function findProcess(unit, ctx, listed) {
-  let rows;
-  // Callers replace a host that is not running, so an unreadable list must not look like "not running".
-  try { rows = JSON.parse(listed); } catch { throw new Error("cannot read the list of processes"); }
-  const path = (text) => win32.normalize(text ?? "").toLowerCase();
+  // A path can be written with a slash at its end or in another case, and a service that is not found counts as stopped.
+  const path = (text) => pathKey(text ?? "", "win32");
   const [flag, value] = unit === "host" ? ["--token-file", join(ctx.support, "run", "pty.token")] : ["--support", ctx.support];
   const program = unit === "host" ? /(^|\\)kairos-pty\.exe$/ : /(^|\\)node\.exe$/;
-  for (const row of [rows].flat()) {
-    const args = splitCommandLine(row?.CommandLine ?? "");
+  for (const row of readList(listed, ctx)) {
+    const args = splitCommandLine(row.CommandLine ?? "");
     if (!program.test(path(args[0])) || path(args[args.indexOf(flag) + 1]) !== path(value) || !args.includes(flag)) continue;
     if (unit === "host" || args.some((arg) => path(arg).endsWith("\\kairosd\\main.js"))) return { pid: row.ProcessId, command: row.CommandLine, started: row.Started ?? null };
   }
@@ -262,7 +300,7 @@ export function status(unit, ctx) {
   const listed = processes();
   // Without the list, "not running" would be a guess, and callers replace a host that is not running.
   if (listed.code !== 0) throw new Error(`cannot list processes: ${listed.out}`);
-  const found = findProcess(unit, ctx, listed.out || "[]");
+  const found = findProcess(unit, ctx, listed.out);
   return { loaded: shown.code === 0, pid: found?.pid ?? null, started: found?.started ?? null, output: [shown.out, found?.command].filter(Boolean).join("\n") };
 }
 
@@ -296,13 +334,18 @@ export function stop(unit, ctx) {
     }
     // Ending the task ends conhost; the service follows when its console closes. Only the service
     // itself is ended here: its children include QChat turns, which outlive a kairosd restart.
-    // Real time counts: each look at the processes can take seconds by itself.
+    // Real time counts: each look at the processes can take seconds by itself. On a slow PC the first one
+    // can take longer than STOP_MS, so nobody gives up before the service was ended once.
+    let asked = false;
     for (const begun = now(); ; ) {
       const { pid, started } = status(unit, ctx), waited = now() - begun;
       running = pid !== null;
       if (!running) break;
-      if (waited >= STOP_MS) throw new Error(`${name} (process ${pid}) did not stop`);
-      if (waited >= 1_000) try { kill(pid, started); } catch { /* it ended meanwhile, or its start time is unknown */ }
+      if (waited >= STOP_MS && asked) throw new Error(`${name} (process ${pid}) did not stop`);
+      if (waited >= 1_000) {
+        asked = true;
+        try { kill(pid, started); } catch { /* it ended meanwhile, or its start time is unknown */ }
+      }
       wait(250);
     }
     if (before.loaded) must(ctx, ["/Delete", "/TN", name, "/F"]);
@@ -328,8 +371,7 @@ export function registeredRuntime(unit, ctx) {
 export function listProcesses(ctx) {
   const listed = system(ctx).allProcesses();
   if (listed.code !== 0) throw new Error("cannot list processes");
-  // SECURITY: an unreadable answer is an error, never "nothing is running". The answer itself holds command lines, so it is not repeated (CWE-532).
-  try { return [JSON.parse(listed.out)].flat().filter((row) => row !== null && typeof row === "object" && Number.isSafeInteger(row.ProcessId)); } catch { throw new Error("cannot read the list of processes"); }
+  return readList(listed.out, ctx);
 }
 
 /** Ends the given processes, [{ pid, started }], and nothing that has their id by now. In parts, because a command line has a length limit. */

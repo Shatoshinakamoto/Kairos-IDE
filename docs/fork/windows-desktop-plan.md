@@ -1,6 +1,6 @@
 # Plan: a Windows desktop build of Kairos
 
-Status: **plan only, no code written.** Dated 2026-12-22, read at commit `70c2dd9b`. The owner of this fork decides whether and how far to go (section 11). "You" on this page means that owner.
+Status: **phases 0 to 2 are being built.** The owner chose a first test installer on 2026-12-22. Section 5 says what is done. The text below was written before the work began, on 2026-12-22, and describes the original at commit `70c2dd9b`. "You" on this page means the owner of this fork. "You" on this page means that owner.
 
 This page belongs to an unofficial fork that is not affiliated with haelyra. It is under the same licence as the rest of the repository, AGPL-3.0-only.
 
@@ -61,7 +61,7 @@ Size: **S** is one or two files, **M** is several files plus new tests, **L** is
 | Copying the services into place checks Unix file permissions (`lifecycle/staging.rs`), so it always fails | A Windows check | M | Phase 2 |
 | LaunchAgents | Exists as Task Scheduler tasks. Needs fixes to timing, updates and crash handling | M | Phases 2, 3 |
 | Folder paths must start with `/` | Windows paths everywhere, also for file links and dropped files | L | Phase 3 |
-| A plain terminal starts `/bin/zsh` (`launch-options.ts:25,487`) | PowerShell, or Command Prompt if you prefer | M | Phase 3 |
+| A plain terminal started `/bin/zsh`. Since 2026-12-26 it starts Windows PowerShell | A choice of another shell, such as PowerShell 7 or Command Prompt | S | Phase 3 |
 | Command+C and Command+A in the terminal (`TerminalView.tsx:865`). Paste comes from the Mac web view | Copy, select all and paste with Windows keys | M | Phase 3 |
 | App shortcuts take Ctrl+K, Ctrl+B, Ctrl+W and Ctrl+1 to 3 away from the terminal, where shells use them | While a terminal has the focus these keys go to the terminal, and the app uses Ctrl+Shift | M | Phase 3 |
 | Agents find the `kairos` command only after a script install | The installed app brings its own command and puts it first on every agent's search path | M | Phase 3 |
@@ -82,7 +82,7 @@ Size: **S** is one or two files, **M** is several files plus new tests, **L** is
 
 | Today | On Windows it needs | Size |
 |---|---|---|
-| Prototype canvas and live HTML preview (`preview://localhost`) | The Windows form of that address, in the code and the content policy. Hidden until then, because it would be blank | L |
+| Prototype canvas and running HTML pages (`preview://localhost`) | The Windows form of that address, in the code and the content policy. Hidden until then, because they would be blank. A still preview of an HTML file, without scripts, works | L |
 | Dragging tasks and tabs inside the window | Pointer-based dragging, because the Windows web view blocks page drags while file drops are on. Tasks can be moved with menus instead. **Tabs cannot be rearranged until this is done** | L |
 | Phone access through Tailscale (`packages/remote/src/locate.ts`, `external.rs`) | Look for `tailscale.exe`, Windows help pages, keep the PC awake. iPhone and Android then work in the browser. The native iPhone app can only be built on a Mac | M |
 | Sync between computers | The same key store work as the Vault. It refuses to start without it | L |
@@ -94,6 +94,16 @@ Size: **S** is one or two files, **M** is several files plus new tests, **L** is
 Apple code signing, macOS privacy prompts and the DMG have no counterpart here.
 
 ## 5. The work, in phases
+
+**Where it stands on 2026-12-26.** Nothing has run on a real Windows PC yet, so "written" is not "proven".
+
+| State | Rows |
+|---|---|
+| Done | KWB-01 to KWB-07 |
+| Written, tested on Linux and partly in Wine, not yet run on Windows | KWB-12 to KWB-16, KWB-18. For KWB-12 only a real PC can show three things: links (junctions) in the data folder, renaming a folder in which a file is open, and data folders with a path of more than 260 characters |
+| Being written | KWB-09, KWB-10, KWB-11, KWB-17, KWB-19 |
+| Needs a Windows PC | KWB-08, and the first run of all of the above |
+| Not started, needs the owner's decision | KWB-20 and later |
 
 **What touches your PC, and when.** Phases 1 to 5 need a Windows machine, and by default that is yours (section 11).
 
@@ -145,13 +155,13 @@ KWB-09 to KWB-13 are in the order in which a packaged app would fail today.
 | KWB-21 | The terminal keys and shell rows of section 4.1 | M |
 | KWB-22 | Terminal behaviour: tell the terminal that its output comes from Windows, so resizing does not lose or double lines, and check that agents keep working while the window is minimised or covered | M |
 | KWB-23 | The `kairos` command for agents: found after an app install, and a real program instead of a batch file, so that text with `&`, `%` or quotes arrives unchanged (CWE-78) | M |
-| KWB-24 | Crash lock-out. Stop the one-minute restart from renewing the lock. A manual start clears the lock, the count and the marker file `kairosd.fault`. Reaching "ready" removes only the marker, and the count ends after ten minutes without a crash. A sign-out or shutdown does not count as a crash | M |
+| KWB-24 | Crash lock-out. Stop the one-minute restart from renewing the lock. A manual start clears the lock, the count and the marker file `kairosd.fault`. Reaching "ready" removes only the marker, and the count ends after ten minutes without a crash. A sign-out or shutdown does not count as a crash. **To do first in phase 3:** until then the lock never ends by itself while you are signed in. Since 2026-12-26 the window names the lock and the file to delete (`run\kairosd.crash-count`); change that text in `daemon.rs` when the rule changes | M |
 | KWB-25 | Updating the app. After a newer version is installed, the app moves both services to it when it starts. The terminal host moves when no terminal is open, and the app says so until then. Old copies are removed. Today the services stay on the old version without a word | M |
 | KWB-26 | Locked files and long paths: retry deletes and saves, turn on Git's long path support, keep finished worktrees and show how much space they use | M |
 | KWB-27 | Long prompts. Windows allows [32,767 characters on a command line](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw), Kairos allows prompts of 65,536 bytes. Put long text in a private file that the first prompt points to | M |
 | KWB-28 | Agent fixes: OpenCode gets a damaged search path, model lists are not read from `.cmd` CLIs, and a program in a folder that was not on the search path when Kairos started is not found. The Orchestrator chat runs only a fixed list of commands and refuses the rest. It cannot ask, because its runs have no screen (section 7) | M |
 | KWB-29 | Protect the services' pipe: limited to your account, closed to other computers, and an owner check in the command line tool and the hooks. The services run on Node, which cannot do either, so this needs a small native part (upstream describes the same need in `docs/modules/m1-coordinator.md`, section 4.3) | L |
-| KWB-30 | Protect the window: guard frames, switch off the reload and print keys, refuse web view settings that remove the sandbox (section 7) | M |
+| KWB-30 | Protect the window: guard frames, switch off the reload and print keys, refuse web view settings that remove the sandbox (section 7). The still HTML preview was tried in Chromium with the content policy of the app: no script, no load and no link worked. Repeat that in WebView2 | M |
 
 ### Phase 4: the commands NEXUS calls
 

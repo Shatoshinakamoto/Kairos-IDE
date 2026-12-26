@@ -73,8 +73,8 @@ const WINDOWS: Readonly<Record<PlatformFeature, FeatureOff>> = Object.freeze({
     reason: "The prototype canvas is switched off on Windows, because its preview would stay blank.",
   },
   html_preview: {
-    title: "Live HTML preview",
-    reason: "The live preview of HTML files is switched off on Windows, because it would stay blank. The file opens as text.",
+    title: "Running HTML pages",
+    reason: "On Windows an HTML file is shown without its scripts, and the Design view is off, because a running page would stay blank.",
   },
   orchestrator_chat: {
     title: "Orchestrator chat",

@@ -130,6 +130,16 @@ test("a runtime is whole or out of the way, never half there under its own name"
   assert.deepEqual(readdirSync(join(root, "runtime")), []);
 });
 
+test("a program copy behind a link is not even renamed", (t) => {
+  const base = temp(t), root = join(base, "data");
+  put(join(base, "work", "src", "precious.txt"));
+  mkdirSync(root);
+  linkFolder(join(base, "work"), join(root, "runtime"));
+  const { state, stayed } = removeRuntime(join(root, "runtime", "src"), { root });
+  assert.deepEqual([state, stayed[0].reason], ["in use", "it is reached through a link"]);
+  assert.deepEqual(readdirSync(join(base, "work")), ["src"]);
+});
+
 test("a size leaves out what a link leads to, and says when it is not the whole", (t) => {
   const base = temp(t), root = join(base, "data");
   put(join(base, "big", "file"), "x".repeat(5_000));

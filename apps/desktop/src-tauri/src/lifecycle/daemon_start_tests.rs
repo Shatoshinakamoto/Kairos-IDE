@@ -145,12 +145,74 @@ fn every_failure_is_logged_and_names_the_log() {
     for (status, text) in [(&no_answer, "did not answer"), (&failed_helper, "it broke"), (&nothing_to_start, "nothing here")] {
         assert_eq!(status.state, DaemonState::Failed);
         let shown = status.remediation.as_deref().unwrap();
-        assert!(shown.contains(text) && shown.contains(&log_path), "{shown}");
+        assert!(shown.contains(text) && shown.ends_with(&format!(". The log is {log_path}.")), "{shown}");
     }
     let log = support.log();
     assert_eq!(log.iter().filter(|entry| entry["event"] == "start.end" && entry["state"] == "failed").count(), 3, "{log:?}");
     assert_eq!(log.iter().find(|entry| entry["ok"] == false).unwrap()["error"], "it broke");
     assert!(log.last().unwrap()["text"].as_str().unwrap().contains("nothing here"));
+}
+
+/// Retry, pressed while a start still runs, and a second window at the first start: both only wait.
+#[test]
+fn who_waited_for_a_start_that_failed_hears_its_reason_and_starts_nothing_again() {
+    let ended = |state, why: &str| DaemonStatus { state, remediation: Some(why.into()), hello: None, started_by: None, elapsed_ms: 1 };
+    let starts = OneAtATime::new();
+    let (running, wait_for_start) = channel();
+    let (go_on, wait_for_end) = channel::<()>();
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            starts.run(move || {
+                running.send(()).unwrap();
+                wait_for_end.recv().unwrap();
+                ended(DaemonState::Failed, "the disk is full")
+            })
+        });
+        wait_for_start.recv().unwrap();
+        let asking = || starts.run(|| panic!("nobody may start it again"));
+        let waiting = [scope.spawn(asking), scope.spawn(asking)];
+        // Nothing tells that the two are waiting, so give them time to get there.
+        std::thread::sleep(Duration::from_millis(500));
+        go_on.send(()).unwrap();
+        let first = first.join().unwrap();
+        assert_eq!(first.remediation.as_deref(), Some("the disk is full"));
+        for one in waiting {
+            assert_eq!(one.join().unwrap(), first);
+        }
+    });
+    // Retry after the failure is a new start, and so is every one after that.
+    assert_eq!(starts.run(|| ended(DaemonState::Failed, "still full")).remediation.as_deref(), Some("still full"));
+    assert_eq!(starts.run(|| ended(DaemonState::Ready, "")).state, DaemonState::Ready);
+}
+
+/// After five crashes kairosd writes a marker and ends. "Did not answer" would send nobody the right way.
+#[test]
+fn a_kairosd_that_is_locked_after_crashes_is_named_with_the_way_out() {
+    let support = Support::new("crash-lock");
+    support.set_up();
+    let marker = support.0.layout.run.join("kairosd.fault");
+    let written = |at: u64| {
+        fs::write(&marker, "{}").unwrap();
+        fs::File::options().write(true).open(&marker).unwrap().set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(at)).unwrap();
+    };
+    // The marker of an old lock that ended long ago means nothing.
+    written(1_000);
+    let old = start_and_log(&support.0, || helper(|| Ok(())), quick(), |_, _| silent());
+    assert!(old.remediation.unwrap().contains("did not answer within"));
+    // This start wrote it again.
+    let locked = start_and_log(
+        &support.0,
+        || {
+            written(2_000);
+            helper(|| Ok(()))
+        },
+        quick(),
+        |_, _| silent(),
+    );
+    let text = locked.remediation.unwrap();
+    assert!(text.contains("crashed several times") && text.contains("kairosd.crash-count and press Retry."), "{text}");
+    let seen: Vec<Value> = support.log().into_iter().filter(|entry| entry["event"] == "start.no_answer").map(|entry| entry["crash_lock"].clone()).collect();
+    assert_eq!(seen, [json!(false), json!(true)]);
 }
 
 /// The security test of KWB-16 for this app: whatever another program says, no log and no text for

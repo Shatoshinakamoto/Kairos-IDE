@@ -38,6 +38,7 @@ export function fakeWindows(t, { files = {} } = {}) {
     deaf: false, // kairosd runs, but does not answer
     stubborn: false, // agents do not end when they are asked
     listFails: null, // the answer instead of the list of processes
+    listTakes: 0, // how long one list of processes takes, in ms
     clock: Date.now(), nextPid: 100,
 
     path: (...parts) => join(support, ...parts),
@@ -100,7 +101,9 @@ export function fakeWindows(t, { files = {} } = {}) {
     const pid = pc.start({ exe: manager.splitCommandLine(command)[0], command });
     pc.processes.get(pid).task = name;
   };
-  const rows = () => [...pc.processes.values()].map((row) => ({ ProcessId: row.pid, ParentProcessId: row.parent, Name: row.exe.split(/[\\/]/).at(-1), ExecutablePath: row.exe, CommandLine: row.command, Started: row.started }));
+  // The list always holds Windows itself and the program that asks.
+  const own = () => ({ pid: system.pid, parent: 4, exe: join(payload, "node", "bin", "node.exe"), started: filetime(pc.clock), command: "node.exe kairos-services.js uninstall" });
+  const rows = () => [{ pid: 4, parent: 0, exe: "System", started: filetime(0), command: null }, ...(pc.processes.has(system.pid) ? [] : [own()]), ...pc.processes.values()].map((row) => ({ ProcessId: row.pid, ParentProcessId: row.parent, Name: row.exe.split(/[\\/]/).at(-1), ExecutablePath: row.exe, CommandLine: row.command, Started: row.started }));
   const kill = (pid, started) => {
     const row = pc.processes.get(pid);
     if (row?.started !== started) return;
@@ -115,7 +118,7 @@ export function fakeWindows(t, { files = {} } = {}) {
   };
 
   const system = pc.system = {
-    pid: 1, // A process that is not in the list, so not below anything.
+    pid: 8, // The command's own process, started from the program folder and not below anything of ours.
     now: () => pc.clock,
     pause(ms) {
       const minute = Math.floor(pc.clock / 60_000);
@@ -130,7 +133,8 @@ export function fakeWindows(t, { files = {} } = {}) {
       if (args.includes("/FO")) return ok();
       if (args[0] === "/Create") { pc.tasks.set(name, { xml: readFileSync(args[args.indexOf("/XML") + 1]).toString("utf16le").slice(1), on: true }); return ok(); }
       if (!task) return missing;
-      if (args.at(-1) === "/XML") return ok(task.xml);
+      // schtasks writes in the console's code page, so letters outside ASCII are damaged for a reader of UTF-8.
+      if (args.at(-1) === "/XML") return ok(task.xml.replace(/[^ -~\r\n\t]/g, "\ufffd"));
       if (args.at(-1) === "/DISABLE") task.on = false;
       if (args.at(-1) === "/ENABLE") task.on = true;
       if (args[0] === "/Run") run(name);
@@ -138,8 +142,8 @@ export function fakeWindows(t, { files = {} } = {}) {
       if (args[0] === "/Delete") pc.tasks.delete(name);
       return ok();
     },
-    processes: () => pc.listFails ?? ok(JSON.stringify(rows().filter((row) => /^(?:node|kairos-pty)\.exe$/i.test(row.Name)))),
-    allProcesses: () => pc.listFails ?? ok(JSON.stringify(rows())),
+    processes: () => { pc.clock += pc.listTakes; return pc.listFails ?? ok(JSON.stringify(rows().filter((row) => /^(?:node|kairos-pty)\.exe$/i.test(row.Name)))); },
+    allProcesses: () => { pc.clock += pc.listTakes; return pc.listFails ?? ok(JSON.stringify(rows())); },
     kill,
     endProcesses: (list) => manager.endScript(list) && list.forEach(({ pid, started }) => kill(pid, started)),
     kairos(args, runtimes) {

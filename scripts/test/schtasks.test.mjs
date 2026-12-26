@@ -1,6 +1,8 @@
 // KAI-240 lane 3: the Windows service manager over a fake Task Scheduler. The XML, the
 // quoting and the order of the calls are checked; no real schtasks has read them.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -237,6 +239,78 @@ test("an unreadable list of processes is an error that repeats no command line",
   }
   ctx.system.allProcesses = () => ({ code: 0, out: '{"ProcessId":5}' });
   assert.deepEqual(schtasks.listProcesses(ctx), [{ ProcessId: 5 }], "PowerShell writes a list of one as an object");
+});
+
+test("PowerShell ends with an error when a query fails, and does not get the modules of PowerShell 7", () => {
+  const { args, env } = schtasks.powershellCall("Get-Something", { Path: "C:\\x", PSModulePath: raw`C:\Program Files\PowerShell\7\Modules`, psmodulepath: "y" });
+  assert.match(args.at(-1), /^\$ErrorActionPreference='Stop';.*;Get-Something$/, "without 'Stop' a failed query prints [] and ends with 0");
+  assert.deepEqual(env, { Path: "C:\\x" });
+});
+
+test("a restricted PowerShell still gives the list, but not for a folder whose letters it damages", (t) => {
+  const { ctx } = setup(t);
+  assert.match(schtasks.processList(), /^try\{\[Console\]::OutputEncoding=[^}]*\}catch\{'\?'\};ConvertTo-Json/);
+  ctx.system.processes = ctx.system.allProcesses = () => ({ code: 0, out: '?\r\n[{"ProcessId":5,"CommandLine":"J\ufffdrg"}]' });
+  assert.deepEqual(schtasks.listProcesses(ctx).map((row) => row.ProcessId), [5]);
+  assert.equal(schtasks.status("host", ctx).pid, null);
+  const special = { ...ctx, support: raw`C:\Users\Jörg\AppData\Local\KairosFork` };
+  for (const read of [schtasks.listProcesses, (one) => schtasks.status("host", one)]) assert.throws(() => read(special), /PowerShell is restricted/, "not found would mean not running");
+});
+
+test("an empty answer is an error too", (t) => {
+  const { ctx } = setup(t);
+  for (const read of [schtasks.listProcesses, (one) => schtasks.status("host", one)]) {
+    ctx.system.processes = ctx.system.allProcesses = () => ({ code: 0, out: "" });
+    assert.throws(() => read(ctx), /cannot read the list of processes/);
+  }
+});
+
+test("a service is found whatever way its data folder is written", (t) => {
+  const { ctx } = setup(t);
+  schtasks.install("coordinator", ctx);
+  schtasks.start("coordinator", ctx);
+  for (const support of [`${ctx.support}/`, ctx.support.replaceAll("/", "\\"), `${ctx.support.toUpperCase()}\\`]) {
+    assert.equal(schtasks.findProcess("coordinator", { ...ctx, support }, ctx.system.processes().out)?.pid, 70, support);
+  }
+});
+
+test("on a PC where one look takes longer than the limit, the service is ended before anybody gives up", (t) => {
+  const { ctx, state, killed } = setup(t);
+  let time = 0;
+  const processes = ctx.system.processes;
+  Object.assign(ctx.system, { now: () => time, pause: (ms) => { time += ms; }, processes: () => { time += 20_000; return processes(); } });
+  schtasks.install("coordinator", ctx);
+  schtasks.start("coordinator", ctx);
+  state.endWorks = false;
+  schtasks.stop("coordinator", ctx);
+  assert.deepEqual(killed, [70]);
+});
+
+test("a damaged task of another program does not look like a missing Task Scheduler", (t) => {
+  const { ctx } = setup(t);
+  const { schtasks: answer } = ctx.system;
+  ctx.system.schtasks = (args) => (args.includes("/FO") ? { code: 1, out: "ERROR: The task image is corrupt or has been tampered with." } : answer(args));
+  assert.equal(schtasks.available(ctx).ok, false, "without a task of ours nothing is proven");
+  schtasks.install("host", ctx);
+  schtasks.start("host", ctx);
+  assert.deepEqual(schtasks.available(ctx), { ok: true, reason: null });
+});
+
+// The only test that runs the real commands. It touches nothing but a Node that it starts itself.
+test("the real PowerShell lists processes and ends one only with the right start time", { skip: process.platform !== "win32" && "Windows only" }, async (t) => {
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)", "--", "ä ö"], { stdio: "ignore", windowsHide: true });
+  t.after(() => child.kill());
+  await once(child, "spawn");
+  const find = () => schtasks.listProcesses({}).find((row) => row.ProcessId === child.pid);
+  const row = find();
+  assert.equal(row.ParentProcessId, process.pid);
+  assert.match(row.CommandLine, /ä ö/);
+  assert.match(row.Started, /^\d+$/);
+  schtasks.endProcesses([{ pid: child.pid, started: String(BigInt(row.Started) + 10n) }], {});
+  assert.ok(find(), "another start time: another process");
+  schtasks.endProcesses([{ pid: child.pid, started: row.Started }], {});
+  assert.equal(find(), undefined);
+  assert.deepEqual(schtasks.available({}), { ok: true, reason: null });
 });
 
 test("the runtime of a registered task is known when its file is gone", (t) => {

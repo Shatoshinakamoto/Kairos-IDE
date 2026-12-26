@@ -19,7 +19,7 @@ There is **one list**: the file `packages/domain/src/platform-features.ts`. It h
 | Keep the computer awake | `keep_awake` | The switch belongs to phone access and is gone with it. The power settings of Windows decide |
 | Closing agents before a restart | `restart_hold` | Windows ends running agents at once when it restarts, shuts down or signs you out. The settings say so |
 | Prototype canvas | `canvas` | No Prototype mode and no mockups. The preview would stay blank |
-| Live preview of HTML files | `html_preview` | An HTML file opens as text, with the reason above it |
+| Running HTML pages | `html_preview` | An HTML file still has its Preview, but without scripts. The page does not run, and the Design view is missing |
 | Orchestrator chat | `orchestrator_chat` | No Orchestrator chat, no "Watch agents" and no task chat in the side panel. The App assistant works. The Orchestrator runs without asking for permission, so it stays off until it can run only a fixed list of commands (KWB-28) |
 | Phone access through Tailscale | `remote_access` | Settings show the reason instead of the switch. No gateway starts |
 | Sync between computers | `sync` | The page "Devices" shows the reason. No other computer is searched for |
@@ -29,11 +29,15 @@ There is **one list**: the file `packages/domain/src/platform-features.ts`. It h
 
 The toggle "Orchestrator" in the New Task window is something else. It gives an agent the task of leading other agents, and it works on Windows.
 
+The choice "Shell" for a new agent works too. On Windows it starts Windows PowerShell, because there is no zsh. You cannot choose another shell in the window yet (KWB-21).
+
 ### Finished worktrees
 
 A worktree is the folder in which an agent works. When a task is finished, Kairos cleans up its worktrees. On a Mac the folder goes to the Trash. On Windows it is **deleted at once** and does not go to the Recycle Bin. Changes that were not committed are saved inside Git first, but **files that Git ignores, such as `.env`, are lost**.
 
 So on Windows Kairos does not clean up by itself. Finished worktrees stay on the disk until you remove them. You can switch the automatic clean-up on in Settings, General, Finished worktrees. The setting is called `cleanup.automatic`.
+
+When you reopen a task, Kairos brings back only worktrees that the automatic clean-up removed. What you removed yourself with `kairos cleanup` stays gone. Work that was not merged is still in Git, on its branch or under `refs/kairos/archive/`.
 
 ### Agents after a restart, on every system
 
@@ -41,7 +45,9 @@ In the original, agents that were running when the computer or the services stop
 
 You can switch the old behaviour on in Settings, General, "Resume agents after a restart" (`sessions.resume_after_restart`). If you had already set this yourself, your value is kept.
 
-With the switch off, these also wait for you: agents that were paused for a time and whose pause ends, and agents that were stopped for a restart that you then cancelled. Not touched by the switch: Resume, when you press it, and schedules that you made yourself.
+With the switch off, agents that were stopped for a restart that you then cancelled also wait for you. Three things do not depend on the switch, because you ordered them yourself: Resume, schedules, and the end of a pause for a set time (`kairos session pause-all --hold-minutes 30`).
+
+Ten minutes after an agent ended, the window folds it away, as in the original. To find it, open its task and choose, for example, "Show 2 archived". Play is there.
 
 ## How it works
 
@@ -90,7 +96,9 @@ A refusal is a normal answer of the protocol. It is not worth trying again, so `
 | The Orchestrator acts without asking, with all your rights | A turn is refused where it starts, and "Watch agents" cannot be switched on | CWE-250, NIST AC-6 |
 | Agents go on working, and use up your plan, after a restart that nobody watched | Off until you switch it on, on every system | NIST CM-7 |
 | Files disappear without a question | Automatic clean-up is off on Windows. If the settings file cannot be read, nothing is cleaned up automatically on any system | CWE-636, NIST SI-17 |
-| `kairos node` starts a foreign program. Its address for ssh, `/usr/bin/ssh`, would mean a folder `usr` on the drive, which other accounts may be able to create | Refused before a program is started | CWE-426 |
+| `kairos node` or the choice "Shell" starts a foreign program. Their fixed addresses, `/usr/bin/ssh` and `/bin/zsh`, would mean folders on the drive that other accounts may be able to create | `kairos node` is refused before a program is started. "Shell" starts PowerShell from your own search path | CWE-426 |
+| A clean-up deletes the folder in which a terminal still works | The paths are compared the way Windows does it, with both kinds of slashes and without regard to capital letters. Such a worktree is refused | CWE-41 |
+| A script in an HTML file reaches the app or the network | The preview is a locked frame: no scripts, no forms, no loading from the network, no access to the app | CWE-79, CWE-1021 |
 | A strange name of a system or feature confuses the check | Names are compared with fixed values. Fields that every object has, such as `__proto__`, are never a row | CWE-20, NIST SI-10 |
 | A refusal writes a secret to the log | The log line `feature.refused` holds the type of the request and the name of the feature, never the content | CWE-532, NIST AU-3 |
 
@@ -135,7 +143,8 @@ Tests, after `pnpm run build`:
 ```
 node --test packages/domain/test/platform-features.test.mjs packages/domain/test/vault-instructions.test.mjs packages/remote/test/nodes-ssh.test.mjs
 node --test services/kairosd/test/platform-gate.test.mjs services/kairosd/test/platform-gate-daemon.test.mjs services/kairosd/test/platform-settings.test.mjs
-node --test apps/desktop/test/platform-off.test.mjs apps/cli/test/platform-off.test.mjs
+node --test services/kairosd/test/restart-engine.test.mjs services/kairosd/test/cleanup.test.mjs
+node --test apps/desktop/test/platform-off.test.mjs apps/desktop/test/launch-options.test.mjs apps/cli/test/platform-off.test.mjs
 ```
 
 They run on every system, because the name of the system is given to the code under test. One of them starts a whole `kairosd` that believes it runs on Windows.
@@ -149,7 +158,8 @@ No new ones.
 - There is no switch to turn a feature on in spite of the list. That is intended.
 - The tests ran on Linux with a pretended Windows. The window itself was not yet looked at on a Windows PC.
 - The contract files for agents in your projects contain a section "Kairos CLI". A contract that you signed on a Mac, or a section that you edited yourself, can still mention the Vault. The command is refused then.
-- `kairos --help` still lists the commands of features that are off, and its text about finished worktrees still speaks of the Mac Trash.
+- `kairos --help` still lists the commands of features that are off. Below the list it says which ones are off and why.
+- An agent can make a worktree with Git by itself, without telling Kairos. On Windows neither `kairos cleanup` nor the automatic clean-up removes such a folder (KWB-26). Remove it with `git worktree remove`.
 - `cleanup.automatic` also works on macOS and Linux, but the window shows the switch only on Windows. On Linux finished worktrees were already deleted directly in the original, and that stays so.
 - Stored data of a feature that is off is not deleted. An old Vault file, a stored email login or an old Orchestrator chat stays where it is.
 - Closing a task on Windows no longer removes its worktrees. They need space until you remove them.
@@ -161,6 +171,6 @@ No new ones.
 | `E_REFUSED` with a sentence from the table above | The feature is off on the computer where the services run. The sentence says why and, where there is one, names another way |
 | A page hides a feature although you sit at a Mac or a Linux computer | It is connected to services on a Windows PC. Only that system counts |
 | An agent says that the Vault is switched off and asks you to set a variable | That is right. Set the variable for your account in Windows, or use the project's own way to load it. Do not paste the secret into the chat |
-| Agents stand still after a restart | They wait for Resume. See "Agents after a restart" |
+| Agents stand still after a restart, or are no longer in Supervise | They wait for Resume. See "Agents after a restart" |
 | The disk fills up with finished worktrees | Remove them with `kairos cleanup execute`, or switch the automatic clean-up on |
 | A schedule failed with the sentence about OpenRouter or cluster nodes | It was made on another system. Make a new one with another provider, without `--node` |
