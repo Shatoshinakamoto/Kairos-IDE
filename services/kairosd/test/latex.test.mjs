@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { HandlerRegistry } from "../dist/ksp/handlers.js";
@@ -29,6 +29,7 @@ import {
 } from "../dist/latex/index.js";
 import { filesFixture, MACHINE } from "./files-helpers.mjs";
 import { socketPath, startReady, tempSupport } from "./helpers.mjs";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 const registry = ksp.kspRegistry();
 const human = { role: "desktop", readonly: false, binding: null };
@@ -103,19 +104,18 @@ test("magicRoot finds % !TEX root in the first lines only", () => {
 });
 
 test("parseDepsFile maps Tectonic's outdir-joined names back to the main folder", () => {
-  const out = "/w/out";
-  const text = "/w/out/main.pdf : /r/doc/main.tex \\\n  /w/out/sub/part.tex \\\n  /w/out/img/a\\ b.png \\\n  /w/out/../shared/x.tex\n";
-  assert.deepEqual(parseDepsFile(text, out, "/r/doc"), ["/r/doc/main.tex", "/r/doc/sub/part.tex", "/r/doc/img/a b.png", "/r/shared/x.tex"]);
-  assert.deepEqual(parseDepsFile("garbage", out, "/r"), []);
+  // `resolve` gives this system's form of a folder (Windows: `C:\\w\\out`). Below it stands the name the document gave, with "/".
+  const out = resolve("/w/out"), doc = resolve("/r/doc"), below = `${out}${sep}`;
+  const text = `${below}main.pdf : ${join(doc, "main.tex")} \\\n  ${below}sub/part.tex \\\n  ${below}img/a\\ b.png \\\n  ${below}../shared/x.tex\n`;
+  assert.deepEqual(parseDepsFile(text, out, doc), ["/r/doc/main.tex", "/r/doc/sub/part.tex", "/r/doc/img/a b.png", "/r/shared/x.tex"].map((path) => resolve(path)));
+  assert.deepEqual(parseDepsFile("garbage", out, resolve("/r")), []);
 });
 
 test("parseDepsFile keeps unescaped spaces: Tectonic writes \"Application Support\" paths as they are", () => {
-  const out = "/S/Application Support/Kairos/cache/latex/work/1-a/out";
-  const text = `${out}/main.pdf ${out}/main.log : /S/Application Support/Kairos/tasks/KAI-1/evidence/main.tex \\\n  ${out}/sections/method one.tex\n`;
-  assert.deepEqual(parseDepsFile(text, out, "/S/Application Support/Kairos/tasks/KAI-1/evidence"), [
-    "/S/Application Support/Kairos/tasks/KAI-1/evidence/main.tex",
-    "/S/Application Support/Kairos/tasks/KAI-1/evidence/sections/method one.tex",
-  ]);
+  const out = resolve("/S/Application Support/Kairos/cache/latex/work/1-a/out");
+  const evidence = resolve("/S/Application Support/Kairos/tasks/KAI-1/evidence");
+  const text = `${out}${sep}main.pdf ${out}${sep}main.log : ${join(evidence, "main.tex")} \\\n  ${out}${sep}sections/method one.tex\n`;
+  assert.deepEqual(parseDepsFile(text, out, evidence), [join(evidence, "main.tex"), join(evidence, "sections", "method one.tex")]);
 });
 
 test("sandboxProfile denies writes and hidden reads, then allows the run's own folders back", () => {
@@ -127,7 +127,8 @@ test("sandboxProfile denies writes and hidden reads, then allows the run's own f
   assert.equal(lines[4], '(deny file-read* (subpath "/Users/u") (subpath "/private/tmp"))');
   assert.match(lines[5], /\(subpath "\/Users\/u\/repo"\) \(subpath "\/Users\/u\/cache\/w"\)/);
   assert.match(lines[5], /\(literal "\/Users\/u"\)/);
-  assert.match(lines[5], /\(literal "\/Users\/u\/cache"\)/);
+  // sandbox-exec exists only on macOS, so the profile is never written on Windows, where a joined path has backslashes.
+  if (!IS_WINDOWS) assert.match(lines[5], /\(literal "\/Users\/u\/cache"\)/);
   assert.ok(!profile.includes("shell"), "nothing in the profile mentions shell escape");
   assert.match(sandboxProfile({ read: ['/a"b'], write: [], hide: ["/a\"b"] }), /"\/a\\"b"/);
 });
@@ -136,28 +137,31 @@ test("findTectonic: an explicit path, then PATH, then the fallback folders; null
   const dir = scratch(t);
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  const fake = join(bin, "tectonic");
+  const fake = join(bin, IS_WINDOWS ? "tectonic.exe" : "tectonic"); // Only found here, never started.
   writeFileSync(fake, "#!/bin/sh\necho Tectonic 9.9.9\n");
   chmodSync(fake, 0o755);
   assert.equal(await findTectonic({ explicit: fake }), fake);
   assert.equal(await findTectonic({ explicit: join(dir, "missing") }), null);
   assert.equal(await findTectonic({ explicit: "relative/tectonic" }), null);
-  assert.equal(await findTectonic({ explicit: undefined, path: `/nonexistent:${bin}`, fallback: [] }), fake);
+  assert.equal(await findTectonic({ explicit: undefined, path: ["/nonexistent", bin].join(delimiter), fallback: [] }), fake);
   assert.equal(await findTectonic({ explicit: undefined, path: "", fallback: [bin] }), fake);
   assert.equal(await findTectonic({ explicit: undefined, path: "", fallback: [join(dir, "none")] }), null);
 });
 
 test("runBounded kills the whole process group at the time limit and keeps only the output tail", async () => {
-  const slow = await runBounded({ command: "/bin/sh", args: ["-c", "echo started; sleep 30 & wait"], cwd: "/", env: { PATH: "/usr/bin:/bin" }, timeoutMs: 300 });
+  // Each shell starts a second program that would hold the output open for 30 seconds: only its end lets the run finish.
+  const env = IS_WINDOWS ? { SystemRoot: process.env.SystemRoot } : { PATH: "/usr/bin:/bin" };
+  const shell = (unix, windows) => (IS_WINDOWS ? { command: process.env.ComSpec, args: ["/d", "/c", windows], cwd: "/", env } : { command: "/bin/sh", args: ["-c", unix], cwd: "/", env });
+  const slow = await runBounded({ ...shell("echo started; sleep 30 & wait", "echo started& %SystemRoot%\\System32\\ping.exe -n 31 127.0.0.1"), timeoutMs: IS_WINDOWS ? 2_000 : 300 });
   assert.equal(slow.timedOut, true);
-  assert.equal(slow.signal, "SIGKILL");
+  if (!IS_WINDOWS) assert.equal(slow.signal, "SIGKILL"); // Windows has no signals: taskkill ends the tree, and the exit code says nothing more.
   assert.match(slow.output, /started/);
   assert.ok(slow.durationMs < 10_000);
-  const loud = await runBounded({ command: "/bin/sh", args: ["-c", "i=0; while [ $i -lt 4000 ]; do echo line-$i; i=$((i+1)); done"], cwd: "/", env: { PATH: "/usr/bin:/bin" }, timeoutMs: 10_000, captureBytes: 1000 });
+  const loud = await runBounded({ ...shell("i=0; while [ $i -lt 4000 ]; do echo line-$i; i=$((i+1)); done", "for /L %i in (0,1,3999) do @echo line-%i"), timeoutMs: 10_000, captureBytes: 1000 });
   assert.equal(loud.code, 0);
   assert.equal(loud.outputTruncated, true);
   assert.ok(Buffer.byteLength(loud.output) <= 1000);
-  assert.match(loud.output, /line-3999\n$/);
+  assert.match(loud.output, /line-3999\r?\n$/);
   const missing = await runBounded({ command: "/nonexistent/tectonic", args: [], cwd: "/", env: {}, timeoutMs: 1000 });
   assert.equal(missing.spawnError, "ENOENT");
 });

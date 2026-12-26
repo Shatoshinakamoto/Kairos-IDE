@@ -5,7 +5,7 @@
 import { providerBinary } from "../dist/launch/resolve-binary.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { CODEX_HOOK_CLIENT_SHA256, CODEX_HOOK_CLIENT_SOURCE, inspectHookClient, statusPolicyFor } from "@kairos/providers";
@@ -18,6 +18,9 @@ import { HookHealthTracker, LaunchRuntime } from "../dist/launch/runtime.js";
 import { createLaunchContextSource } from "../dist/launch/context.js";
 import { createBody, fakeHost, makePipeline, openLaunchStore, scratch, seedRepo } from "./launch-helpers.mjs";
 import { makeRepo } from "../../../packages/git/test/helpers.mjs";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
+import { directCommand } from "../dist/windows-command.js";
+import { fakeCli, fakeProgram } from "./fake-program.mjs";
 
 const EXCLUDE_TMP = ["-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true"];
 const E1_STDERR = fileURLToPath(new URL("../../../packages/providers/test/fixtures/codex-e1-dotted-state.stderr", import.meta.url));
@@ -33,12 +36,7 @@ after(async () => {
 });
 
 /** A fake codex binary: `--version` answers 0.165.0 (the shipped manifest's range); anything else idles. */
-function fakeCodex(dir) {
-  const bin = join(dir, "codex");
-  writeFileSync(bin, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex-cli 0.165.0"; exit 0; fi\nsleep 600\n');
-  chmodSync(bin, 0o755);
-  return bin;
-}
+const fakeCodex = (dir) => fakeCli(join(dir, "codex"), "codex-cli 0.165.0");
 
 function codexOptions(f, bin, extra = {}) {
   const home = join(f.dir, "codex-home");
@@ -63,8 +61,9 @@ test("M3: installHookClient writes the packaged client byte for byte, owner-only
   const script = installHookClient(s.dir);
   assert.equal(script, join(s.dir, "hooks", "codex", CODEX_HOOK_CLIENT_SHA256.slice(0, 16), "codex-hook-client.mjs"));
   assert.deepEqual(readFileSync(script), readFileSync(CODEX_HOOK_CLIENT_SOURCE));
-  assert.equal(statSync(script).mode & 0o777, 0o600);
-  for (const dir of ["hooks", "hooks/codex", `hooks/codex/${CODEX_HOOK_CLIENT_SHA256.slice(0, 16)}`]) {
+  // Windows has no modes: there the folder is in the user's profile, which other accounts cannot change.
+  if (!IS_WINDOWS) assert.equal(statSync(script).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) for (const dir of ["hooks", "hooks/codex", `hooks/codex/${CODEX_HOOK_CLIENT_SHA256.slice(0, 16)}`]) {
     assert.equal(statSync(join(s.dir, dir)).mode & 0o777, 0o700, dir);
   }
   assert.equal(installHookClient(s.dir), script, "a second install is the same versioned path");
@@ -120,10 +119,8 @@ test("M11: a CODEX_HOME inside the agent's worktree refuses the launch, which fa
 
 test("nonempty context sanity: the launched provider consumes selected facts from its resolved config", async () => {
   const f = await fixture();
-  const bin = join(f.dir, "context-codex");
   // A real child process implements the pinned provider's config ingestion contract, without a model or network.
-  writeFileSync(bin, `#!${process.execPath}\nimport { readFileSync } from 'node:fs';\nif (process.argv.includes('--version')) { console.log('codex-cli 0.165.0'); process.exit(0); }\nconst value = process.argv.find(arg => arg.startsWith('developer_instructions='));\nconst consumed = JSON.parse(value.slice('developer_instructions='.length));\nif (readFileSync(process.env.KAIROS_CONTEXT_FILE, 'utf8') !== consumed) process.exit(71);\nprocess.stdout.write(consumed);\n`);
-  chmodSync(bin, 0o755);
+  const bin = fakeProgram(join(f.dir, "context-codex"), `import { readFileSync } from 'node:fs';\nif (process.argv.includes('--version')) { console.log('codex-cli 0.165.0'); process.exit(0); }\nconst value = process.argv.find(arg => arg.startsWith('developer_instructions='));\nconst consumed = JSON.parse(value.slice('developer_instructions='.length));\nif (readFileSync(process.env.KAIROS_CONTEXT_FILE, 'utf8') !== consumed) process.exit(71);\nprocess.stdout.write(consumed);`);
   const files = new ContextFiles({ support: store.dir, index: new MemoryFileIndex() });
   await files.ensure({ projects: [{ projectId: f.seeded.project_id }], tasks: [{ taskId: f.key, projectId: f.seeded.project_id }] });
   writeFileSync(join(store.dir, "user/data.md"), '- User scoped fact.\n');
@@ -145,7 +142,8 @@ test("nonempty context sanity: the launched provider consumes selected facts fro
   };
   const host = fakeHost({ answer: (spawn) => {
     assert.equal(registered, true, "sink registration precedes the child process");
-    consumed = execFileSync(spawn.argv[0], spawn.argv.slice(1), { cwd: spawn.cwd, env: spawn.env, encoding: "utf8" });
+    const [program, ...args] = directCommand(spawn.argv); // As the terminal host starts it on Windows.
+    consumed = execFileSync(program, args, { cwd: spawn.cwd, env: spawn.env, encoding: "utf8" });
     return { ok: true, body: { state: "running" } };
   } });
   const { pipeline } = makePipeline(store, { host, lifecycle, providers: { codex: binding(store.dir) }, context: source });
@@ -196,17 +194,16 @@ test("sink owns launch health; adoption restores recorded version and unavailabl
 test("KAI-240: a Codex that was never started gets its own folder, so it can ask the user to sign in", async (t) => {
   const s = scratch("kairos-codex-first-");
   t.after(s.cleanup);
-  const home = join(s.dir, "home"), binary = join(s.dir, "codex");
+  const home = join(s.dir, "home");
   mkdirSync(home);
   // As codex-cli 0.177.4 does: it stops when CODEX_HOME names a missing folder.
-  writeFileSync(binary, `#!/bin/sh\n[ -d "$CODEX_HOME" ] || { echo "CODEX_HOME points to a path that does not exist" >&2; exit 1; }\necho codex-cli 0.165.0\n`);
-  chmodSync(binary, 0o755);
+  const binary = fakeProgram(join(s.dir, "codex"), `if (!require("node:fs").existsSync(process.env.CODEX_HOME)) { console.error("CODEX_HOME points to a path that does not exist"); process.exit(1); }\nconsole.log("codex-cli 0.165.0");`);
   const codex = codexBinding({ supportDir: store.dir, socketPath: join(store.dir, "run", "ksp.sock"), env: { HOME: home, PATH: "/usr/bin:/bin" } });
   const prepare = (options) => codex.prepare({ session_id: uuidv7(), runtime_epoch: 1, cwd: s.dir, options: { binary, ...options } });
   const prepared = await prepare({});
   assert.equal(prepared.version, "0.165.0");
   assert.equal(prepared.env.CODEX_HOME.literal, realpathSync(join(home, ".codex")));
-  assert.equal(statSync(join(home, ".codex")).mode & 0o777, 0o700);
+  if (!IS_WINDOWS) assert.equal(statSync(join(home, ".codex")).mode & 0o777, 0o700);
   await assert.rejects(prepare({ codex_home: join(s.dir, "typo") }), /ENOENT/, "a folder the user named is never made up");
   assert.equal(existsSync(join(s.dir, "typo")), false);
 });
@@ -246,12 +243,7 @@ test("M2: hook health is pending, the dotted-state warning makes it unavailable,
 });
 
 /** A fake codex that answers `--version` with the given version and records nothing else. */
-function codexAt(dir, version) {
-  const bin = join(dir, `codex-${version}`);
-  writeFileSync(bin, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex-cli ${version}"; exit 0; fi\nsleep 600\n`);
-  chmodSync(bin, 0o755);
-  return bin;
-}
+const codexAt = (dir, version) => fakeCli(join(dir, `codex-${version}`), `codex-cli ${version}`);
 
 test("KAI-156 lane H: an unreviewed Codex still launches and answers which options will not apply", async () => {
   const f = await fixture();

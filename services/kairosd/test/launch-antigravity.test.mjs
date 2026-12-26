@@ -1,8 +1,8 @@
 // KAI-218: Antigravity CLI through the real launch pipeline, status drivers and restart readers.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { antigravityAdapter, antigravityTranscriptPath, loadManifest } from "@kairos/providers";
 import { STORAGE_CODES, uuidv7 } from "@kairos/storage";
@@ -12,6 +12,7 @@ import { TranscriptDriver } from "../dist/ksp/status-drivers.js";
 import { antigravityBinding } from "../dist/launch/antigravity.js";
 import { providerBinary } from "../dist/launch/resolve-binary.js";
 import { antigravityTurnState, transcriptPathFor } from "../dist/launch/restart.js";
+import { fakeProgram } from "./fake-program.mjs";
 
 const entry = loadManifest().find((e) => e.provider === "antigravity");
 const id = "512d7d63-e859-4442-a954-30b77cfd8f75";
@@ -86,9 +87,8 @@ test("the status line binds the conversation, then the transcript gives turn sta
 
 test("the binding finds `agy`, names its data folder, installs the status client, and never writes the provider home", async (t) => {
   const files = scratch("antigravity binding "); t.after(files.cleanup);
-  const bin = join(files.dir, "bin"); mkdirSync(bin); const binary = join(bin, "agy");
-  writeFileSync(binary, '#!/bin/sh\nprintf "1.5.30\\n"\n'); chmodSync(binary, 0o700);
-  const env = { HOME: files.dir, PATH: `${bin}:/usr/bin:/bin` };
+  const bin = join(files.dir, "bin"); mkdirSync(bin); const binary = fakeProgram(join(bin, "agy"), 'console.log("1.5.30")');
+  const env = { HOME: files.dir, PATH: [bin, "/usr/bin", "/bin"].join(delimiter) };
   const supportDir = join(files.dir, "support"); mkdirSync(supportDir, { mode: 0o700 });
   const prepared = await antigravityBinding({ supportDir, socketPath: join(supportDir, "ksp.sock"), env, resolveBinary: () => binary }).prepare({ session_id: uuidv7(), runtime_epoch: 1, cwd: files.dir, options: {} });
   assert.equal(prepared.entry.provider, "antigravity");
@@ -96,7 +96,7 @@ test("the binding finds `agy`, names its data folder, installs the status client
   assert.equal(prepared.request.hook_client.socket, join(supportDir, "ksp.sock"));
   assert.equal(existsSync(join(files.dir, ".gemini")), false);
   assert.equal(providerBinary("antigravity", binary, env), binary);
-  assert.match(providerBinary("antigravity", undefined, env), /\/agy$/);
+  assert.equal(basename(providerBinary("antigravity", undefined, env)), basename(binary));
   // KAI-191: with a desktop login agy reads its sign-in from the Keychain, so nothing is set.
   assert.equal(prepared.env?.SSH_CONNECTION, undefined);
   const headless = await antigravityBinding({ supportDir, socketPath: join(supportDir, "ksp.sock"), env: { ...env, KAIROS_PTY_LAUNCHD_DOMAIN: "user" }, resolveBinary: () => binary })
