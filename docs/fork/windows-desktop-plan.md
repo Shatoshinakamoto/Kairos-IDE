@@ -57,7 +57,7 @@ Size: **S** is one or two files, **M** is several files plus new tests, **L** is
 
 | Today | On Windows it needs | Size | When |
 |---|---|---|---|
-| App packages for macOS and Linux only | `package-windows.mjs` and an installer. `install.ps1` already looks for that file | L | Phase 2 |
+| App packages for macOS and Linux only. Written since 2026-12-26, not yet run on Windows | `package-windows.mjs` and an installer. `install.ps1` builds it and does not start it | L | Phase 2 |
 | Copying the services into place checks Unix file permissions (`lifecycle/staging.rs`), so it always fails | A Windows check | M | Phase 2 |
 | LaunchAgents | Exists as Task Scheduler tasks. Needs fixes to timing, updates and crash handling | M | Phases 2, 3 |
 | Folder paths must start with `/` | Windows paths everywhere, also for file links and dropped files | L | Phase 3 |
@@ -100,8 +100,7 @@ Apple code signing, macOS privacy prompts and the DMG have no counterpart here.
 | State | Rows |
 |---|---|
 | Done | KWB-01 to KWB-07 |
-| Written, tested on Linux and partly in Wine, not yet run on Windows | KWB-12 to KWB-16, KWB-18. For KWB-12 only a real PC can show three things: links (junctions) in the data folder, renaming a folder in which a file is open, and data folders with a path of more than 260 characters |
-| Being written | KWB-09, KWB-10, KWB-11, KWB-17, KWB-19 |
+| Written, tested on Linux and partly in Wine, not yet run on Windows | KWB-09 to KWB-19. The whole package was built on Linux for checks only, and never installed. For KWB-12 only a real PC can show three things: links (junctions) in the data folder, renaming a folder in which a file is open, and data folders with a path of more than 260 characters |
 | Needs a Windows PC | KWB-08, and the first run of all of the above |
 | Not started, needs the owner's decision | KWB-20 and later |
 

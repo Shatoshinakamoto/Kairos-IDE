@@ -12,8 +12,8 @@ import { REPOSITORY } from "@kairos/domain/fork-identity";
 /** exact: the address shows the very source of this build. changed and unknown: it shows the repository only. */
 export type SourceLink = { kind: "exact" | "changed" | "unknown"; url: string; note: string };
 
-/** 1: the commit. 2: set when the source had changes that no commit holds. */
-const BUILT_FROM = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\+([0-9a-f]{40}|[0-9a-f]{12})(\.dirty)?$/;
+/** 1: the commit. 2: set when the source had changes that no commit holds, with or without a hash that tells two such builds apart. */
+const BUILT_FROM = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\+([0-9a-f]{40}|[0-9a-f]{12})(\.dirty(?:\.[0-9a-f]{8})?)?$/;
 
 const NOTES: Readonly<Record<SourceLink["kind"], string>> = {
   exact: "The link shows the exact source code of this version.",

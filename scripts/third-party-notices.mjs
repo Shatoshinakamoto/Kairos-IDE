@@ -548,14 +548,15 @@ export function sourceText({ version, commit, dirty }) {
 function assertOneSource({ payload, version, commit, dirty }) {
   const short = commit.slice(0, 12);
   const suffix = version.includes("+") ? version.slice(version.indexOf("+") + 1) : null;
-  if (suffix !== null && ![short, commit, ...(dirty ? [`${short}.dirty`, `${commit}.dirty`] : [])].includes(suffix)) throw new Error("third-party-notices: the version names another commit, or a changed source");
+  const said = suffix === null ? null : /^([0-9a-f]+)(\.dirty(?:\.[0-9a-f]{8})?)?$/.exec(suffix);
+  if (suffix !== null && (said === null || ![short, commit].includes(said[1]) || (said[2] !== undefined && !dirty))) throw new Error("third-party-notices: the version names another commit, or a changed source");
   // The services say themselves what they were built from.
   const built = json(join(payload, "manifest.json"));
   if (built.source_commit !== commit || (built.source_dirty === true && !dirty)) throw new Error("third-party-notices: the services were built from another commit, or from a changed source");
   // So does the web page, which is built before the services are put together and can be older (scripts/page-version.mjs).
   const assets = join(payload, "node_modules", "@kairos", "kairosd", "remote-web", "assets");
   const page = existsSync(assets) ? readdirSync(assets).filter((name) => name.endsWith(".js")).map((name) => readFileSync(join(assets, name), "utf8")).join("\n") : "";
-  const says = new RegExp(`\\+${short}(\\.dirty)?(?![0-9A-Za-z.])`).exec(page);
+  const says = new RegExp(`\\+${short}(\\.dirty(?:\\.[0-9a-f]{8})?)?(?![0-9A-Za-z.])`).exec(page);
   if (says === null) throw new Error("third-party-notices: the web page in the services was not built from this commit; run pnpm run build, then assemble the services again");
   if ((says[1] !== undefined) !== dirty) throw new Error(`third-party-notices: the web page in the services was built from ${dirty ? "an unchanged source, so it is older than the services" : "a changed source: a file was changed, or a new one is in no commit"}; run pnpm run build, then assemble the services again`);
 }

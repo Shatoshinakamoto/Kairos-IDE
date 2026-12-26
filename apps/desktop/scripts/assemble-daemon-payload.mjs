@@ -23,6 +23,12 @@
 //     bin/kairos-services      unit installer (sh wrapper), bin/kairos-services.js, bin/service-units.mjs, bin/service-manager/
 //     bin/report-failure.mjs   files a GitHub issue for a failed step, when the user agreed to it
 //
+// On Windows the programs end in .exe, bin/kairos.cmd is the CLI for cmd and PowerShell, and the payload
+// follows the rules in windows-payload.mjs (KWB-10). `--cross` on Linux puts together a Windows payload
+// for checks only: it needs --host <kairos-pty.exe>, its Node cannot be started here (the archive's hash
+// is checked instead), and its manifest says "cross_built": true, so that package-windows.mjs refuses it
+// for a real package.
+//
 // --payload stub (the CLI default; the payload tests use it):
 // the KAI-008 stub daemons from conformance/packaging/stubs. The app's Rust
 // staging refuses it (no source_commit), because its kairos-services uses the
@@ -51,16 +57,20 @@
 // --host <file> reuses a release binary built from the same Rust sources.
 //
 // Usage: node scripts/assemble-daemon-payload.mjs [--payload stub|real] [--version <v>] [--out <dir>]
-//        [--pty-host node|rust] [--host <kairos-pty>] [--commit <sha>]
+//        [--pty-host node|rust] [--host <kairos-pty>] [--cross]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { placeKairosServices, placeReportFailure, runtimeDirPrelude, runtimeWrapper, SERVICES_WRAPPER, stageRuntime } from "../../../scripts/cli-runtime.mjs";
+import { defaultCacheDir } from "../../../scripts/ci-guard.mjs";
+import { placeKairosServices, placeReportFailure, runtimeDirPrelude, runtimeWrapper, SERVICES_WRAPPER, stageRuntime, windowsCommand } from "../../../scripts/cli-runtime.mjs";
+import { sourceState } from "../../../scripts/page-version.mjs";
+import { WINDOWS_TARGET } from "../../../scripts/rust-checks.mjs";
 import { fullVersion, repoVersion } from "../../../scripts/version.mjs";
+import { unzip } from "./unzip.mjs";
+import { checkWindowsPayload, dropSchemaFixtures, pathProblems, WINDOWS_MODE } from "./windows-payload.mjs";
 
 export { placeKairosServices };
 
@@ -95,15 +105,9 @@ async function sha256File(file) {
   return hash.digest("hex");
 }
 
-function cacheRoot() {
-  if (process.env.KAIROS_CI_CACHE) {
-    return process.env.KAIROS_CI_CACHE;
-  }
-  return process.platform === "darwin" ? join(homedir(), "Library", "Caches", "kairos") : join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "kairos");
-}
-
+/** The pinned Node archive, from the fork's cache folder or from nodejs.org. SECURITY: used only when its SHA-256 is the pinned one (CWE-494, NIST SI-7). */
 async function fetchNodeArchive(archive, log) {
-  const dir = join(cacheRoot(), "node-archives");
+  const dir = join(defaultCacheDir(), "node-archives");
   mkdirSync(dir, { recursive: true });
   const target = join(dir, archive.file);
   if (existsSync(target) && (await sha256File(target)) === archive.sha256) {
@@ -169,10 +173,29 @@ export function ptyHostFrom(value) {
 // binary. Cargo.lock pins every crate (--locked); the binary is its own session
 // keeper, so this one file is the whole host.
 function buildRustHost(platform, log) {
-  const exe = platform === "win32" ? "kairos-pty.exe" : "kairos-pty";
-  log("kairos-pty: cargo build --release --locked -p kairos-pty");
-  execFileSync("cargo", ["build", "--release", "--locked", "-p", "kairos-pty"], { cwd: repoRoot, stdio: ["ignore", "ignore", "inherit"] });
-  return join(repoRoot, "target", "release", exe);
+  const { args, env, file } = rustHostBuild(platform);
+  log(`kairos-pty: cargo ${args.join(" ")}`);
+  execFileSync("cargo", args, { cwd: repoRoot, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, ...env } });
+  return file;
+}
+
+/**
+ * How to build the host. On Windows its C runtime is built in (KWB-17): a clean Windows 11 has no
+ * VCRUNTIME140.dll, and without it the terminal host would not start. The target is named, so that the
+ * setting reaches this program only and not the helpers that Cargo builds and runs on the way.
+ * @param {string} platform "darwin", "linux" or "win32"
+ * @returns {{ args: string[], env: Record<string, string>, file: string }} for cargo, and the program it makes
+ */
+export function rustHostBuild(platform) {
+  const args = ["build", "--release", "--locked", "-p", "kairos-pty"];
+  if (platform !== "win32") return { args, env: {}, file: join(repoRoot, "target", "release", "kairos-pty") };
+  const target = join(repoRoot, "target");
+  return {
+    args: [...args, "--target", WINDOWS_TARGET, "--target-dir", target],
+    // Cargo reads the first of these before all other settings, so a flag set elsewhere cannot switch this off by accident.
+    env: { CARGO_ENCODED_RUSTFLAGS: ["-C", "target-feature=+crt-static"].join("\u001f") },
+    file: join(target, WINDOWS_TARGET, "release", "kairos-pty.exe"),
+  };
 }
 
 function copyRustHost(out, platform, log) {
@@ -324,7 +347,10 @@ async function placeNode(out, platform, arch, log) {
   // Windows keeps node.exe at the archive root; the payload uses bin/ everywhere.
   const nodeBinary = platform === "win32" ? "node.exe" : "bin/node";
   const nodeTarget = join(out, "node", "bin", platform === "win32" ? "node.exe" : "node");
-  execFileSync("tar", ["-xf", tarball, "-C", scratch, `${top}/${nodeBinary}`, `${top}/LICENSE`]);
+  const wanted = [`${top}/${nodeBinary}`, `${top}/LICENSE`];
+  // Our own reader for the Windows archive: which tar runs there, and whether it reads ZIP files, depends on PATH (unzip.mjs).
+  if (tarball.endsWith(".zip")) unzip(readFileSync(tarball), scratch, { only: wanted });
+  else execFileSync("tar", ["-xf", tarball, "-C", scratch, ...wanted]);
   copyFileSync(join(scratch, top, nodeBinary), nodeTarget);
   chmodSync(nodeTarget, 0o755);
   copyFileSync(join(scratch, top, "LICENSE"), join(out, "node", "LICENSE"));
@@ -380,6 +406,21 @@ function removeEmptyDirs(dir) {
   if (readdirSync(dir).length === 0) rmdirSync(dir);
 }
 
+/**
+ * Renames a folder. On Windows this fails while another program, mostly the virus scanner, has a file in
+ * it open, and the files here were written a moment ago. So it tries again for up to 10 seconds.
+ */
+export function renameWithPatience(from, to, { platform = process.platform, rename = renameSync, pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } = {}) {
+  for (let left = platform === "win32" ? 40 : 0; ; left -= 1) {
+    try {
+      return rename(from, to);
+    } catch (error) {
+      if (left <= 0 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+      pause(250);
+    }
+  }
+}
+
 const packageName = (dir) => JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).name;
 
 // Rewrites stageRuntime's linked tree (workspace paths plus vendor/ with
@@ -404,16 +445,17 @@ export function hoistRuntime(rt, roots) {
     if (!target.startsWith(`${realpathSync(rt)}${sep}`)) throw new Error(`runtime link escapes the payload: ${relative(rt, link)}`);
     claim(packageName(target), target);
   }
-  for (const link of links) rmSync(link);
+  // unlink removes the link alone, on Windows too, where these are junctions (CWE-59).
+  for (const link of links) unlinkSync(link);
   const realRt = realpathSync(rt);
   const moved = new Map();
   for (const [name, dir] of byName) {
     const dest = join(realRt, "node_modules", ...name.split("/"));
     mkdirSync(dirname(dest), { recursive: true });
-    renameSync(dir, dest);
+    renameWithPatience(dir, dest);
     moved.set(relative(realRt, dir).split(sep).join("/"), `node_modules/${name}`);
   }
-  renameSync(join(realRt, "migrations"), join(realRt, "node_modules", "migrations"));
+  renameWithPatience(join(realRt, "migrations"), join(realRt, "node_modules", "migrations"));
   for (const group of ["apps", "services", "packages", "vendor"]) removeEmptyDirs(join(realRt, group));
   for (const node of ["node_modules"]) removeEmptyDirs(join(realRt, node));
   const left = ["apps", "services", "packages", "vendor"].filter((group) => existsSync(join(realRt, group)));
@@ -422,19 +464,23 @@ export function hoistRuntime(rt, roots) {
   return moved;
 }
 
-// Points the fixed entry files at the hoisted packages.
-export function rewriteEntries(rt, moved) {
+// Points the fixed entry files at the hoisted packages. Windows has two for the CLI: bin/kairos for Git
+// Bash, and bin/kairos.cmd for cmd and PowerShell.
+export function rewriteEntries(rt, moved, platform = process.platform) {
   const relocate = (path) => {
     for (const [from, to] of moved) if (path.startsWith(`${from}/`)) return `${to}${path.slice(from.length)}`;
     throw new Error(`entry ${path} is in no hoisted package`);
   };
+  const cli = relocate("apps/cli/dist/main.js"), entries = [cli];
   for (const directory of ["kairosd", "kairos-term"]) {
     const file = join(rt, directory, "main.js");
     const entry = JSON.parse(/^import (".*");\n$/.exec(readFileSync(file, "utf8"))[1]).replace(/^\.\.\//, "");
     writeFileSync(file, `import ${JSON.stringify(`../${relocate(entry)}`)};\n`);
+    entries.push(relocate(entry));
   }
-  const cli = relocate("apps/cli/dist/main.js");
-  writeFileSync(join(rt, "bin", "kairos"), runtimeWrapper(cli, runtimeDirPrelude()), { mode: 0o755 });
+  writeFileSync(join(rt, "bin", "kairos"), runtimeWrapper(cli, runtimeDirPrelude(platform)), { mode: 0o755 });
+  if (platform === "win32") writeFileSync(join(rt, "bin", "kairos.cmd"), windowsCommand(cli));
+  for (const entry of entries) if (!existsSync(join(rt, entry))) throw new Error(`hoisting lost ${entry}`);
 }
 
 // better-sqlite3 ships every platform's prebuild and its C sources; the
@@ -458,17 +504,48 @@ export function pruneForeignPrebuilds(rt, platform = process.platform, arch = pr
   return removed;
 }
 
-/** The full commit and whether the working tree differs from it. */
+/**
+ * The full commit and whether the source differs from it: a changed file, or a new one that is in no commit.
+ * The same question as for the pages (scripts/page-version.mjs), so all parts of a build give one answer.
+ * @throws when Git cannot say. SECURITY: a build must not name the commit of a repository around it (CWE-345)
+ */
 export function sourceRevision(repo = repoRoot) {
-  const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
-  return { commit: git("rev-parse", "HEAD"), dirty: git("status", "--porcelain", "--untracked-files=no").length > 0 };
+  const state = sourceState(repo);
+  if (state === null) throw new Error("Git cannot say which commit this is. Build from a clone, not from an unpacked archive");
+  return { commit: state.commit, dirty: state.changed };
 }
 
-/** The manifest version: the app version plus the source commit, so two builds of one version never share a runtime folder. */
-export const runtimeVersion = fullVersion;
+/**
+ * The manifest version: the app version plus the source commit, so two builds of one version never share a
+ * runtime folder. A checkout with changes adds ".dirty." and a short hash of the payload's files. Otherwise
+ * the app would take the second such build for the first, which is already in the data folder, and go on
+ * with the old services.
+ * @param {string} version
+ * @param {string} commit
+ * @param {{ path: string, sha256: string }[]} [changedFiles] every file of the payload, when the source was changed
+ */
+export function runtimeVersion(version, commit, changedFiles) {
+  const full = fullVersion(version, commit);
+  if (changedFiles === undefined) return full;
+  return `${full}.dirty.${createHash("sha256").update(JSON.stringify(changedFiles.map(({ path, sha256 }) => [path, sha256]))).digest("hex").slice(0, 8)}`;
+}
 
-export async function assembleRealRuntime({ version, out, platform = process.platform, arch = process.arch, identity = process.env.KAIROS_MAC_IDENTITY ?? "-", host, source = sourceRevision(), repo = repoRoot, log = console.error }) {
-  if (platform !== process.platform || !["darwin", "linux"].includes(platform)) throw new Error(`the real runtime payload is built on macOS or Linux, for the same system; not for ${platform} on ${process.platform}`);
+/**
+ * Whether a payload may be built here. A payload is for the system it is built on, because its Node is
+ * started once to check it. The one exception is a Windows payload on Linux, for checks only.
+ * @throws {Error} for every other pair, for another processor on Windows, and for a check payload without a host program
+ */
+export function assertCanAssemble({ platform, arch, cross, host, on = process.platform }) {
+  if (platform === "win32" && arch !== "x64") throw new Error(`the Windows payload is for x64 only, not ${arch}`);
+  if (cross ? platform === "win32" && on === "linux" : platform === on && ["darwin", "linux", "win32"].includes(platform)) {
+    if (cross && !host) throw new Error("a Windows payload that is put together on Linux needs --host <kairos-pty.exe>");
+    return;
+  }
+  throw new Error(`the real runtime payload is built on macOS, Linux or Windows, for the same system; not for ${platform} on ${on}`);
+}
+
+export async function assembleRealRuntime({ version, out, cross = false, platform = cross ? "win32" : process.platform, arch = cross ? "x64" : process.arch, identity = process.env.KAIROS_MAC_IDENTITY ?? "-", host, source = sourceRevision(), repo = repoRoot, log = console.error }) {
+  assertCanAssemble({ platform, arch, cross, host });
   const scratch = `${out}.assemble-${process.pid}`;
   rmSync(scratch, { recursive: true, force: true });
   mkdirSync(scratch, { recursive: true });
@@ -477,26 +554,39 @@ export async function assembleRealRuntime({ version, out, platform = process.pla
     const hostBinary = host ?? buildRustHost(platform, log);
     const rt = join(scratch, "rt");
     // `runtime` is unused with relocatable; entries are rewritten after hoisting.
-    stageRuntime({ repo, out: rt, commit: source.commit, version, node, host: hostBinary, relocatable: true });
+    stageRuntime({ repo, out: rt, commit: source.commit, version, node, host: hostBinary, relocatable: true, platform, runNode: !cross });
     copyFileSync(join(scratch, "node-src", "node", "LICENSE"), join(rt, "node", "LICENSE"));
     const moved = hoistRuntime(rt, ["apps/cli", "services/kairosd", "services/kairos-term"]);
-    rewriteEntries(rt, moved);
+    rewriteEntries(rt, moved, platform);
     pruneForeignPrebuilds(rt, platform, arch);
+    if (platform === "win32") log(`left out ${dropSchemaFixtures(rt)} test files of the protocol package`);
     placeKairosServices(rt);
     placeReportFailure(rt, repo);
     rmSync(out, { recursive: true, force: true });
     mkdirSync(dirname(out), { recursive: true });
-    renameSync(rt, out);
+    renameWithPatience(rt, out);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-  standardModes(out);
+  if (process.platform !== "win32") standardModes(out);
   let signed = [];
   if (platform === "darwin" && identity !== "none") signed = signMacPayload(out, identity, log);
+  const listed = await buildManifest(out, version, "rust");
+  listed.version = runtimeVersion(version, source.commit, source.dirty ? listed.files : undefined);
+  const paths = listed.files.map((file) => file.path);
+  if (platform === "win32") {
+    for (const file of listed.files) file.mode = WINDOWS_MODE;
+    checkWindowsPayload(out, paths);
+  } else {
+    // The app has the same rules for names on every system, and would refuse the payload at its first start.
+    const problems = pathProblems(paths);
+    if (problems.length) throw new Error(`the app would refuse this payload:\n  ${problems.slice(0, 30).join("\n  ")}`);
+  }
   const manifest = {
-    ...(await buildManifest(out, runtimeVersion(version, source.commit), "rust")),
+    ...listed,
     source_commit: source.commit,
     ...(source.dirty ? { source_dirty: true } : {}),
+    ...(cross ? { cross_built: true } : {}),
   };
   writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   log(`payload ${manifest.version} (real runtime, ${manifest.host_impl}${source.dirty ? ", dirty tree" : ""}): ${manifest.files.length} files, ${manifest.files.reduce((sum, f) => sum + f.bytes, 0)} bytes, ${signed.length} Mach-O signed with ${identity}`);
@@ -510,10 +600,11 @@ function parseArgs(argv) {
   };
   const payload = value("--payload") ?? "stub";
   if (!["stub", "real"].includes(payload)) throw new Error(`--payload must be stub or real, got ${payload}`);
-  return { payload, version: value("--version") ?? repoVersion(repoRoot).version, out: value("--out") ?? join(desktopDir, "build", "daemon"), ptyHost: value("--pty-host") ?? process.env.KAIROS_PAYLOAD_PTY_HOST, host: value("--host") };
+  return { payload, version: value("--version") ?? repoVersion(repoRoot).version, out: value("--out") ?? join(desktopDir, "build", "daemon"), ptyHost: value("--pty-host") ?? process.env.KAIROS_PAYLOAD_PTY_HOST, host: value("--host"), cross: argv.includes("--cross") };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { payload, ...options } = parseArgs(process.argv.slice(2));
+  if (options.cross && payload !== "real") throw new Error("--cross needs --payload real");
   await (payload === "real" ? assembleRealRuntime(options) : assemble(options));
 }

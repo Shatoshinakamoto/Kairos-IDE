@@ -68,7 +68,7 @@ test("a given version cannot name another commit, or hide that the source was ch
   for (const other of ["0".repeat(12), "f".repeat(40)]) assert.throws(() => given(`1.2.3+${other}`), /another commit/);
   put("apps/a.ts", "two, and longer\n");
   assert.equal(given(short), `${short}.dirty`);
-  assert.equal(given(`${short}.dirty`), `${short}.dirty`);
+  for (const said of [`${short}.dirty`, `${short}.dirty.0123abcd`]) assert.equal(given(said), said);
 });
 
 test("both pages are built with it, quoted", () => {

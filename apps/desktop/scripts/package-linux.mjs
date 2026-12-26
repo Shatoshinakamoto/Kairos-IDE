@@ -21,18 +21,14 @@
 // Usage: node apps/desktop/scripts/package-linux.mjs [--out <dir>] [--host <file>] [--appimage] [--keep-target]
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { IDENTITY } from "../../../scripts/fork-identity.mjs";
 import { repoVersion } from "../../../scripts/version.mjs";
 import { assembleRealRuntime } from "./assemble-daemon-payload.mjs";
 import { appImageToolsEnv, assertOnlyPinnedTools, restorePayload, verifyAppImage } from "./package-appimage.mjs";
-import { tauriBuildEnv, verifyPayload } from "./package-mac.mjs";
-
-const desktopDir = fileURLToPath(new URL("..", import.meta.url));
-const repoRoot = join(desktopDir, "..", "..");
-const targetDir = () => process.env.CARGO_TARGET_DIR ?? join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "kairos", "cargo-target-tauri");
+import { cargoTargetDir, desktopDir, repoRoot, tauriBuildEnv, verifyPayload } from "./package-shared.mjs";
 
 /**
  * What the package needs at run time, by Debian name. Tauri adds the WebKitGTK and GTK libraries
@@ -107,7 +103,7 @@ export async function packageLinux({ version, out, host, appimage = false, keepT
   run("pnpm", ["run", "build"], repoRoot);
   const manifest = await assembleRealRuntime({ version, out: join(desktopDir, "build", "daemon"), host });
   const scratch = mkdtempSync(join(tmpdir(), "kairos-package-"));
-  const target = targetDir();
+  const target = cargoTargetDir({ platform: "linux" });
   const bundle = join(target, "release", "bundle");
   try {
     const wrapper = join(scratch, "kairos");

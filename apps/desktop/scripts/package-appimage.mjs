@@ -10,7 +10,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY } from "../../../scripts/fork-identity.mjs";
-import { verifyPayload } from "./package-mac.mjs";
+import { verifyPayload } from "./package-shared.mjs";
 
 const GITHUB = "https://github.com";
 /** By the file name Tauri's bundler (@tauri-apps/cli 2.12.6) looks for in <cache>/tauri. */

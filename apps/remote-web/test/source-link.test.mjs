@@ -30,6 +30,7 @@ test("a changed source and a version without a commit link to the repository and
   const changed = sourceLink(`0.1.0-dev.7+${COMMIT.slice(0, 12)}.dirty`);
   assert.deepEqual([changed.kind, changed.url], ["changed", REPOSITORY]);
   assert.match(changed.note, /changes that are not published.*exact source is unknown/);
+  assert.equal(sourceLink(`0.1.0-dev.7+${COMMIT.slice(0, 12)}.dirty.0123abcd`).kind, "changed", "with the hash of one build");
   for (const version of ["0.1.0-dev.7", "0.2.0", "0.0.0, development build", "", null, undefined, 7, {}]) {
     const link = sourceLink(version);
     assert.deepEqual([link.kind, link.url], ["unknown", REPOSITORY], String(version));
@@ -42,7 +43,7 @@ test("nothing but a commit ever gets into the address", () => {
   for (const version of [
     "0.1.0+0123456789a", "0.1.0+0123456789abc", `0.1.0+${COMMIT}0`, "0.1.0+0123456789AB", // wrong length, upper case
     "0.1.0+../../../evil", `0.1.0+${short}/../../../other/repository`, `0.1.0+${short}?tab=x`, `0.1.0+${short}#x`, `0.1.0+${short}@evil.example`,
-    `0.1.0+${short}\n`, `\n0.1.0+${short}`, `0.1.0+${short}\n.dirty`, `0.1.0+${short}.dirty.dirty`, `0.1.0+${short} `, `v0.1.0+${short}`,
+    `0.1.0+${short}\n`, `\n0.1.0+${short}`, `0.1.0+${short}\n.dirty`, `0.1.0+${short}.dirty.dirty`, `0.1.0+${short}.dirty.0123abc`, `0.1.0+${short}.0123abcd`, `0.1.0+${short} `, `v0.1.0+${short}`,
     "javascript:alert(1)", `javascript:0.1.0+${short}`, `0.1.0+"><script>alert(1)</script>`, `0.1.0-${"a.".repeat(100_000)}+${short}`,
   ]) {
     const link = sourceLink(version);

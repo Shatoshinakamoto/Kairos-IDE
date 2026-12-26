@@ -15,8 +15,8 @@ import { fullVersion, repoVersion } from "./version.mjs";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
-/** 1: the commit in a version. 2: set when the version already says that the source was changed. */
-const BUILT_FROM = /\+([0-9a-f]{40}|[0-9a-f]{12})(\.dirty)?$/;
+/** 1: the commit in a version. 2: set when the version already says that the source was changed, with or without a hash of the build. */
+const BUILT_FROM = /\+([0-9a-f]{40}|[0-9a-f]{12})(\.dirty(?:\.[0-9a-f]{8})?)?$/;
 /** The folders whose files a build reads. Notes and logs elsewhere in a checkout do not change a build. */
 const SOURCE_FOLDERS = Object.freeze(["apps", "migrations", "packages", "patches", "scripts", "services"]);
 

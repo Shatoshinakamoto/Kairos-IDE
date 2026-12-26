@@ -93,7 +93,7 @@ In PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-This installs the background services and the `kairos` command, and ends with exit code 3 because there is no desktop app package. Contributors have run it on Windows 11 x64; it is not tested regularly.
+This installs the background services and the `kairos` command. Its last step builds the installer of the desktop app and does not start it, so the script ends with exit code 3. The installer is not signed and has not run on a real Windows PC yet. Read [what it does and what it does not protect against](fork/features/windows-installer.md) first. The author of the original reported runs of the other steps on Windows 11 x64; they are not tested regularly.
 
 ### What the script does
 
@@ -105,7 +105,7 @@ The script runs six steps: `dependencies`, `packages`, `build`, `terminal-host`,
 | Continue after a failure | `--from <step>` | `-From <step>` |
 | Agree to everything in advance | `--yes` | `-Yes` |
 
-**Exit codes,** for scripts: 0 means everything you asked for is installed. 3 means Kairos is installed, but its services are not running or your system cannot take the desktop app. 4 means nothing was installed, because agents or terminals are open in Kairos. Anything else is a failure.
+**Exit codes,** for scripts: 0 means everything you asked for is installed. 3 means Kairos is installed, but its services are not running, or the desktop app is not installed yet (on Windows the script only builds its installer). 4 means nothing was installed, because agents or terminals are open in Kairos. Anything else is a failure.
 
 **If you copy the app to another Mac,** macOS blocks it, because it is not signed by a registered developer. If you trust the copy, clear the block with `xattr -dr com.apple.quarantine ~/Applications/Kairos\ Fork.app`.
 

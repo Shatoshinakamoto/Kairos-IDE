@@ -2,6 +2,66 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — The Windows installer deletes only its own folder and follows no link (KWB-11, KWB-14, KWB-15)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-22, CWE-59, CWE-73, CWE-178, CWE-367, NIST SI-17
+- **Severity:** not scored, preparation for the Windows build
+- **Affected:** apps/desktop/src-tauri/windows/folder-rules.nsh, installer.nsi
+- **What changed:** the program folder must be a full path on a local drive, new or empty or our own, and apart from the data folder, KAIROS_SUPPORT and the web view's folder. Windows resolves links, short names and ".." before the paths are compared. Folders are deleted name by name, and a link is deleted as a link. A `/D=` that NSIS would silently drop is read back and refused with a reason
+- **Why it is secure now:** a wrong or manipulated path is refused instead of deleting the user's files. The uninstaller works only in the folder that the registry names and that holds our files. Unknown answers stop the work
+- **Verification:** node --test apps/desktop/test/windows-installer.test.mjs, 18 pass and 1 skipped with Wine and a dummy payload. Links could not be deleted in Wine. Not yet run on Windows
+
+## 2026-12-26 — The installer needs no administrator rights and keeps the program private (KWB-11)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-732, CWE-362, NIST AC-6, CM-7
+- **Severity:** not scored
+- **Affected:** apps/desktop/src-tauri/windows/installer.nsi, folder-rules.nsh
+- **What changed:** installation for one user under HKCU only, with no service, driver, search path, file type, link type or autostart entry, and no download. Outside the user's profile the new folder gets rights for the user, SYSTEM and administrators only, and a drive without access rights is refused. Only one installer or uninstaller runs at a time
+- **Why it is secure now:** other accounts of the PC cannot replace the program, and the installer never has more rights than the user
+- **Verification:** node --test apps/desktop/test/windows-installer.test.mjs. The check of the rights themselves runs on Windows only and is still open
+
+## 2026-12-26 — Agents and data go only after a clear yes, and Node starts with a clean environment (KWB-14, KWB-15)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-20, CWE-78, CWE-427, CWE-428, CWE-15, NIST SI-17
+- **Severity:** not scored
+- **Affected:** apps/desktop/src-tauri/windows/installer.nsi, English.nsh
+- **What changed:** the uninstaller runs `kairos-services uninstall` first and deletes the program only after exit code 0. A silent run ends no agent without /DRAIN or /FORCE. Switches are compared as whole words, because NSIS' own function also finds /P in /PURGEDATA. NODE_OPTIONS and NODE_PATH are cleared, and programs start with full quoted paths and no shell
+- **Why it is secure now:** a misread switch or an unclear answer can no longer end agents or delete data, and a variable of the user's session cannot load other code into Node
+- **Verification:** node --test apps/desktop/test/windows-installer.test.mjs (exit codes 1, 2, 3 and 4, exact command line and cleared variables, with Wine and a stand-in program). Not yet run on Windows
+
+## 2026-12-26 — The tools that build the installer are pinned with SHA-256 (KWB-11)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none for the pinned versions; CWE-328, CWE-494, NIST SR-4, SI-7. NVD lists CVE-2015-9267, CVE-2015-9268, CVE-2023-37378, CVE-2025-43715 and CVE-2026-42171 for older NSIS versions, all fixed before 3.13 (looked up on 2026-12-26)
+- **Severity:** not scored
+- **Affected:** apps/desktop/scripts/windows-tools.mjs, package-windows.mjs
+- **What changed:** Tauri would download NSIS and its plug-in and check them with SHA-1 only. The build now places NSIS 3.13 and nsis_tauri_utils 0.5.3 itself after a SHA-256 check, also from the cache, and compares the folder with the archive again after the build. A file nsisconf.nsh in the user's folder and TAURI_CONFIG stop the build
+- **Why it is secure now:** nothing that was not compared with a strong hash can become part of the installer
+- **Verification:** node --test apps/desktop/test/windows-tools.test.mjs apps/desktop/test/package-windows.test.mjs, and the whole build on Linux with --cross. On Linux only the plug-in is placed, so the NSIS archive has not been used in a build yet
+
+## 2026-12-26 — A package with a wrong file or a missing DLL is not handed out (KWB-09, KWB-10, KWB-17)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-427, CWE-494, CWE-22, CWE-409, CWE-125, CWE-94, CWE-345, NIST SI-7, SI-10, CM-8
+- **Severity:** not scored
+- **Affected:** apps/desktop/scripts/package-windows.mjs, windows-payload.mjs, pe-imports.mjs, unzip.mjs, assemble-daemon-payload.mjs
+- **What changed:** kairos-pty.exe and the app get the C runtime built in. The build reads the DLL names of every program and stops at one that Windows does not bring. Every payload file is compared with the manifest, the installer script with the list of expected files, and a payload that was put together on Linux is refused. Names and versions follow allow lists before they reach the installer script. ZIP files are read by a small reader with limits that writes nothing outside its folder
+- **Why it is secure now:** a missing, changed, extra or foreign file stops the build before anything is copied to the output folder, and no program looks for a runtime DLL that somebody else could supply
+- **Verification:** node --test apps/desktop/test/package-windows.test.mjs apps/desktop/test/pe-imports.test.mjs apps/desktop/test/windows-payload.test.mjs apps/desktop/test/unzip.test.mjs; build on Linux with --cross, and an earlier normal and the final drill installer read back with a separate reader: all payload files with the right SHA-256. Not yet built on Windows
+
+## 2026-12-26 — The Windows installer is not signed (KWB-11)
+
+- **Type:** accepted risk
+- **CVE / CWE / advisory:** none; CWE-347, NIST SI-7
+- **Severity:** not scored
+- **Affected:** the finished installer and the programs in it
+- **What changed:** nothing is signed, because this fork has no signing certificate. The first page of the installer says so, the build record has the SHA-256, and no text asks anybody to switch off SmartScreen, Defender or Smart App Control
+- **Why it is acceptable now:** it is a test build that is not published. Before it is passed on to others, signing has to be decided again
+- **Verification:** `signed: false` in build-record.json; a test checks that the texts say it
+
 ## 2026-12-26 — No Unix folders in the agents' search path on Windows (KWB-28, first part)
 
 - **Type:** hardening
