@@ -2,6 +2,36 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — Every bundled part needs a known licence and a known origin (KWB-05)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-22, CWE-59, CWE-150, CWE-345, NIST SA-4, SR-3, CM-8
+- **Severity:** not scored, no known weakness was fixed
+- **Affected:** scripts/third-party-notices.mjs, scripts/licence-texts/, and the installer that calls it
+- **What changed:** a script lists every npm package, Rust crate and other part from what is really in the program, and writes LICENSE.txt, THIRD-PARTY-NOTICES.txt and SOURCE.txt
+- **Why secure now:** a part with no licence, with one outside a short list, or a Rust crate that is not from crates.io stops the build before a file is written. Services built from another commit, or from a changed source that nobody mentioned, are refused. Names are checked before they become a path, links are not followed, control characters are removed from texts, and programs start without a shell
+- **Verification:** node --test scripts/test/third-party-notices.test.mjs (13 pass); real run on the Linux payload with the Windows Rust target: 344 parts, no missing text. Not yet run on Windows
+
+## 2026-12-26 — Links to the source cannot be steered elsewhere (KWB-05)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-601, CWE-79, CWE-94, CWE-1022, NIST SI-10
+- **Severity:** not scored, new function
+- **Affected:** apps/remote-web/src/source-link.ts, apps/remote-web/src/ui/SourceNote.tsx, apps/desktop/src/renderer/settings/sections/AboutFork.tsx, scripts/page-version.mjs
+- **What changed:** the About page and the web page link the exact source of the build
+- **Why secure now:** only 12 or 40 lower-case hex digits of the version get into the address, and the rest is constant. The build refuses a version with other characters and quotes it. In the desktop window the links are buttons that go through the Rust allow list, so the window never loads a web page. In a browser the new tab gets no handle on the page and no referrer
+- **Verification:** node --test apps/remote-web/test/source-link.test.mjs apps/desktop/test/settings-about.test.mjs scripts/test/page-version.test.mjs (all pass), with hostile versions
+
+## 2026-12-26 — The About page says what Kairos does not protect (KWB-05)
+
+- **Type:** accepted risk
+- **CVE / CWE / advisory:** none; CWE-250, CWE-276, NIST AC-3, AC-6
+- **Severity:** not scored
+- **Affected:** agents on every system; the pipe of the background services on Windows
+- **What changed:** Settings, General, About says that Kairos adds no sandbox and that agents run with your rights. For a Windows computer it also says that other accounts can open the services' pipe and that only a secret token protects it
+- **Why secure now:** it is not solved, only said plainly. KWB-29 will close the pipe, and the sentence goes away with it
+- **Verification:** node --test apps/desktop/test/settings-about.test.mjs (6 pass)
+
 ## 2026-12-26 — The list of service files cannot lead out of its folder
 
 - **Type:** hardening

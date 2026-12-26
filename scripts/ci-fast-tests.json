@@ -121,6 +121,8 @@
         "scripts/test/check-pins.test.mjs": 1.55,
         "scripts/test/fork-identity.test.mjs": 0.5,
         "scripts/test/version.test.mjs": 1.5,
+        "scripts/test/third-party-notices.test.mjs": 0.6,
+        "scripts/test/page-version.test.mjs": 0.3,
         "scripts/test/report-failure.test.mjs": 1,
         "scripts/test/tap.test.mjs": 1.56,
         "scripts/test/ci-selection.test.mjs": 7.59,

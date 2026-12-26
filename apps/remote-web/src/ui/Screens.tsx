@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ACCESS_LABEL } from "../access.js";
 import type { Whoami } from "../control.js";
 import { capital, remoteHost } from "@kairos/domain/host";
+import { SourceNote } from "./SourceNote.js";
 
 export function SettingsScreen(props: { whoami: Whoami | null; label: string; pairedAt: string; origin: string; onBack: () => void; onForget: () => Promise<void> }) {
   const [confirming, setConfirming] = useState(false);
@@ -32,6 +33,7 @@ export function SettingsScreen(props: { whoami: Whoami | null; label: string; pa
           </div>
         ) : <button className="danger-button" onClick={() => setConfirming(true)}>Forget this device…</button>}
       </section>
+      <SourceNote />
     </main>
   );
 }

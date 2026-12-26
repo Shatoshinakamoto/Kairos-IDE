@@ -1,7 +1,7 @@
 // KAI-127 lane 2: the pure parts of Settings › General (Focus Queue's generalTab in
 // QueueSettingsView.swift): the About Kairos rows, the keyboard shortcut rows, and the paths the
 // Diagnostics card shows. No DOM and no React, so node tests drive it.
-import { SUPPORT_FOLDER } from "@kairos/domain/fork-identity";
+import { PRODUCT, SUPPORT_FOLDER } from "@kairos/domain/fork-identity";
 import type { DaemonStatus } from "../bridge.js";
 import { appCommands, type AppActions } from "../commands/app-commands.js";
 import { formatShortcut, type Platform } from "../commands/keyboard.js";
@@ -61,7 +61,7 @@ const text = (value: unknown): string | null =>
  * has its protocol, epoch, and state but no version or commit).
  */
 export function aboutRows(status: DaemonStatus | null, appVersion: string = appVersionLabel()): InfoRow[] {
-  const rows: InfoRow[] = [{ label: "Kairos", value: appVersion }];
+  const rows: InfoRow[] = [{ label: PRODUCT, value: appVersion }];
   if (status === null) return [...rows, { label: "kairosd", value: "Checking…" }];
   const state = DAEMON_STATE_LABELS[status.state] ?? status.state;
   const startedBy = status.startedBy !== undefined && status.startedBy !== null ? STARTED_BY_LABELS[status.startedBy] ?? null : null;

@@ -8,6 +8,10 @@
     "./client": {
       "types": "./src/client.ts",
       "default": "./dist-node/client.js"
+    },
+    "./source-link": {
+      "types": "./src/source-link.ts",
+      "default": "./dist-node/source-link.js"
     }
   },
   "scripts": {
