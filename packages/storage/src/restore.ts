@@ -4,10 +4,11 @@
 // openStorage requires. The database being replaced is moved aside, never deleted, so it stays
 // available for diagnostics (master plan §5.1). Any failure after the swap puts it back.
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import Database from "better-sqlite3";
 import { StorageError } from "./errors.js";
+import { flushFile, flushFolder } from "./flush.js";
 import { loadMigrations } from "./migrations.js";
 import { openWriterDatabase, storagePaths, type StorageOptions } from "./open.js";
 import { APPLICATION_ID } from "./settings.js";
@@ -50,15 +51,6 @@ export interface RestoreReport {
 
 const sha256File = (path: string): string => createHash("sha256").update(readFileSync(path)).digest("hex");
 const stamp = (ms: number): string => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-
-function fsyncPath(path: string): void {
-  const fd = openSync(path, "r");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
 
 /** Opens a copy read-only and runs the full checks. Never writes to it. */
 export function checkDatabaseFile(path: string): FileCheck {
@@ -106,8 +98,8 @@ export async function restoreDatabase(options: RestoreOptions): Promise<RestoreR
     report.finishedAt = new Date(now()).toISOString();
     mkdirSync(reportsDir, { recursive: true, mode: 0o700 });
     writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
-    fsyncPath(reportPath);
-    fsyncPath(reportsDir);
+    flushFile(reportPath);
+    flushFolder(reportsDir);
     return report;
   };
   if (options.lock === undefined || typeof options.lock.path !== "string") {
@@ -146,7 +138,7 @@ export async function restoreDatabase(options: RestoreOptions): Promise<RestoreR
   if (sidecars.length > 0) {
     mkdirSync(preserved, { mode: 0o700 });
     for (const path of sidecars) renameSync(path, join(preserved, basename(path)));
-    fsyncPath(preserved);
+    flushFolder(preserved);
     report.preserved = preserved;
   }
   const rollBack = (why: string): RestoreReport => {
@@ -157,7 +149,7 @@ export async function restoreDatabase(options: RestoreOptions): Promise<RestoreR
     if (report.preserved) {
       for (const path of sidecars) renameSync(join(preserved, basename(path)), path);
     }
-    fsyncPath(dataDir);
+    flushFolder(dataDir);
     report.outcome = "rolled-back";
     report.reason = why;
     return finish();
@@ -166,9 +158,9 @@ export async function restoreDatabase(options: RestoreOptions): Promise<RestoreR
     const temp = join(dataDir, `kairos.db.restore-${stamp(started)}`);
     copyFileSync(options.backupPath, temp);
     chmodSync(temp, 0o600);
-    fsyncPath(temp);
+    flushFile(temp);
     renameSync(temp, dbPath);
-    fsyncPath(dataDir);
+    flushFolder(dataDir);
     options.afterSwap?.();
   } catch (error) {
     return rollBack(`swap failed: ${(error as Error).message}`);

@@ -2,6 +2,16 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — Backups before a database upgrade work on Windows (KWB-08)
+
+- **Type:** patch
+- **CVE / CWE / advisory:** none; CWE-755, NIST CP-9, CP-10
+- **Severity:** not scored, found by the first test run on a real PC, before any release
+- **Affected:** `packages/storage/src/migrations.ts`, `restore.ts`, `backups.ts`
+- **What changed:** a finished backup is flushed through a handle with write access, in one shared place (`flush.ts`). Before, Windows refused the flush (EPERM), so the daily backup, the backup before an upgrade and the restore all failed there
+- **Why it is secure now:** an upgrade still starts only after its backup is checked and on the disk, and now that step can succeed on Windows. It failed closed before: no upgrade ran and no data was changed
+- **Verification:** `node --test packages/storage/test/flush.test.mjs packages/storage/test/migrations.test.mjs packages/storage/test/backup-restore.test.mjs`, 19 pass on Linux. `migrations.test.mjs` with the Windows Node in Wine: 6 of 10 failed before, as on the PC, now the 3 that wait for a Unix signal. Not yet run again on the PC
+
 ## 2026-12-26 — A failed update puts the old version back, and the uninstaller checks where your data is (KWB-11, KWB-14, review)
 
 - **Type:** hardening

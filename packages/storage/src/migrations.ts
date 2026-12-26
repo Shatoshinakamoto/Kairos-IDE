@@ -1,13 +1,14 @@
 // M5 section 7: forward-only numbered migrations, run only at M1 startup step 4 under the
 // singleton lock, after a pre-migration backup. There are no down migrations.
 import { createHash } from "node:crypto";
-import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { assertIntegrity, check } from "./assertions.js";
 import { StorageError } from "./errors.js";
 import { faultPoint } from "./faults.js";
+import { flushFile, flushFolder } from "./flush.js";
 import { APPLICATION_ID } from "./settings.js";
 
 export interface Migration {
@@ -49,15 +50,6 @@ export function loadMigrations(dir: string = DEFAULT_MIGRATIONS_DIR): Migration[
   return migrations;
 }
 
-function fsyncPath(path: string): void {
-  const fd = openSync(path, "r");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
 export interface BackupResult {
   path: string;
   bytes: number;
@@ -80,8 +72,8 @@ export async function backupTo(db: Database.Database, path: string): Promise<Bac
   } finally {
     copy.close();
   }
-  fsyncPath(path);
-  fsyncPath(dirname(path));
+  flushFile(path);
+  flushFolder(dirname(path));
   return { path, bytes: statSync(path).size, sha256: createHash("sha256").update(readFileSync(path)).digest("hex") };
 }
 
