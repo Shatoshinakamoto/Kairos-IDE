@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { EXIT, Journal, resolveEndpoint, run, runMutation } from "@kairos/cli";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { cli, startFake } from "./fake-kairosd.mjs";
 
 const create = (fake, extra = [], env = {}) => cli(run, ["session", "create", "--support", fake.support, "--task", "t1", "--agent", "a1", "--cwd", "/tmp", "--json", ...extra, "--", "/bin/cat"], { env });
@@ -33,7 +34,8 @@ for (const servesReceipts of [false, true]) {
     const entry = journalOf(fake).read(result.command_id);
     assert.equal(entry.status, "done");
     assert.equal(entry.input_hash, result.input_hash);
-    assert.equal(journalOf(fake).modeOf(result.command_id), 0o600);
+    // Windows has no file modes: there the journal is private because the support folder is in the user's profile, which other accounts cannot read.
+    if (!IS_WINDOWS) assert.equal(journalOf(fake).modeOf(result.command_id), 0o600);
   });
 
   test(`a lost answer after the effect is retried with the same command_id and replays, one spawn (${label})`, async (t) => {

@@ -1,6 +1,7 @@
 // KAI-327: --worktree, --no-worktree and --folder on `session create` and `schedule add`, where a new
 // agent works (M8 section 3.5b). With none, kairosd decides by whether the project has a repository.
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import { USAGE, UsageError, providerCreateBody, run } from "@kairos/cli";
 import { environmentFlags } from "../dist/bodies.js";
@@ -12,7 +13,7 @@ test("each flag becomes its provider option; a relative folder is read from the 
   assert.deepEqual(environmentFlags(flags({}), "/w"), {});
   assert.deepEqual(environmentFlags(flags({ worktree: true }), "/w"), { worktree: true });
   assert.deepEqual(environmentFlags(flags({ "no-worktree": true }), "/w"), { worktree: false });
-  assert.deepEqual(environmentFlags(flags({ folder: "notes" }), "/w"), { folder: "/w/notes" });
+  assert.deepEqual(environmentFlags(flags({ folder: "notes" }), "/w"), { folder: resolve("/w", "notes") }); // with a drive letter on Windows
   assert.throws(() => environmentFlags(flags({ worktree: true, folder: "/n" }), "/w"), UsageError);
   const body = providerCreateBody({ task: "t", agent: null, provider: "claude", argv: [], cols: 80, rows: 24, environment: { folder: "/w/notes" } });
   assert.equal(body.provider_options.folder, "/w/notes");

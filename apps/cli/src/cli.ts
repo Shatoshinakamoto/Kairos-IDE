@@ -5,7 +5,7 @@ import { APPROVALS_USAGE, agentApprovals, agentApprove, type ApprovalsDeps } fro
 import { ORCHESTRATOR_USAGE, orchestrator, type OrchestratorDeps } from "./orchestrator.js"; // KAI-227
 import { randomUUID } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { UUID_V7, uuidv7 } from "@kairos/storage";
 import { type Parsed, UsageError, intFlag, parseArgs } from "./args.js";
 import { attach, type Key } from "./attach.js";
@@ -871,15 +871,22 @@ async function setupList(group: string, argv: string[], ctx: RunContext, env: No
  */
 const QCHAT_PROVIDERS = ["claude", "codex", "copilot", "antigravity", "kimi"];
 
-/** The first executable named `name` on PATH, or null. */
-function onPath(name: string, env: NodeJS.ProcessEnv): string | null {
-  for (const dir of (env["PATH"] ?? "").split(":")) {
+/**
+ * The first executable named `name` in the folders `dirs`, or null. On Windows a program is `name.exe`, or
+ * npm's `name.cmd` (the terminal host runs the program behind it), as in kairosd's resolve-binary.ts.
+ */
+function firstExecutable(name: string, dirs: readonly string[]): string | null {
+  const files = process.platform === "win32" ? [`${name}.exe`, `${name}.cmd`] : [name];
+  for (const dir of dirs) {
+    // SECURITY: never a folder relative to the current one, which may be a stranger's repository (CWE-426).
     if (dir === "" || !isAbsolute(dir)) continue;
-    const path = join(dir, name);
-    try {
-      accessSync(path, constants.X_OK);
-      if (statSync(path).isFile()) return path;
-    } catch { /* next */ }
+    for (const file of files) {
+      const path = join(dir, file);
+      try {
+        accessSync(path, constants.X_OK);
+        if (statSync(path).isFile()) return path;
+      } catch { /* next */ }
+    }
   }
   return null;
 }
@@ -932,8 +939,10 @@ async function sessionCreate(argv: string[], ctx: RunContext, env: NodeJS.Proces
   }
   let binary = args.value("binary");
   if (env["KAIROS_QCHAT_CHILD"] === "1" && (provider === "codex" || provider === "kimi")) {
-    const kimiDefault = provider === "kimi" && env["HOME"] ? join(env["HOME"], ".kimi-code", "bin", "kimi") : null;
-    binary = onPath(provider, env) ?? (kimiDefault !== null && (() => { try { accessSync(kimiDefault, constants.X_OK); return statSync(kimiDefault).isFile(); } catch { return false; } })() ? kimiDefault : undefined);
+    // Windows has no HOME of its own; the user's folder is USERPROFILE there.
+    const home = env["HOME"] || (process.platform === "win32" ? env["USERPROFILE"] : undefined);
+    const kimiDefault = provider === "kimi" && home ? [join(home, ".kimi-code", "bin")] : [];
+    binary = firstExecutable(provider, [...(env["PATH"] ?? "").split(delimiter), ...kimiDefault]) ?? undefined;
     if (binary === undefined) {
       const label = provider === "codex" ? "Codex" : "Kimi";
       throw new UsageError(`${label} is not installed on this ${THIS_HOST} (no ${provider} on PATH); hand the work to another provider, or ask the user to install ${label}`);

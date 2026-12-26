@@ -2,13 +2,14 @@
 // and how relayed error codes reach a person and a script (M4-C10's CLI side).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { EXIT, USAGE, describeError, packageName, run } from "@kairos/cli";
 import { ksp } from "@kairos/ksp";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { cli, startFake } from "./fake-kairosd.mjs";
 import { THIS_HOST } from "@kairos/domain/host";
 
@@ -168,16 +169,28 @@ test("in a QChat turn, session create starts only an installed Claude, Codex, Co
   assert.ok(fake.createBodies.some(b => b.provider === "antigravity" && b.provider_options.start_args[0] === "-i" && b.provider_options.binary === undefined));
   const bin = mkdtempSync(join(tmpdir(), "kairos-qchat-codex-"));
   t.after(() => rmSync(bin, { recursive: true, force: true }));
-  writeFileSync(join(bin, "codex"), "#!/bin/sh\n");
-  chmodSync(join(bin, "codex"), 0o755);
-  writeFileSync(join(bin, "kimi"), "#!/bin/sh\n");
-  chmodSync(join(bin, "kimi"), 0o755);
+  // Never started here, only looked up. npm puts codex.cmd next to a "codex" for sh, which Windows cannot start.
+  const [codex, kimi] = (IS_WINDOWS ? ["codex.cmd", "kimi.exe"] : ["codex", "kimi"]).map((name) => join(bin, name));
+  for (const path of [codex, kimi, ...(IS_WINDOWS ? [join(bin, "codex")] : [])]) {
+    writeFileSync(path, "#!/bin/sh\n");
+    chmodSync(path, 0o755);
+  }
   const kimiHandoff = await cli(run, ["session", "create", "--support", fake.support, "--task", "01900000-0000-7000-8000-000000000001", "--provider", "kimi"], { env: { ...env, PATH: bin } });
   assert.equal(kimiHandoff.code, EXIT.ok, kimiHandoff.err);
-  assert.ok(fake.createBodies.some(b => b.provider === "kimi" && b.provider_options.binary === join(bin, "kimi")));
+  assert.ok(fake.createBodies.some(b => b.provider === "kimi" && b.provider_options.binary === kimi));
+  // Not on PATH: the folder that Kimi installs itself into.
+  const home = join(bin, "home");
+  const own = join(home, ".kimi-code", "bin", basename(kimi));
+  mkdirSync(dirname(own), { recursive: true });
+  writeFileSync(own, "#!/bin/sh\n");
+  chmodSync(own, 0o755);
+  const ownKimi = await cli(run, ["session", "create", "--support", fake.support, "--task", "01900000-0000-7000-8000-000000000001", "--provider", "kimi"], { env: { ...env, ...(IS_WINDOWS ? { HOME: undefined, USERPROFILE: home } : { HOME: home }) } });
+  assert.equal(ownKimi.code, EXIT.ok, ownKimi.err);
+  assert.equal(fake.createBodies.at(-1).provider_options.binary, own);
   const before = fake.createBodies.length;
   const handoff = await cli(run, [...allowed.slice(0, 7), "codex", "--binary", "/opt/other", "--prompt", "Continue KAI-1"], { env: { ...env, PATH: bin } });
   const sent = fake.createBodies.slice(before)[0];
   assert.ok(sent !== undefined, `a Codex handoff is sent: ${handoff.err}`);
-  assert.ok(JSON.stringify(sent).includes(join(bin, "codex")) && !JSON.stringify(sent).includes("/opt/other"), "with the codex on PATH");
+  assert.equal(sent.provider_options.binary, codex, "with the codex on PATH");
+  assert.ok(!JSON.stringify(sent).includes("/opt/other"));
 });
