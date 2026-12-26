@@ -12,9 +12,12 @@ import { chmodSync, copyFileSync, linkSync, mkdirSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
-/** Undoes what the way in changed: programs that the fake starts are not fakes, and Node made a path of the first word. */
+/**
+ * Undoes what the way in changed, so that the script sees the same as on Mac and Linux: programs that the fake starts are not fakes, and
+ * process.argv holds the script before the arguments. Node took the first argument for a file and made a path of it.
+ */
 const WINDOWS_START = `delete process.env.NODE_OPTIONS;
-if (process.argv[1]) process.argv[1] = require("node:path").basename(process.argv[1]);
+process.argv.splice(1, 1, __filename, ...(process.argv.length > 1 ? [require("node:path").basename(process.argv[1])] : []));
 `;
 
 /**
