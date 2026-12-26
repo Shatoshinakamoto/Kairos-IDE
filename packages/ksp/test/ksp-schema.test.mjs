@@ -98,20 +98,25 @@ test("M4-C3: deleting any one schema file makes the parity check fail", () => {
   }
 });
 
-test("M4-C3: deleting any one message schema definition makes the parity check fail", () => {
+test("M4-C3: deleting any one message schema definition makes the parity check fail", (t) => {
+  // One copy for all rows: each step changes one file and puts it back. A copy per row took 9 of the 10 minutes that a file may run on a Windows PC (KWB-08).
+  const dir = copySchemas(t);
   for (const row of registry.rows) {
     for (const direction of ["request", "response", "event"]) {
       const ref = registry.refFor(row, direction);
       if (ref === null) continue;
-      const [file, def] = ref.split("#/$defs/");
-      withSchemaCopy((dir) => {
-        const schema = JSON.parse(readFileSync(join(dir, file), "utf8"));
-        delete schema.$defs[def];
-        writeFileSync(join(dir, file), JSON.stringify(schema));
-        assert.throws(() => new ksp.KspRegistry(dir), /does not resolve/, `${row.type} ${direction}`);
-      });
+      const [name, def] = ref.split("#/$defs/");
+      const file = join(dir, name);
+      const text = readFileSync(file, "utf8");
+      const schema = JSON.parse(text);
+      assert.ok(schema.$defs[def], `${def} is there before the step`);
+      delete schema.$defs[def];
+      writeFileSync(file, JSON.stringify(schema));
+      assert.throws(() => new ksp.KspRegistry(dir), /does not resolve/, `${row.type} ${direction}`);
+      writeFileSync(file, text);
     }
   }
+  new ksp.KspRegistry(dir); // Whole again, so every refusal above came from its own step.
 });
 
 test("M4-C3: a Mutation row whose schema stops requiring command_id fails the parity check", (t) => {
