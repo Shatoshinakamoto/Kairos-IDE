@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { loadManifest } from "@kairos/providers";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { grokAdapter, grokSessionIdFor } from "../dist/grok.js";
 import { grokResumedSessionId, grokSessionDir, grokTranscriptPath, grokTurnState } from "../dist/grok-transcript.js";
 
@@ -116,7 +117,7 @@ test("the session folder is found by id when its group has another name, and a l
   assert.equal(grokSessionDir(f.home, f.cwd, "../../etc"), null);
   rmSync(f.events); const secret = join(f.root, "secret"); writeFileSync(secret, lines(start(1))); symlinkSync(secret, f.events);
   const poll = source.open(f.events, f.ctx).poll(T + 2000);
-  assert.deepEqual(poll.observations, []); assert.match(poll.problems.join(), /ELOOP/);
+  assert.deepEqual(poll.observations, []); assert.match(poll.problems.join(), IS_WINDOWS ? /ELOOP|E_JOURNAL_PATH/ : /ELOOP/, "Windows cannot open without following: there the reader compares what it opened with the name and refuses");
 });
 
 test("restart reads what the turn was doing, and only a resume argv proves a resumed session", () => {

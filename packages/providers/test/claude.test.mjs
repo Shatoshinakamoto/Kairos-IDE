@@ -5,6 +5,7 @@ import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import {
   CODEX_HOOK_CLIENT_SHA256,
   HOOK_TOKEN_PLACEHOLDER,
@@ -328,20 +329,21 @@ test("the reader tails the file across polls and keeps a partial last line", () 
 
 test("the transcript path is Claude's slug; a slug over 200 characters is found by prefix", () => {
   assert.equal(claudeProjectSlug("/Users/me/Documents/Github/Kairos/.worktrees/kai-105"), "-Users-me-Documents-Github-Kairos--worktrees-kai-105");
-  assert.equal(claudeTranscriptPath("/h/.claude", "/a/b.c", CONV), `/h/.claude/projects/-a-b-c/${CONV}.jsonl`);
+  assert.equal(claudeProjectSlug("C:\\Users\\me\\Kairos\\.worktrees\\kai-105"), "C--Users-me-Kairos--worktrees-kai-105", "a Windows path");
+  assert.equal(claudeTranscriptPath("/h/.claude", "/a/b.c", CONV), join("/h/.claude/projects/-a-b-c", `${CONV}.jsonl`));
   const long = `/${"x".repeat(250)}`;
   const slugDir = `${claudeProjectSlug(long).slice(0, 200)}-abc123`;
-  const list = (d) => (d.endsWith("/projects") ? ["other", slugDir] : [`${CONV}.jsonl`]);
-  assert.equal(claudeTranscriptPath("/h/.claude", long, CONV, list), `/h/.claude/projects/${slugDir}/${CONV}.jsonl`);
+  const list = (d) => (d === join("/h/.claude", "projects") ? ["other", slugDir] : [`${CONV}.jsonl`]);
+  assert.equal(claudeTranscriptPath("/h/.claude", long, CONV, list), join("/h/.claude/projects", slugDir, `${CONV}.jsonl`));
   assert.equal(claudeTranscriptPath("/h/.claude", "/a", "../../etc/passwd"), null);
 });
 
 test("the transcript source locates the conversation the newest hook or the launch named", () => {
   const source = claudeAdapter.transcriptSource(claude);
   const ctx = { binding, cwd: "/a/b", provider_home: "/h/.claude", spawned_at: 0, now: 1, provider_session_id: null };
-  assert.deepEqual(source.locate(ctx), { ok: true, path: `/h/.claude/projects/-a-b/${claudeSessionIdFor(SID, 1)}.jsonl`, provider_session_id: claudeSessionIdFor(SID, 1) }, "before any hook: the launch's own --session-id");
-  assert.deepEqual(source.locate({ ...ctx, provider_session_id: CONV }), { ok: true, path: `/h/.claude/projects/-a-b/${CONV}.jsonl`, provider_session_id: CONV });
-  assert.equal(source.watchDir(ctx), "/h/.claude/projects/-a-b");
+  assert.deepEqual(source.locate(ctx), { ok: true, path: join("/h/.claude/projects/-a-b", `${claudeSessionIdFor(SID, 1)}.jsonl`), provider_session_id: claudeSessionIdFor(SID, 1) }, "before any hook: the launch's own --session-id");
+  assert.deepEqual(source.locate({ ...ctx, provider_session_id: CONV }), { ok: true, path: join("/h/.claude/projects/-a-b", `${CONV}.jsonl`), provider_session_id: CONV });
+  assert.equal(source.watchDir(ctx), join("/h/.claude/projects/-a-b"));
   assert.deepEqual(Object.keys(claudeHookMap(claude)).includes("Stop"), true);
 });
 

@@ -51,11 +51,16 @@ function parse(text: string | null): unknown {
   try { return JSON.parse(text); } catch { return null; }
 }
 
-/** The project roots Gemini may have keyed `cwd` under: the path itself and its realpath. */
+/**
+ * The project roots Gemini may have keyed `cwd` under: the path itself and its realpath. On Windows Gemini writes
+ * the key of its project list, and `.project_root`, in lower case; its hash keeps the path as it was. So both
+ * spellings count there: they name the same folder.
+ */
 function rootsFor(cwd: string): string[] {
   let real: string | null = null;
   try { real = realpathSync(cwd); } catch { /* gone */ }
-  return [...new Set([cwd, ...(real ? [real] : [])])];
+  const roots = [cwd, ...(real ? [real] : [])];
+  return [...new Set(process.platform === "win32" ? [...roots, ...roots.map((r) => r.toLowerCase())] : roots)];
 }
 
 /** The `tmp/<slug>` folder Gemini registered for `cwd`, with the root it is keyed under, or null. Read-only. */
@@ -114,7 +119,8 @@ export function geminiTranscriptPath(home: string, cwd: string, id: string): str
   const pattern = chatName(id);
   for (const name of names.filter((n) => pattern.test(n)).sort().slice(0, 16)) {
     const path = join(chats, name);
-    if (headerMatches(firstLine(path), id, [project.root])) return path;
+    // Windows: the list's key and the hash can hold different spellings of this one folder (rootsFor).
+    if (headerMatches(firstLine(path), id, process.platform === "win32" ? rootsFor(cwd) : [project.root])) return path;
   }
   return null;
 }

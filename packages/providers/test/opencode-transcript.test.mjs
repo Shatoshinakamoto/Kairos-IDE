@@ -3,7 +3,9 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, renameSync, readFileSync }
 import { opencodeTranscriptSource, opencodeSessionId } from '../dist/opencode-transcript.js';
 const m=JSON.parse(readFileSync(new URL('../manifest/opencode-macos-2.6.json',import.meta.url)));
 function fixture(t){
- const root=mkdtempSync(join(tmpdir(),'opencode-test-'));t.after(()=>rmSync(root,{recursive:true,force:true}));const home=join(root,'data'),cwd=join(root,'work');mkdirSync(home);mkdirSync(cwd);const path=join(home,'opencode.db');const db=new DatabaseSync(path);t.after(()=>db.close());
+ const root=mkdtempSync(join(tmpdir(),'opencode-test-'));const home=join(root,'data'),cwd=join(root,'work');mkdirSync(home);mkdirSync(cwd);const path=join(home,'opencode.db');const db=new DatabaseSync(path);
+ // Closed first: Windows deletes no folder that holds an open database.
+ t.after(()=>{if(db.isOpen)db.close();rmSync(root,{recursive:true,force:true});});
  db.exec('CREATE TABLE session_v2(id TEXT PRIMARY KEY, directory TEXT, parent_id TEXT); CREATE TABLE session_message(id TEXT PRIMARY KEY,session_id TEXT,type TEXT,seq INTEGER,time_created INTEGER,data TEXT);');
  const binding={session_id:'12345678-1234-4234-8234-1234567890ab',runtime_epoch:2},id=opencodeSessionId(binding.session_id);
  db.prepare('INSERT INTO session_v2 VALUES(?,?,NULL)').run(id,cwd);
@@ -16,6 +18,13 @@ test('exact session/worktree binding excludes foreign main sessions and subagent
  assert.equal(f.source.locate({...f.ctx,provider_session_id:'ses_99999999999999999999999999999999'}).ok,false);
  f.db.prepare('UPDATE session_v2 SET parent_id=?').run('ses_parent');assert.equal(f.source.locate(f.ctx).ok,false);
  f.db.prepare('UPDATE session_v2 SET parent_id=NULL,directory=?').run(f.home);assert.equal(f.source.locate(f.ctx).ok,false);
+ // Windows names one folder in several ways, and OpenCode's way need not be Kairos's.
+ if(process.platform==='win32')for(const same of [f.cwd.toUpperCase(),f.cwd.replaceAll('\\','/')]){f.db.prepare('UPDATE session_v2 SET directory=?').run(same);assert.equal(f.source.locate(f.ctx).ok,true,same);}
+});
+test('a database inside the agent\'s worktree is refused: the agent could write it',t=>{
+ const f=fixture(t);assert.equal(f.source.locate(f.ctx).ok,true);
+ f.db.prepare('UPDATE session_v2 SET directory=?').run(f.root);
+ for(const cwd of [f.root,...(process.platform==='win32'?[f.root.toUpperCase()]:[])])assert.equal(f.source.locate({...f.ctx,cwd}).ok,false,cwd);
 });
 test('poll captures input once, excludes old records and reports only successful idle as turn end',t=>{
  const f=fixture(t);f.put(1,50,'user',{text:'OLD'});f.put(2,110,'user',{text:'CURRENT'});f.put(3,120,'assistant',{finish:'stop'});f.put(4,125,'idle',{outcome:'succeeded'});
@@ -33,6 +42,7 @@ test('large input is bounded without splitting a UTF-8 code point',t=>{
 
 test('a replaced database cannot inject messages into an already bound reader',t=>{
  const f=fixture(t),reader=f.source.open(f.path,f.ctx);assert.equal(reader.poll(200).identity,f.id);
+ f.db.close(); // Windows renames no open file.
  renameSync(f.path,f.path+'.old');symlinkSync(f.path+'.old',f.path);
  assert.equal(reader.poll(201).identity,null);
 });
