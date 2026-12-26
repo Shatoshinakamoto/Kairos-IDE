@@ -486,7 +486,9 @@ export async function drill({ releases, root, system, look = 0, keep = false, ma
       keysAreThere: secrets.length === 2, noKeyInALog: logs.length > 0 && !logHasKey(),
       // As services/kairosd/src/windows-acl.ts sets them: this user and Windows itself, and not even administrators.
       onlyThisUserMayReadTheData: rightsOfData.length === 1 + tokens.length && rightsOfData.every(({ me, rules }) => rules.length > 0 && othersIn(rules, [me, SYSTEM]).length === 0),
-    }, { windowMs: firstWindow.windowMs, startMs: ended.ms, start: events.filter((line) => /^start\./.test(line.event ?? "")).slice(-8), services: afterFirst, logs: logs.map((path) => basename(path)), rights: shown(rightsOfData) });
+    }, { windowMs: firstWindow.windowMs, startMs: ended.ms,
+      // Which part of the web view carries which of these switches. Only the kind and the switch, no command line (CWE-532).
+      webViewSwitches: [...new Set(views.flatMap(({ CommandLine: line = "" }) => (line.match(/--no-sandbox|--disable-web-security|--remote-debugging[a-z-]*/gi) ?? []).map((flag) => `${/--type=([a-z-]+)/.exec(line)?.[1] ?? "main"} ${flag}`)))], start: events.filter((line) => /^start\./.test(line.event ?? "")).slice(-8), services: afterFirst, logs: logs.map((path) => basename(path)), rights: shown(rightsOfData) });
 
     // ---- 4. Closing the window ends nothing. The next start is quick.
     const closed = await closeWindow(firstWindow.pid);

@@ -456,6 +456,8 @@ describe("the installer runs", { skip: skipBuild || (canRun ? false : "needs Win
       if (windows) {
         assert.equal(start(join(folder, "uninstall.exe"), ["/S", `_?=${folder}`]).status, 0);
         assert.equal(install(two, win(app)).status, 0);
+        // The tests after this one expect the user's own file of the earlier ones, which the removal above took with it.
+        writeFileSync(join(app, "note.txt"), "of the user");
       }
       calls();
     } finally {

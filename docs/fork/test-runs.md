@@ -41,7 +41,15 @@ The Wine row is one run in three parts. The first, at `39eada8c1`, left 168 file
 | `services/kairos-pty/test/child-number.test.mjs` | The Node terminal host ended while it started a program. The Windows build does not carry this host | **Open.** The test now records what the host said |
 | `conformance/test/pty-conformance.test.mjs` | Six of 128 tests of the terminal host: `IN-08`, `EX-07`, `EX-08`, `EX-12`, `ST-06` and `MO-07`. In several, the bytes that arrive differ from those that were sent | **Open.** The causes are not known yet. Windows' own console rewrites output, but that has not been shown to explain them |
 
-None of these repairs has run on the PC yet.
+At the time of the second run none of these repairs had run on the PC.
+
+## The third run on the PC
+
+2026-12-26, commit `3b378f447`. Only the 13 files that the repairs touch, one at a time: 133 tests passed, 1 failed, 6 were skipped.
+
+- Every file of the table above that was marked as repaired is green, except `builds.test.mjs`. It reached its limit of 10 minutes while other work ran on the PC, so it is run again alone. `child-number.test.mjs` is still red.
+- **Both test packages were built** and passed the checks of the build script. The package tests passed 91, skipped 1 and failed none; the tests of the installer script passed 9. Windows showed no warning. Nothing was installed.
+- The test that installs a small stand-in program in temporary folders passed 24 of 25. The one red test was a fault of the test: a part that runs on Windows only removed a file that the next test but two expects. The install of the app was therefore not started. It is repaired, checked with Wine, and has not run on the PC since.
 
 ## What the first run on the PC found
 
