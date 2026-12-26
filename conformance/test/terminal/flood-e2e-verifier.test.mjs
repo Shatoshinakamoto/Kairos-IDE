@@ -6,12 +6,29 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { IS_WINDOWS } from "../../lib/system.mjs";
 import { GENERATOR, StreamVerifier, referenceStream } from "../../terminal/flood-e2e.mjs";
+
+/** The generator's stream, line by line as GENERATOR writes it. Windows has no Perl; elsewhere a test below holds the two together. */
+function sameStream(seed, total) {
+  const words = ["alpha", "beta ", "gamma", "delta", "kappa"], sent = [];
+  let buffer = "", length = 0;
+  for (let i = 0; length + buffer.length < total; i += 1) {
+    buffer += `${i % 101 === 0 ? "\x1b[2K" : ""}\x1b[3${i % 8}m${seed} ${String(i).padStart(9, "0")}\x1b[0m ${words[i % 5].repeat(1 + (i % 37))}`;
+    if (i % 7 === 0) buffer += " \xc3\xa9\xe6\xbc\xa2\xe5\xad\x97";
+    if (i % 11 === 0) buffer += " \x1b[1;4mB\x1b[22;24m";
+    if (i % 13 === 0) buffer += "\tT";
+    buffer += "\r\n";
+    if (buffer.length >= 65536) { sent.push(buffer); length += buffer.length; buffer = ""; }
+  }
+  return Buffer.from(`${sent.join("")}${buffer}\r\nFLOOD-DONE ${seed}\r\n`, "latin1");
+}
 
 const dir = mkdtempSync(join(tmpdir(), "kai062-verifier-"));
 const gen = join(dir, "gen.pl");
 writeFileSync(gen, GENERATOR);
-const ref = referenceStream(gen, "s00", 1 << 19);
+const stream = (seed) => (IS_WINDOWS ? sameStream(seed, 1 << 19) : referenceStream(gen, seed, 1 << 19));
+const ref = stream("s00");
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
 /** The reference cut into frames of varied sizes, seq 1, 2, ... */
@@ -29,9 +46,13 @@ function feed(mutate) {
 }
 
 test("the generator is deterministic and ends with its sentinel", () => {
-  assert.ok(referenceStream(gen, "s00", 1 << 19).equals(ref));
+  assert.ok(stream("s00").equals(ref));
   assert.match(ref.subarray(-20).toString("latin1"), /FLOOD-DONE s00\r\n$/);
-  assert.ok(!referenceStream(gen, "s01", 1 << 19).equals(ref), "seeds differ");
+  assert.ok(!stream("s01").equals(ref), "seeds differ");
+});
+
+test("the stream these tests use on Windows is the Perl generator's, byte for byte", { skip: IS_WINDOWS && "Windows has no Perl; macOS and Linux check it" }, () => {
+  for (const seed of ["s00", "s01"]) assert.ok(sameStream(seed, 1 << 19).equals(referenceStream(gen, seed, 1 << 19)), seed);
 });
 
 test("a clean stream verifies every byte", () => {

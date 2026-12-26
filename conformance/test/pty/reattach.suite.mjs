@@ -1,11 +1,11 @@
 // RA: the host outlives its driver; a new controller adopts by key (M2 sections 5, 10; M2-C11).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { NODE, REPO, assertClean, onceWithin, shortDir, spawnChild, startHost } from "../../pty/lib/harness.mjs";
 import { killMarked } from "../../pty/lib/proc.mjs";
+import { readResult } from "../../pty/lib/result-file.mjs";
 
 /** Checks that a counter text holds C<n>; for consecutive n with no gap or repeat. */
 export function counterGap(text) {
@@ -32,7 +32,7 @@ describe("reattach", () => {
     driver.stderr.on("data", (chunk) => {
       stderr += chunk;
     });
-    const read = () => (existsSync(out) ? JSON.parse(readFileSync(out, "utf8")) : null);
+    const read = () => readResult(out);
     for (let i = 0; i < 200; i += 1) {
       const state = read();
       if (state && state.state.length === 4 && state.state.every((s) => s.lastSeq >= 5)) {
