@@ -2,8 +2,8 @@
 // GitHub CLI against a fake `gh` on PATH. No test reaches a network or GitHub.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import {
   Gh,
@@ -216,11 +216,11 @@ test("gh: missing, logged out, then create and view a pull request through a fak
   t.after(s.cleanup);
   const f = withOrigin(s);
   const fake = installFakeGh(s.dir, { auth: false, prs: [] });
-  const bare = { PATH: "/usr/bin:/bin", HOME: s.dir };
+  const bare = { PATH: ["/usr/bin", "/bin"].join(delimiter), HOME: s.dir };
   assert.equal(findGh(bare), null);
   assert.throws(() => Gh.detect(bare), { code: "E_GH_MISSING" });
   assert.throws(() => Gh.detect(bare, join(s.dir, "no-gh")), { code: "E_GH_MISSING" });
-  const env = { PATH: `${fake.bin}:/usr/bin:/bin`, HOME: s.dir, ...fake.env };
+  const env = { PATH: [fake.bin, "/usr/bin", "/bin"].join(delimiter), HOME: s.dir, ...fake.env };
   assert.equal(findGh(env), fake.gh);
   const gh = Gh.detect(env);
   await assert.rejects(gh.requireAuth(f.primary), { code: "E_GH_AUTH" });
@@ -252,11 +252,31 @@ test("gh: a failure's stderr is redacted, so a token in gh's message never reach
   t.after(s.cleanup);
   const f = withOrigin(s);
   const fake = installFakeGh(s.dir, { auth: true, prs: [], failCreate: true });
-  const gh = Gh.detect({ PATH: `${fake.bin}:/usr/bin:/bin`, HOME: s.dir, ...fake.env });
+  const gh = Gh.detect({ PATH: [fake.bin, "/usr/bin", "/bin"].join(delimiter), HOME: s.dir, ...fake.env });
   await assert.rejects(gh.prCreate(f.primary, { base: "main", head: f.branch, title: "t", body: "b" }), (e) => {
     assert.equal(e.code, "E_GH_FAILED");
     assert.ok(!JSON.stringify(e.details).includes("ghp_"), JSON.stringify(e.details));
     assert.ok(!e.message.includes("ghp_"));
     return true;
   });
+});
+
+test("gh: a stopped clone ends what gh started too, so nothing writes into the folder afterwards", async (t) => {
+  const s = scratch();
+  const go = join(s.dir, "go"), path = join(s.dir, "clone"), writing = join(path, "writing");
+  t.after(() => {
+    writeFileSync(go, ""); // Ends the writer should the stop have missed it.
+    s.cleanup();
+  });
+  const fake = installFakeGh(s.dir, { auth: true, prs: [], cloneWaits: go });
+  const gh = Gh.detect({ PATH: [fake.bin, "/usr/bin", "/bin"].join(delimiter), HOME: s.dir, ...fake.env });
+  const stop = new AbortController();
+  const clone = assert.rejects(gh.repoClone(s.dir, "acme/widgets", path, { signal: stop.signal }), (e) => e.code === "E_GH_FAILED" && e.details.error_class === "aborted");
+  for (let i = 0; i < 400 && !existsSync(writing); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(existsSync(writing), "the program below gh writes");
+  stop.abort();
+  await clone;
+  const last = readFileSync(writing, "utf8");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(readFileSync(writing, "utf8"), last, "it stopped with gh");
 });

@@ -7,6 +7,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile, mkdir, utimes } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { BlobStore, isBinary, mediaTypeFor, redactSecrets, refusedSource, scanSecrets, unsafeName } from "@kairos/library";
 
 let root;
@@ -28,7 +29,8 @@ test("put names the blob by its SHA-256 under sha256/<2>/<digest>, 0600, and lea
   assert.equal(put.existed, false);
   assert.equal(put.path, join(root, "a", "artifacts", "sha256", put.hash.slice(0, 2), put.hash));
   assert.deepEqual(await readFile(put.path), bytes);
-  assert.equal((await stat(put.path)).mode & 0o777, 0o600);
+  // Windows has no file modes: the support folder in the user's profile keeps other accounts out there.
+  if (!IS_WINDOWS) assert.equal((await stat(put.path)).mode & 0o777, 0o600);
   assert.deepEqual(await readdir(store.staging), []);
   assert.equal(await store.verify(put.hash), "ok");
   assert.equal(await store.verify(put.hash, bytes.byteLength + 1), "mismatch");
@@ -78,6 +80,14 @@ test("read honours a byte limit, and cleanStaging removes only old temp files", 
 test("unsafeName refuses absolute, traversal, backslash, empty, control, and over-long names", () => {
   for (const ok of ["plan.md", "mockups/login.html", "evidence/run 1/out.txt", "a".repeat(255)]) assert.equal(unsafeName(ok), null, ok);
   for (const bad of ["", "/etc/passwd", "../up", "a/../b", "a/./b", "a//b", "a\\b", "a\nb", "a".repeat(256), 7]) assert.notEqual(unsafeName(bad), null, String(bad));
+});
+
+test("on Windows unsafeName also refuses names of streams and devices, and names that no file can have (KWB-08)", () => {
+  for (const ok of ["plan.md", "evidence/run 1/out.txt", ".hidden", "console.log", "nullable/aux1.md", "a~1.txt"]) assert.equal(unsafeName(ok, "win32"), null, ok);
+  for (const bad of ["plan.md:notes", "C:plan.md", "what?.md", "nul", "docs/CON.md", "aux", "com1.txt", "docs./plan.md", "plan.md ", "a|b"]) {
+    assert.notEqual(unsafeName(bad, "win32"), null, bad);
+    assert.equal(unsafeName(bad, "linux"), null, `${bad} is a file name like any other elsewhere`);
+  }
 });
 
 test("mediaTypeFor infers from the extension", () => {
@@ -150,4 +160,15 @@ test("refusedSource refuses Kairos internals and credential paths, and allows ta
   for (const path of ["/Users/me/.ssh/config", "/Users/me/.aws/config", "/Users/me/app/.env", "/Users/me/app/.env.local", "/Users/me/app/server.pem", "/Users/me/id_ed25519.pub", "/Users/me/.netrc", "/Users/me/.config/gcloud/creds.json", "/Users/me/app/credentials.json"]) {
     assert.equal(refusedSource(path, support)?.reason, "credential_path", path);
   }
+});
+
+test("on Windows refusedSource knows the other names of the same file (KWB-08)", () => {
+  const home = "C:\\Users\\me", support = `${home}\\AppData\\Local\\Kairos`;
+  const reason = (path) => refusedSource(path, support, "win32")?.reason ?? null;
+  for (const path of [`${support}\\tasks\\KAI-1\\evidence\\shot.png`, `${support}\\Projects\\p\\plan.md`, `${home}\\code\\app\\README.md`, "D:/work/app/README.md", "\\\\server\\share\\app\\README.md"]) assert.equal(reason(path), null, path);
+  for (const path of [`${support}\\run\\ksp.token`, `${support}/run/ksp.token`, support.toUpperCase() + "\\kairos.db", `${support}\\tasks\\..\\kairos.db`]) assert.equal(reason(path), "support_internal", path);
+  for (const path of [
+    `${home}\\.ssh\\config`, "C:/Users/me/.ssh/config", `${home}\\.SSH\\config`, `${home}\\app\\.env`, `${home}\\app\\.env::$DATA`, `${home}\\app\\notes.txt:hidden`,
+    `\\\\?\\${home}\\notes.txt`, `\\\\.\\${home}\\notes.txt`, `//?/${home}/notes.txt`, `${home}\\.config\\gcloud\\creds.json`, `${home}\\AppData\\Roaming\\gcloud\\creds.db`, `${home}\\AppData\\Local\\Microsoft\\Credentials\\1F`, "notes.txt",
+  ]) assert.equal(reason(path), "credential_path", path);
 });

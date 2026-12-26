@@ -2,7 +2,8 @@
 // terminal scrollback never enter the library, so no export can carry them (master plan B3).
 // The scanner reports rule IDs and line numbers only, never the matched text, so a refusal
 // cannot leak the secret it found into a receipt, a log, or a trace.
-import { basename, isAbsolute, relative, sep } from "node:path";
+import { realpathSync } from "node:fs";
+import { posix, win32 } from "node:path";
 
 export type SecretRule = { id: string; pattern: RegExp };
 export type SecretFinding = { rule: string; line: number };
@@ -93,25 +94,51 @@ export function isBinary(bytes: Uint8Array): boolean {
 const CREDENTIAL_DIRS = new Set([".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config/gcloud"]);
 const CREDENTIAL_BASENAME = /^(?:\.env(?:\..+)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(?:\..+)?|id_(?:rsa|ed25519|ecdsa|dsa)(?:\..+)?|.+\.(?:pem|key|p12|pfx|keychain|keychain-db|kdbx))$/i;
 
+/** Windows keeps some of them elsewhere: Google's sign-in in the roaming profile, and its own stored passwords, their keys and its vault. */
+const WINDOWS_CREDENTIAL_DIRS = /\\(?:roaming\\gcloud|microsoft\\(?:credentials|protect|vault))(?=\\|$)/;
+
 export type SourceRefusal = { reason: "credential_path" | "support_internal"; detail: string };
+
+/** On Windows "SSH~1" can be a second, short name of ".ssh". Gives the long names of a path that holds one; a file that is not there keeps its name. */
+function longNames(path: string): string {
+  if (!/~\d/.test(path)) return path;
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
 
 /**
  * M7 section 6.2: a commit's `path` source must not be a credential file or one of Kairos's
  * own stores. Only `<support>/tasks/` and `<support>/projects/` may be read inside the support
  * directory; terminal state, snapshots, runtime tokens, kairos.db, and logs live elsewhere in it.
  */
-export function refusedSource(path: string, support: string): SourceRefusal | null {
+export function refusedSource(path: string, support: string, platform: NodeJS.Platform = process.platform): SourceRefusal | null {
+  const windows = platform === "win32";
+  const { basename, isAbsolute, relative, resolve, sep } = windows ? win32 : posix;
   if (!isAbsolute(path)) return { reason: "credential_path", detail: "path must be absolute" };
+  if (windows) {
+    // SECURITY: Windows opens one file under many names: with "/" or "\", in any case, by its short name, and as
+    // "\\?\C:\..." or "name::$DATA". So the checks below look at one form only, and refuse what has none (CWE-41, CWE-178).
+    if (/^[\\/]{2}[.?][\\/]/.test(path)) return { reason: "credential_path", detail: "path must start with a drive letter or a share" };
+    path = longNames(resolve(path));
+    support = longNames(resolve(support));
+    if (path.indexOf(":", 2) !== -1) return { reason: "credential_path", detail: "path names a stream of a file" };
+  }
   const inSupport = relative(support, path);
   if (inSupport === "" || (!inSupport.startsWith("..") && !isAbsolute(inSupport))) {
-    const top = inSupport.split(sep)[0];
-    if (top !== "tasks" && top !== "projects") return { reason: "support_internal", detail: `inside the Kairos support directory (${top || "."})` };
+    const top = inSupport.split(sep)[0]!;
+    const folder = windows ? top.toLowerCase() : top;
+    if (folder !== "tasks" && folder !== "projects") return { reason: "support_internal", detail: `inside the Kairos support directory (${top || "."})` };
   }
-  const segments = path.split(sep);
+  const segments = (windows ? path.toLowerCase() : path).split(sep);
   for (let i = 0; i < segments.length; i += 1) {
     const seg = segments[i]!;
     if (CREDENTIAL_DIRS.has(seg) || (seg === ".config" && segments[i + 1] === "gcloud")) return { reason: "credential_path", detail: `inside ${seg}` };
   }
+  const stored = windows ? WINDOWS_CREDENTIAL_DIRS.exec(path.toLowerCase()) : null;
+  if (stored !== null) return { reason: "credential_path", detail: `inside ${stored[0].slice(1)}` };
   const base = basename(path);
   if (CREDENTIAL_BASENAME.test(base)) return { reason: "credential_path", detail: `credential-shaped file name ${base}` };
   return null;

@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 export const HOST = fileURLToPath(new URL("../conformance/host.mjs", import.meta.url));
 export const HANDLERS = pathToFileURL(fileURLToPath(new URL("./fixtures/handlers.mjs", import.meta.url))).href;
@@ -97,6 +98,13 @@ export function runHost(config, env = {}) {
     child.on("exit", (code, signal) => resolve({ code, signal, lines: parseLines(stdout), stderr }));
   });
 }
+
+/**
+ * True when a run of the host ended at its fault point, by SIGKILL to itself. Windows ends such a process too,
+ * but reports exit code 1 and no signal. The host itself never ends with 1 (its header lists its codes), and
+ * a crash of Node, which does, writes to stderr.
+ */
+export const killedAtFault = ({ code, signal, stderr }) => (IS_WINDOWS ? signal === null && code === 1 && stderr === "" : signal === "SIGKILL");
 
 /** Forks the host with IPC and returns a small client. */
 export function forkHost(config, env = {}) {

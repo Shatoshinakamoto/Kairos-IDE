@@ -71,6 +71,14 @@ test("essentialsExtraction: the section alone, or the body when a file has no se
     "See [plan](/p/demo/plan.md), [web](https://x.y), [abs](/a/b.md).");
 });
 
+test("links beside a contract in a Windows folder keep the drive or the share, with / between folders (KWB-08)", () => {
+  assert.equal(absolutizeContractLinks("See [plan](plan.md), [up](../b/x%20y.md), [abs](D:\\a\\b.md).", "C:\\Users\\me\\demo"),
+    "See [plan](C:/Users/me/demo/plan.md), [up](C:/Users/me/b/x y.md), [abs](D:\\a\\b.md).");
+  assert.equal(absolutizeContractLinks("[plan](../../../../plan.md)", "\\\\server\\share\\demo"), "[plan](//server/share/plan.md)");
+  assert.deepEqual(lintContract(engineeringContract, "engineering", "C:\\p", (path) => path === "C:/p/plan.md"), []);
+  assert.ok(contractReview(["C:\\p\\agent-contract.md"], {}, "", "m", "now").includes("### [agent-contract.md](agent-contract.md)\n"));
+});
+
 test("contractLint: structure, caps, long sentences, state terms, emphasis, and broken links", () => {
   const directory = fixture();
   try {

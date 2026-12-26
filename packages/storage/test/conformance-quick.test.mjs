@@ -10,7 +10,8 @@ const RUN = fileURLToPath(new URL("../conformance/run.mjs", import.meta.url));
 
 for (const mode of ["cold-starts", "faults"]) {
   test(`conformance ${mode} --quick passes every audit`, () => {
-    const run = spawnSync(process.execPath, [RUN, mode, "--quick"], { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "" }, timeout: 120_000 });
+    // The limit only ends a run that hangs. Windows starts programs more slowly, and every trial starts several.
+    const run = spawnSync(process.execPath, [RUN, mode, "--quick"], { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "" }, timeout: 300_000 });
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
     const report = JSON.parse(run.stdout.trim().split("\n").at(-1));
     assert.equal(report.pass, true);

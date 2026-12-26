@@ -16,6 +16,7 @@ import {
   sentenceCount,
   SECRET_RULES,
 } from "@kairos/context";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 let root;
 const base = { id: "test-placer", version: "1", model_id: null, stages: {} };
@@ -126,7 +127,8 @@ test("explicit placement writes one 0600 line under the root", async () => {
   assert.equal(receipt.path, join("projects", "orchid", "data.md"));
   const file = join(dir, receipt.path);
   assert.equal(await readFile(file, "utf8"), "- Orchid builds with pnpm.\n");
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  // Windows has no file modes. There the folder in the user's profile keeps other accounts out.
+  if (!IS_WINDOWS) assert.equal((await stat(file)).mode & 0o777, 0o600);
   assert.equal(receipt.receipt_id, "test-placer:c1");
 });
 
