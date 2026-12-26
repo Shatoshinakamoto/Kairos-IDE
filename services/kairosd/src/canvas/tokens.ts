@@ -4,8 +4,9 @@
 // Only SHA-256 hashes are stored, in tasks/<KEY>/canvas/<key>.tokens.json beside the session, so
 // links survive a kairosd restart. kairosd is the only writer; a per-file mutex orders writes.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { replaceFile } from "@kairos/domain";
 
 export type CanvasTokenKind = "frame" | "browser";
 export type CanvasTokenRecord = { hash: string; kind: CanvasTokenKind; task_id: string; task_key: string; key: string; expires_at: number };
@@ -130,7 +131,7 @@ async function writeAtomic(path: string, text: string): Promise<void> {
     await handle.close();
   }
   try {
-    await rename(temp, path);
+    await replaceFile(temp, path);
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

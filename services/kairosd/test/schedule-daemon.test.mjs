@@ -4,7 +4,6 @@
 // while kairosd was down), and a paired device reads at observe and writes at operate, scoped to
 // its projects (M12).
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";

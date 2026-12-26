@@ -1,8 +1,9 @@
 // Private-file helpers for M1 sections 2 to 4: every file 0600, every
 // directory 0700, atomic replace for state that must never be half-written.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { replaceFileSync } from "@kairos/domain";
 import { makeFolderPrivate } from "./windows-acl.js";
 
 export class StartupError extends Error {
@@ -26,7 +27,7 @@ export function writeFileAtomic(path: string, data: string): void {
   } finally {
     closeSync(fd);
   }
-  renameSync(temp, path);
+  replaceFileSync(temp, path, { longest: 80 });
 }
 
 /**

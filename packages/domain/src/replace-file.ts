@@ -21,15 +21,18 @@ const again = (error: unknown, wait: number, longest: number, platform: string):
 
 /**
  * Renames `from` to `to`. On Windows it tries again for about 1.3 s while the file is in use.
- * @param options only a test names these
+ * @param options.unchanged asked before every further try, for a file that other programs also write: the caller
+ *   compared the old content before the first try, and an edit that lands while this waits must not be
+ *   overwritten (CWE-367). False ends it with the last error. The other options are for tests
  */
-export async function replaceFile(from: string, to: string, options: { rename?: typeof rename; platform?: string } = {}): Promise<void> {
+export async function replaceFile(from: string, to: string, options: { unchanged?: () => Promise<boolean>; rename?: typeof rename; platform?: string } = {}): Promise<void> {
   for (let wait = 10; ; wait *= 2) {
     try {
       return await (options.rename ?? rename)(from, to);
     } catch (error) {
       if (!again(error, wait, 640, options.platform ?? process.platform)) throw error;
       await sleep(wait);
+      if (options.unchanged !== undefined && !(await options.unchanged())) throw error;
     }
   }
 }

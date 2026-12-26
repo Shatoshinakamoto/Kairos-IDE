@@ -6,8 +6,9 @@
 // Opens never follow a link (openNoFollow, on Windows too) and the folder is lstat-checked, so a planted symlink is refused.
 import { randomBytes } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { lstat, open, rename, rm } from "node:fs/promises";
+import { lstat, open, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { replaceFile } from "@kairos/domain";
 import { openNoFollow } from "@kairos/context";
 import type { VaultAuditEntry, VaultEntryKind, VaultProtectionMode, VaultSecretRequest } from "@kairos/domain/vault";
 import { ensurePrivateDir, type KdfParams, type Sealed } from "./crypto.js";
@@ -138,7 +139,7 @@ export async function writeVault(support: string, vault: VaultFile): Promise<voi
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  await rename(temp, path);
+  await replaceFile(temp, path);
 }
 
 export async function deleteVaultFile(support: string, projectId: string): Promise<void> {

@@ -8,8 +8,9 @@
 // off (readCaptureSetting throws, the gate treats a throw as off). The model settings fall back to
 // their defaults instead, because a wrong model only costs one failed call.
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { replaceFileSync } from "@kairos/domain";
 import {
   APPEARANCE_SETTING_KEYS, appearanceSettingProblem,
   type AppearanceAccent, type AppearanceBackgroundSetting, type AppearanceCardMode, type AppearanceHighlightSetting, type AppearanceSettingKey,
@@ -353,7 +354,7 @@ export function updateCoreSettings(support: string, patch: Record<string, unknow
   const temp = `${path}.${randomUUID()}.tmp`;
   try {
     writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-    renameSync(temp, path);
+    replaceFileSync(temp, path, { longest: 80 });
   } catch (error) {
     rmSync(temp, { force: true });
     throw error;

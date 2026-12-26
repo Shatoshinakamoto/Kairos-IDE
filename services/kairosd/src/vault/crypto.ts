@@ -13,8 +13,9 @@
 import { spawn } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes, scrypt as scryptCb } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { replaceFile } from "@kairos/domain";
 import { openNoFollow } from "@kairos/context";
 import { IDENTIFIER } from "@kairos/domain/fork-identity";
 
@@ -190,7 +191,7 @@ export function fileKeyStore(dir: string): KeyStore {
         zero(hex);
         await handle.close();
       }
-      await rename(temp, path);
+      await replaceFile(temp, path);
     },
     async delete(projectId) {
       await rm(pathOf(projectId), { force: true });

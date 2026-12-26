@@ -9,8 +9,9 @@
 // repository provisions. This module loads at step 4 with storage.
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { realpath, rename, rm } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { replaceFile } from "@kairos/domain";
 import { checkPath, openNoFollow, scopePath } from "@kairos/context";
 import type { CwdRepository, MatchScope, PlacementDecision } from "@kairos/domain";
 import { Git, GitError, gitChildEnvironment } from "@kairos/git";
@@ -183,7 +184,7 @@ async function writeRecord(support: string, relative: string, record: PlacementR
     await handle.close();
   }
   try {
-    await rename(temp, checked.absolute);
+    await replaceFile(temp, checked.absolute);
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

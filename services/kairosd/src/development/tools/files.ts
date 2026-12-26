@@ -3,8 +3,9 @@
 // (DevelopmentProcessStore.regularFile), atomic writes, and the read-only install of the planning
 // guidelines (DevelopmentGuidelines.install) under `<support>/development-guidelines/`.
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
+import { replaceFileSync } from "@kairos/domain";
 import {
   fileOutline,
   GUIDELINE_DIRECTORY_NAME,
@@ -63,7 +64,7 @@ export function writeAtomic(path: string, text: string, mode = 0o600): void {
   const temp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
   try {
     writeFileSync(temp, text, { mode, flag: "wx" });
-    renameSync(temp, path);
+    replaceFileSync(temp, path, { longest: 80 });
   } catch (error) {
     rmSync(temp, { force: true });
     throw error;

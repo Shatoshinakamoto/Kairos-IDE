@@ -483,8 +483,10 @@ export function existingDirectory(path: string): string {
   let current = resolve(path);
   for (;;) {
     try { lstatSync(current); return current; } catch { /* walk up */ }
-    if (current === "/") return current;
-    current = dirname(current);
+    const parent = dirname(current);
+    // The top is "/", or on Windows the top of a drive. A drive may not exist, and then the walk never ended.
+    if (parent === current) return current;
+    current = parent;
   }
 }
 

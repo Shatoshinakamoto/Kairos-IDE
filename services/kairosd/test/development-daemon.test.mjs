@@ -195,7 +195,7 @@ test("development.get creates nothing for a project with no process, and module 
 
 test("integration: the project wizard writes development.json through lane 1's store in a real kairosd", { timeout: 60_000 }, async (t) => {
   const { DRAFT_DEFAULTS } = await import("../dist/project-setup/service.js");
-  const { realpathSync, mkdtempSync, rmSync } = await import("node:fs");
+  const { realpathSync, mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const support = tempSupport(t);
   const { token } = await startReady(t, support);

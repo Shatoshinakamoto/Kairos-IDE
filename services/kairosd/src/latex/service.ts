@@ -16,8 +16,9 @@
 //   PDF_WINDOW_BYTES of PDF per answer, so a body stays under the 262,144-byte KSP control cap.
 import { createHash, randomBytes } from "node:crypto";
 import type { Stats } from "node:fs";
-import { mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix, relative, sep } from "node:path";
+import { replaceFile } from "@kairos/domain";
 import { kspError } from "@kairos/ksp/ksp";
 import { failWith, KspFailure } from "../ksp/handlers.js";
 import { normalizePath, resolveInside } from "../files-api/paths.js";
@@ -428,13 +429,13 @@ export function createLatexService(options: LatexOptions): LatexService {
       await writeFile(join(staging, "meta.json"), JSON.stringify(meta), { mode: 0o600 });
       await mkdir(outDir, { recursive: true, mode: 0o700 });
       await rm(target, { recursive: true, force: true });
-      await rename(staging, target);
+      await replaceFile(staging, target);
       const unchanged = mainBefore !== null && mainAfter !== null && mainBefore[0] === mainAfter[0];
       if (hashed !== null && unchanged) {
         await mkdir(indexDir, { recursive: true, mode: 0o700 });
         const temp = `${indexPath(root, main)}.${randomBytes(4).toString("hex")}.tmp`;
         await writeFile(temp, JSON.stringify({ output_id: id, inputs }), { mode: 0o600 });
-        await rename(temp, indexPath(root, main));
+        await replaceFile(temp, indexPath(root, main));
       }
       await prune();
       return fromMeta(id, meta, false);

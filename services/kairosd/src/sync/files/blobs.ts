@@ -6,9 +6,10 @@
 // manifest is updated after that by the caller.
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { openNoFollow } from "@kairos/context";
+import { replaceFile } from "@kairos/domain";
 import { BlobStore } from "@kairos/library";
 import type { PeerHandle } from "../../remote/peer/contract.js";
 import { BLOB_CHUNK_BYTES } from "./paths.js";
@@ -72,7 +73,23 @@ async function readWindow(path: string, offset: number, length: number): Promise
   }
 }
 
-/** Writes `bytes` to `path` atomically: temp file beside it, fsync, rename, fsync the directory. */
+/**
+ * Renames a finished temp file over `path` when `guard` agrees; false means it did not agree. Windows refuses the
+ * rename while another program has the file open, so it is tried again for a moment and `guard` is asked before
+ * every try. SECURITY: an edit that lands while this waits is never overwritten (CWE-367).
+ */
+async function putInPlace(temp: string, path: string, guard?: () => Promise<boolean>): Promise<boolean> {
+  let agreed = true;
+  const ask = async (): Promise<boolean> => (agreed = guard === undefined || (await guard().catch(() => false)));
+  if (!(await ask())) return false;
+  try {
+    await replaceFile(temp, path, { unchanged: ask });
+  } catch (error) {
+    if (agreed) throw error;
+  }
+  return agreed;
+}
+
 /**
  * Writes `bytes` at `path` through a temp file, fsync and rename. `guard`, when given, runs after the
  * temp file is durable and just before the rename: answering false drops the write (the temp file is
@@ -91,12 +108,11 @@ export async function writeAtomic(path: string, bytes: Uint8Array, guard?: () =>
     throw error;
   }
   await handle.close();
-  if (guard !== undefined && !(await guard().catch(() => false))) {
-    await rm(temp, { force: true });
-    return null;
-  }
   try {
-    await rename(temp, path);
+    if (!(await putInPlace(temp, path, guard))) {
+      await rm(temp, { force: true });
+      return null;
+    }
   } catch (error) {
     await rm(temp, { force: true });
     throw error;
@@ -244,8 +260,7 @@ export async function fetchToFile(peers: PeerHandle[], sha256: string, size: num
       if (got !== sha256 || offset !== size) throw new Error(`content hash ${got.slice(0, 12)} or size ${offset} does not match`);
       await handle.sync();
       await handle.close();
-      if (!(await guard().catch(() => false))) return null;
-      await rename(temp, path);
+      if (!(await putInPlace(temp, path, guard))) return null;
       placed = true;
       try {
         const dir = await open(dirname(path), constants.O_RDONLY);

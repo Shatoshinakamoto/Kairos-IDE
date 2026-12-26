@@ -14,9 +14,10 @@
 // handled once (Focus Queue's PromptExtraction.claim). Everything runs off the caller's path: a
 // failure is traced and never fails a launch, a prompt, or a report. Prompt text is never traced.
 import { createHash } from "node:crypto";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { replaceFileSync } from "@kairos/domain";
 import { fillTaskPlan, placeScopeFact } from "@kairos/context";
 import type { AgentView, TaskView } from "@kairos/domain";
 import { activeScopes, type ProjectScopes } from "@kairos/domain/scopes";
@@ -170,7 +171,7 @@ export function createCoreAgents(options: CoreAgentsOptions): CoreAgents {
     const temp = `${path}.${options.newId()}.tmp`;
     try {
       writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-      renameSync(temp, path);
+      replaceFileSync(temp, path, { longest: 80 });
     } catch (error) {
       rmSync(temp, { force: true });
       trace("core.state_write_failed", { file: basename(path), message: (error as Error).message });

@@ -33,6 +33,7 @@ import {
   selectConceptPrompts,
   type ConceptPrompt,
 } from "@kairos/domain/development";
+import { replaceFile } from "@kairos/domain";
 import { Git, gitChildEnvironment, locateGit } from "@kairos/git";
 import { inputHash, kspError, KSP_LIMITS, type Role } from "@kairos/ksp/ksp";
 import { STORAGE_CODES, UUID_V7, uuidv7, type BackupReason, type BackupResult, type CommandMeta, type CommandOutcome } from "@kairos/storage";
@@ -138,7 +139,7 @@ async function writeBytesOwnerOnly(file: string, bytes: Buffer): Promise<void> {
   }
   await handle.close();
   try {
-    await rename(temp, file);
+    await replaceFile(temp, file);
   } catch (error) {
     await rm(temp, { force: true });
     throw error;

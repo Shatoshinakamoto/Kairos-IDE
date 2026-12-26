@@ -5,9 +5,10 @@
 // It follows the spec's storage rules (kai-110-spec.md "Storage"): a locked read-modify-write, an
 // atomic rename at mode 0600 in a 0700 directory, a symlinked file or directory refused, a
 // malformed file thrown and never overwritten, and a no-op write skipped unless the file is new.
-import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { replaceFile } from "@kairos/domain";
 import { DEVELOPMENT_FILE_NAME, DEVELOPMENT_SCHEMA_VERSION, type DevelopmentProcess } from "@kairos/domain/development";
 
 /** Lane 1's interface, restated (kai-110-spec.md "Shared kairosd interface"). */
@@ -75,7 +76,7 @@ export function standInDevelopmentStore(options: { support: string; now?: () => 
           await handle.writeFile(`${JSON.stringify(process, null, 2)}\n`);
           await handle.sync();
         } finally { await handle.close(); }
-        try { await rename(temp, file); } catch (error) { await rm(temp, { force: true }); throw error; }
+        try { await replaceFile(temp, file); } catch (error) { await rm(temp, { force: true }); throw error; }
         return process;
       } finally {
         release();

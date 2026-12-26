@@ -14,8 +14,9 @@
 //   written and again just before the rename, as M6 section 4.3 step 7 does for scope files.
 import { createHash, randomBytes } from "node:crypto";
 import { constants, type Dirent, type Stats } from "node:fs";
-import { link, lstat, open, readdir, realpath, rename, rm } from "node:fs/promises";
+import { link, lstat, open, readdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { replaceFile } from "@kairos/domain";
 import { openNoFollow, PROJECT_ID_PATTERN as ID_PATTERN } from "@kairos/context";
 import { isAppProject } from "@kairos/domain/project-rules";
 import { inputHash, kspError, KSP_LIMITS, type KspErr, type Role } from "@kairos/ksp/ksp";
@@ -981,7 +982,9 @@ export function createFilesService(options: FilesOptions): FilesService {
               }
               await rm(temp, { force: true });
             } else {
-              await rename(temp, target);
+              // An editor's edit that lands while Windows keeps the file busy is a conflict, never overwritten.
+              const now = async () => { const found = await readFileAt(target, display, PLAIN_MAX_BYTES); return found !== null && !("tooLarge" in found) && diskRevision(found.bytes) === beforeRevision; };
+              await replaceFile(temp, target, { unchanged: now });
             }
             temp = null;
             await syncDirectory(folder);

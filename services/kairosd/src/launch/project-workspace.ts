@@ -11,8 +11,9 @@
 // (KAI-182). One real checkout is chosen even beside dead registrations; several need the caller's
 // `repository_id`.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import { replaceFileSync } from "@kairos/domain";
 import { samePath } from "@kairos/git";
 import { uuidv7 } from "@kairos/storage";
 
@@ -186,7 +187,7 @@ export function ensureClaudeTrusted(directory: string, env: Record<string, strin
   try {
     const mode = statSync(config).mode & 0o777;
     writeFileSync(temp, `${JSON.stringify(root, null, 2)}\n`, { mode });
-    renameSync(temp, config);
+    replaceFileSync(temp, config, { longest: 80 });
     return true;
   } catch {
     try { rmSync(temp, { force: true }); } catch { /* nothing to clean */ }

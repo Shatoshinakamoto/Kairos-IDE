@@ -5,8 +5,9 @@
 // so a prompt's own text can never start a heading or a new numbered item. Written only while
 // `capture.store_user_prompts` is on. Not a context file: the M6 index ignores it (layout.ts).
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { replaceFile } from "@kairos/domain";
 
 export const PROMPTS_FILE = "prompts.md";
 const HEADER = "# User prompts\n\nEach agent's prompts in the order the user sent them.\n";
@@ -80,7 +81,7 @@ export class PromptLog {
       const temp = `${path}.${randomUUID()}.tmp`;
       try {
         await writeFile(temp, appendPrompt(existing, entry), { mode: 0o600, flag: "wx" });
-        await rename(temp, path);
+        await replaceFile(temp, path);
       } catch (error) {
         await rm(temp, { force: true });
         throw error;

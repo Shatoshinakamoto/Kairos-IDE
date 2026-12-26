@@ -10,12 +10,13 @@
 //   is lstat-checked to refuse symlinks.
 import { createHash, randomBytes } from "node:crypto";
 import { constants as fsConstants, createReadStream, createWriteStream } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, readlink, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, readlink, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { openNoFollow } from "@kairos/context";
 import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
+import { replaceFile } from "@kairos/domain";
 
 export const ARCHIVE_FORMAT_VERSION = 1;
 export const ARCHIVE_DIR = join("archive", "projects");
@@ -411,7 +412,7 @@ export async function buildArchiveBundle(input: BuildArchiveInput): Promise<{
     throw new Error("archive verification failed: project_id mismatch");
   }
 
-  await rename(tempPath, finalPath);
+  await replaceFile(tempPath, finalPath);
   return {
     rel_path: relPath,
     abs_path: finalPath,
@@ -624,7 +625,7 @@ export async function extractArchiveBundle(
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
-        await rename(temp, dest);
+        await replaceFile(temp, dest);
         tempPaths.delete(key);
         finalPaths.delete(key);
       },
@@ -798,7 +799,7 @@ async function stripCleanerEntries(support: string, projectId: string, taskKeys:
   if (changed) {
     const temp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
     await writeFile(temp, `${JSON.stringify(doc, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-    await rename(temp, path);
+    await replaceFile(temp, path);
   }
 }
 

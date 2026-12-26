@@ -4,6 +4,7 @@
 // from M8's createLaunchIntent and resumeSession with a stand-in for M9's workspace fragment),
 // a raw SQL handler that lets tests aim writes at the database's own triggers, and reads that
 // let tests compare whole tables without opening SQLite themselves.
+import { join } from "node:path";
 import { createLaunchIntent, resumeSession } from "@kairos/domain";
 
 /** M9 stand-in: a ready linked worktree under the repository, assigned to the agent. */
@@ -18,7 +19,7 @@ export function standInAssignWorkspace(tx, { agent_id, task_id, repository_id })
     repository_id,
     task_id,
     repo.machine_id,
-    `${repo.primary_path}/.worktrees/${agent_id}`,
+    join(repo.primary_path, ".worktrees", agent_id), // The program builds it with the system's own separator.
     `kairos/${agent_id}`,
     now,
     now,

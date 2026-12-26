@@ -6,8 +6,9 @@
 // nothing (unless the file did not exist yet).
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { replaceFile } from "@kairos/domain";
 import { assertId, openNoFollow } from "@kairos/context";
 import {
   DEVELOPMENT_FILE_NAME,
@@ -124,7 +125,7 @@ export async function writeOwnerOnly(file: string, text: string): Promise<void> 
   }
   await handle.close();
   try {
-    await rename(temp, file);
+    await replaceFile(temp, file);
   } catch (error) {
     await rm(temp, { force: true });
     throw error;
