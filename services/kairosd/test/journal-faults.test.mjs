@@ -6,11 +6,14 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
+// About 40 processes, one after the other; Windows starts each of them more slowly. The run is not about time.
+const LIMIT_MS = IS_WINDOWS ? 560_000 : 290_000;
 const DRIVER = fileURLToPath(new URL("../conformance/journal-faults.mjs", import.meta.url));
 
-test("M5-C12/C13 quick: a SIGKILL at every J1-J4 hit loses no acknowledged state, leaves nothing open, and never spawns after restart", { timeout: 300_000 }, (t) => {
-  const run = spawnSync(process.execPath, [DRIVER, "--quick"], { encoding: "utf8", timeout: 290_000, maxBuffer: 16 * 1024 * 1024 });
+test("M5-C12/C13 quick: a SIGKILL at every J1-J4 hit loses no acknowledged state, leaves nothing open, and never spawns after restart", { timeout: LIMIT_MS + 10_000 }, (t) => {
+  const run = spawnSync(process.execPath, [DRIVER, "--quick"], { encoding: "utf8", timeout: LIMIT_MS, maxBuffer: 16 * 1024 * 1024 });
   assert.equal(run.signal, null, run.stderr.slice(-3000));
   assert.notEqual(run.stdout, "", `the driver ended without a summary: ${run.stderr.slice(-3000)}`);
   const summary = JSON.parse(run.stdout);
