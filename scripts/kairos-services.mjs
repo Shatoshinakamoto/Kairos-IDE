@@ -16,22 +16,29 @@
 // with the default labels is refused, so a drill can never replace the user's
 // kairosd unit (KAI-079 decision A, KAI-081).
 //
+// `uninstall` is the exception: the app's uninstaller runs it from the program folder, so it takes no
+// folder from where it lies. service-manager/uninstall.mjs holds it. Windows only (KWB-14).
+//
 // Usage: kairos-services ensure|activate|status|remove [--drain]|gc|start-host
 //        (start-host is for kairosd, where no service manager can start the host)
+//        kairos-services uninstall [--drain | --force] [--purge-data] [--text]
 // Output: one JSON object on stdout. Exit 0 on success, 3 on a refusal, 1 on error.
+// uninstall has more exit codes, see EXIT in uninstall.mjs. docs/fork/commands/kairos-services.md has all of this.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { selectManager } from "./service-manager/index.mjs";
 import * as launchd from "./service-manager/launchd.mjs";
+import { ASIDE, pathKey, removeRuntime, removeTree } from "./service-manager/remove-files.mjs";
+import * as schtasks from "./service-manager/schtasks.mjs";
+import { liveSessionsIn } from "./service-manager/sessions.mjs";
+import { asText, dataFolder, EXIT, uninstall, UsageError } from "./service-manager/uninstall.mjs";
 import { defaultSupportFor, LABELS, labelsFor, stableProgram } from "./service-units.mjs";
 
 export const LABEL_PREFIX_ENV = "KAIROS_SERVICE_LABEL_PREFIX";
 const UNITS = ["host", "coordinator"];
-/** Session states that still own a process or may start one (M1 section 8). */
-const ENDED = new Set(["exited", "failed"]);
 const DRAIN_WAIT_MS = 15_000;
 
 export class Refusal extends Error {}
@@ -50,16 +57,30 @@ export function layoutOf(scriptPath) {
 
 export const defaultSupport = (home = homedir()) => defaultSupportFor(process.platform, process.env, home);
 
+/** The real path of a file or folder, in the spelling the system keeps on disk; the path as given when there is none. */
+const real = (path) => { try { return realpathSync.native(path); } catch { return path; } };
+/** Whether two paths lead to the same place: links are followed, and Windows ignores case. */
+export const samePlace = (a, b, platform = process.platform) => pathKey(real(a), platform) === pathKey(real(b), platform);
+
+/**
+ * The layout with the support folder written as the user's default. Node gives a script its real path, so
+ * with a data folder behind a junction (moved to another drive) the tasks would name one path, and the app
+ * and kairosd another. Windows only; elsewhere, and for any other folder, the layout stays as it is.
+ */
+export function inDefaultFolder(layout, standard = defaultSupport(), platform = process.platform) {
+  if (platform !== "win32" || layout.support === standard || !samePlace(layout.support, standard, platform)) return layout;
+  return layoutOf(join(standard, "runtime", layout.version, "bin", "kairos-services.js"));
+}
+
 /** The labels to use, refusing the user's real labels for any other support folder. */
-export function labelsForLayout(layout, env = process.env, home = homedir()) {
+export function labelsForLayout(layout, env = process.env, home = homedir(), standard = defaultSupport(home)) {
   const prefix = env[LABEL_PREFIX_ENV];
   if (prefix) {
     const labels = labelsFor(prefix);
     if (labels.coordinator === LABELS.coordinator) throw new Refusal(`${LABEL_PREFIX_ENV} must differ from the default prefix`);
     return labels;
   }
-  const real = (path) => (existsSync(path) ? realpathSync(path) : path);
-  if (real(layout.support) !== real(defaultSupport(home))) {
+  if (!samePlace(layout.support, standard)) {
     throw new Refusal(`support folder ${layout.support} is not the user's default; set ${LABEL_PREFIX_ENV} so the user's units are never replaced`);
   }
   return LABELS;
@@ -91,10 +112,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * The commands over injectable system seams, so tests never touch the OS's service manager.
- * system: { kairos(args) -> {code,out}, commandLines() -> string } plus the manager's own seams
- * (launchd: launchctl(args), lint(file), uid; systemd: systemctl(args)).
+ * system: { kairos(args) -> {code,out}, commandLines() -> string, files? } plus the manager's own seams
+ * (launchd: launchctl(args), lint(file), uid; systemd: systemctl(args)). `files` replaces the file
+ * calls of remove-files.mjs. `platform` decides how paths are compared.
  */
-export function services({ layout, labels, agentsDir, system, manager = launchd, stable = false, waitMs = DRAIN_WAIT_MS, pollMs = 200 }) {
+export function services({ layout, labels, agentsDir, system, manager = launchd, stable = false, waitMs = DRAIN_WAIT_MS, pollMs = 200, platform = process.platform }) {
   const ctx = { support: layout.support, runtime: layout.rt, labels, agentsDir, stable, system };
   const unitFile = (unit) => manager.file(unit, ctx);
   const state = (unit) => {
@@ -109,19 +131,14 @@ export function services({ layout, labels, agentsDir, system, manager = launchd,
 
   const namedRuntime = (unit) => (existsSync(unitFile(unit)) ? manager.runtimeOf(readFileSync(unitFile(unit), "utf8")) : null);
 
-  /** This Mac's live sessions through this runtime's CLI (a linked Mac's are in the plain list too), or null when kairosd does not answer. */
-  function liveSessions() {
-    const listed = system.kairos(["session", "list", "--host", "this", "--all", "--json", "--support", layout.support]);
-    if (listed.code === 5) return null;
-    if (listed.code !== 0) throw new Error(`kairos session list failed (${listed.code}): ${listed.out}`);
-    return JSON.parse(listed.out).sessions.filter((session) => !ENDED.has(session.state));
-  }
+  const liveSessions = () => liveSessionsIn(layout.support, system.kairos);
 
   return {
     // Section 8 step 3: install missing units for this runtime and start kairosd.
     // An existing unit is never rewritten here; switching versions is activation's job (U4, U5).
     ensure() {
       const actions = {};
+      manager.repair?.(ctx);
       for (const unit of UNITS) {
         const done = [];
         if (!existsSync(unitFile(unit))) {
@@ -132,6 +149,8 @@ export function services({ layout, labels, agentsDir, system, manager = launchd,
         if (!now.loaded) {
           manager.start(unit, ctx);
           done.push("bootstrapped");
+        } else if (!now.pid) {
+          manager.enable?.(unit, ctx); // An interrupted stop can leave a unit switched off; it would never start again.
         }
         if (unit === "coordinator" && now.loaded && !now.pid) {
           manager.kick(unit, ctx);
@@ -202,49 +221,72 @@ export function services({ layout, labels, agentsDir, system, manager = launchd,
 
     // U6: delete an app runtime only when no unit names it, no process runs from
     // it, and it is not one of the two newest. CLI runtimes (cli-<commit>) belong
-    // to scripts/install-cli.mjs and are never deleted here.
+    // to scripts/install-cli.mjs and are never deleted here. A runtime that is still
+    // in use although nothing showed it is left whole, and the others still go.
     gc() {
-      const versions = readdirSync(layout.runtimeDir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-        .map((entry) => entry.name);
+      const entries = readdirSync(layout.runtimeDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+      const versions = entries.filter((name) => !name.startsWith("."));
       const app = versions.filter((name) => !name.startsWith("cli-")).sort(compareVersions);
       const newest = new Set(app.slice(-2));
-      const named = new Set(UNITS.map(namedRuntime).filter(Boolean));
-      const commands = system.commandLines();
+      const named = UNITS.map(namedRuntime).filter(Boolean).map((rt) => pathKey(rt, platform));
+      // Windows ignores case and takes both slashes, so a command line can spell a folder in several ways.
+      const spelled = (text) => (platform === "win32" ? text.replaceAll("/", "\\").toLowerCase() : text);
+      const commands = spelled(system.commandLines());
+      const options = { root: layout.runtimeDir, platform, system: system.files };
       const decisions = {};
       for (const version of versions) {
         const rt = join(layout.runtimeDir, version);
         const reasons = [];
         if (version.startsWith("cli-")) reasons.push("CLI-installed runtime");
         if (newest.has(version)) reasons.push("one of the two newest");
-        if (named.has(rt)) reasons.push("named by a unit");
-        if (commands.includes(`${rt}/`) || commands.includes(`${rt}\\`)) reasons.push("a process runs from it");
+        if (named.includes(pathKey(rt, platform))) reasons.push("named by a unit");
+        if (commands.includes(spelled(`${rt}/`)) || commands.includes(spelled(`${rt}\\`))) reasons.push("a process runs from it");
         if (reasons.length === 0) {
-          rmSync(rt, { recursive: true, force: true });
-          decisions[version] = "deleted";
+          const { state } = removeRuntime(rt, options);
+          decisions[version] = state === "in use" ? "deferred: in use" : state;
         } else {
           decisions[version] = `kept: ${reasons.join(", ")}`;
         }
       }
+      // What an earlier run could not delete completely.
+      for (const name of entries.filter((entry) => entry.startsWith(ASIDE))) removeTree(join(layout.runtimeDir, name), options);
       return { decisions };
     },
   };
 }
 
 function run(command, args, timeout = 10_000) {
-  const result = spawnSync(command, args, { encoding: "utf8", timeout });
+  const result = spawnSync(command, args, { encoding: "utf8", timeout, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   return { code: result.error ? -1 : result.status, out: `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? result.error.message : ""}`.trim() };
+}
+
+/**
+ * The CLI's entry file in a runtime: in the app's payload every package is in node_modules, in a script
+ * install (scripts/install-cli.mjs) the workspace folders are kept. The script install's path when neither is there.
+ */
+export function cliEntry(rt) {
+  const app = join(rt, "node_modules", "@kairos", "cli", "dist", "main.js");
+  return existsSync(app) ? app : join(rt, "apps", "cli", "dist", "main.js");
 }
 
 /** How to run this runtime's CLI: Windows has no executable bin/kairos wrapper, only its node entry. */
 export function runtimeCli(layout, args, platform = process.platform) {
   return platform === "win32"
-    ? { command: join(layout.rt, "node", "bin", "node.exe"), args: [join(layout.rt, "apps", "cli", "dist", "main.js"), ...args] }
+    ? { command: join(layout.rt, "node", "bin", "node.exe"), args: [cliEntry(layout.rt), ...args] }
     : { command: join(layout.rt, "bin", "kairos"), args };
 }
 
+/**
+ * Whether Node was started with this very file. Node gives a script its real path, while the command line can
+ * name it through a junction, with other slashes or in another case, so real paths are compared: with a plain
+ * comparison `ensure` ended with 0 and had done nothing.
+ */
+export function isStartedDirectly(argument, script = fileURLToPath(import.meta.url), platform = process.platform) {
+  return typeof argument === "string" && samePlace(argument, script, platform);
+}
+
 export async function main(argv, scriptPath = fileURLToPath(import.meta.url), env = process.env) {
-  const layout = layoutOf(scriptPath);
+  const layout = inDefaultFolder(layoutOf(scriptPath));
   const labels = labelsForLayout(layout, env);
   const system = {
     kairos: (args) => {
@@ -252,10 +294,10 @@ export async function main(argv, scriptPath = fileURLToPath(import.meta.url), en
       return run(cli.command, cli.args, 30_000);
     },
     commandLines: () => {
-      // Windows has no ps: the same command lines, one per line, from PowerShell.
-      const listed = process.platform === "win32"
-        ? run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"])
-        : run("/bin/ps", ["-axww", "-o", "command="]);
+      // Windows has no ps: the same command lines, one per line, from the service manager's list. The
+      // program's own path comes with them, because a command line can name the program without its folder.
+      if (process.platform === "win32") return manager.listProcesses(ctx).map((row) => `${row.ExecutablePath ?? ""}\n${row.CommandLine ?? ""}`).join("\n");
+      const listed = run("/bin/ps", ["-axww", "-o", "command="]);
       if (listed.code !== 0) throw new Error(`cannot list processes, so no runtime was deleted: ${listed.out}`);
       return listed.out;
     },
@@ -274,11 +316,49 @@ export async function main(argv, scriptPath = fileURLToPath(import.meta.url), en
     case "remove": return commands.remove({ drain: flags.includes("--drain") });
     case "gc": return commands.gc();
     case "start-host": manager.kick("host", ctx); return { started: "host" };
-    default: throw new Error("usage: kairos-services ensure|activate|status|remove [--drain]|gc");
+    default: throw new Error("usage: kairos-services ensure|activate|status|remove [--drain]|gc, or uninstall [--drain | --force] [--purge-data] [--text]");
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const UNINSTALL_FLAGS = ["--drain", "--force", "--purge-data", "--text"];
+
+/**
+ * `kairos-services uninstall`, which the app's uninstaller runs from any folder that holds a payload.
+ *
+ * @param {string[]} flags of UNINSTALL_FLAGS; any other word is refused, because a misspelled flag must not change what is deleted
+ * @param {object} [seams] for tests: `system` replaces Windows, `support` the data folder, the rest what it would read from the process
+ * @returns {{ code: number, output: string }} the exit code (EXIT) and what to print: JSON, or lines with --text
+ */
+export function uninstallCommand(flags, { scriptPath = fileURLToPath(import.meta.url), env = process.env, home = homedir(), platform = process.platform, manager = schtasks, support, system } = {}) {
+  let report;
+  try {
+    if (platform !== "win32") throw new UsageError("uninstall is for Windows only. Use kairos-services remove here");
+    const unknown = flags.find((flag) => !UNINSTALL_FLAGS.includes(flag));
+    if (unknown !== undefined) throw new UsageError(`unknown option ${unknown}. Usage: kairos-services uninstall [--drain | --force] [--purge-data] [--text]`);
+    support ??= dataFolder(env, home, platform);
+    const payload = dirname(dirname(scriptPath));
+    const kairos = (args, runtimes) => {
+      // The installed program speaks the services' language; this command's own can be newer or older.
+      const rt = runtimes.find((one) => existsSync(join(one, "node", "bin", "node.exe")) && existsSync(cliEntry(one)));
+      if (rt === undefined) return { code: -1, out: "" };
+      const cli = runtimeCli({ rt }, args, platform);
+      return run(cli.command, cli.args, 30_000);
+    };
+    // SECURITY: the user's own services are removed only together with the user's own data folder (labelsForLayout refuses otherwise).
+    const labels = labelsForLayout({ support }, env, home, defaultSupportFor(platform, env, home));
+    report = uninstall({ support, labels, manager, payload, system: { kairos, ...system }, drain: flags.includes("--drain"), force: flags.includes("--force"), purge: flags.includes("--purge-data"), env, home });
+  } catch (error) {
+    const usage = error instanceof UsageError || error instanceof Refusal;
+    report = { ok: false, refused: usage, code: usage ? EXIT.usage : EXIT.incomplete, reason: error.message };
+  }
+  return { code: report.code, output: flags.includes("--text") ? asText(report, { env, home }) : `${JSON.stringify(report)}\n` };
+}
+
+if (isStartedDirectly(process.argv[1]) && process.argv[2] === "uninstall") {
+  const { code, output } = uninstallCommand(process.argv.slice(3));
+  process.stdout.write(output);
+  process.exitCode = code;
+} else if (isStartedDirectly(process.argv[1])) {
   main(process.argv.slice(2)).then(
     (result) => {
       process.stdout.write(`${JSON.stringify({ ok: !result.refused, ...result })}\n`);

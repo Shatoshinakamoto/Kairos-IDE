@@ -15,6 +15,7 @@ This repository is an **unofficial, modified fork** of [haelyra/Kairos-IDE](http
 | [features/fork-identity.md](features/fork-identity.md) | The fork's own name, folders, icon and version numbers, and how to change them |
 | [features/staging.md](features/staging.md) | Copying the services into place at the first start: the rules for the file list, the retries, the lock and the messages |
 | [features/about-and-licences.md](features/about-and-licences.md) | The About page, the link to the exact source, and the licence files of the installer |
+| [commands/kairos-services.md](commands/kairos-services.md) | Installing, checking and removing the two background services, and the whole uninstall on Windows |
 | [commands/run-test-files.md](commands/run-test-files.md) | Running every test file on its own and comparing two runs |
 | [SECURITY-LOG.md](SECURITY-LOG.md) | Security fixes, hardening and accepted risks of this fork |
 
@@ -26,6 +27,7 @@ This list is the dated change notice that section 5a of the licence asks for. Ne
 
 | Date | Change | Files |
 |---|---|---|
+| 2026-12-26 | **Uninstalling and upgrading, the services' half (KWB-14, KWB-15).** `kairos-services uninstall` ends agents only after a yes, removes both services, their tokens and program copies, and keeps your data unless you ask for its deletion. A stop that fails no longer leaves a task switched off, and an empty install id is repaired. Not yet run on a real Windows PC | `scripts/kairos-services.mjs`, `scripts/service-manager/uninstall.mjs`, `remove-files.mjs`, `sessions.mjs`, `schtasks.mjs`, [commands/kairos-services.md](commands/kairos-services.md) |
 | 2026-12-26 | **About page, source link and licence files (KWB-05).** Settings, General, About names the fork, its licence, the exact source of the build and what Kairos does not protect. The phone and web pages offer the same source link. A script collects the licences of every bundled part for the installer and stops at an unknown one | `apps/desktop/src/renderer/settings/sections/AboutFork.tsx`, `apps/remote-web/src/source-link.ts`, `apps/remote-web/src/ui/SourceNote.tsx`, `scripts/third-party-notices.mjs`, `scripts/licence-texts/`, `scripts/page-version.mjs`, and the files listed in [features/about-and-licences.md](features/about-and-licences.md) |
 | 2026-12-26 | **Copying the services into place on Windows (KWB-12).** Reads the free space, writes files through to the disk, and waits a short time when a virus scanner holds a file. On every system: strict rules for the file list, no links, one start at a time, and an incomplete copy is replaced instead of started. Not yet run on a real Windows PC | `apps/desktop/src-tauri/src/lifecycle/staging.rs`, `staging_windows.rs` |
 | 2026-12-26 | **A test runner for systems without a known result (first part of KWB-08).** Runs every test file on its own, away from your settings, and compares two runs | `scripts/run-test-files.mjs` |

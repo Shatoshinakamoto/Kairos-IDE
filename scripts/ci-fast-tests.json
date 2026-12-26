@@ -128,6 +128,9 @@
         "scripts/test/ci-selection.test.mjs": 7.59,
         "scripts/test/install-cli.test.mjs": 1.15,
         "scripts/test/kairos-services.test.mjs": 2.56,
+        "scripts/test/uninstall.test.mjs": 0.6,
+        "scripts/test/remove-files.test.mjs": 0.2,
+        "scripts/test/schtasks.test.mjs": 1.5,
         "scripts/test/run-test-files.test.mjs": 2
       }
     },

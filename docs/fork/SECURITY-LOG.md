@@ -2,6 +2,46 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — Processes are ended only when they are proven ours
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** CWE-367, CWE-283, CWE-78. No CVE
+- **Severity:** not scored. Found in our own code, no known abuse
+- **Affected:** `scripts/service-manager/schtasks.mjs`, `scripts/service-manager/uninstall.mjs` (Windows)
+- **What changed:** a process was ended by its id alone. Now id and start time are used together: a handle is opened first, the start time is read again, and the process is ended through that handle. The uninstall accepts a process only by its program file, by its own `--support` or `--token-file` option, as a child of the terminal host, or as a chat answer whose id, program and start time fit
+- **Why it is secure now:** an id that Windows gave to another program meanwhile is not hit. PowerShell gets fixed text and digits only
+- **Verification:** `node --test scripts/test/schtasks.test.mjs scripts/test/uninstall.test.mjs`. The PowerShell command itself has not run on Windows yet
+
+## 2026-12-26 — Deleting stays inside the data folder
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** CWE-59, CWE-22, CWE-73. No CVE
+- **Severity:** not scored
+- **Affected:** `scripts/service-manager/remove-files.mjs`, `scripts/service-manager/uninstall.mjs`, `gc` in `scripts/kairos-services.mjs`
+- **What changed:** links and junctions are deleted themselves and never followed, and the real path of each folder is compared before it is entered. A drive, the user profile, Windows and every folder around them are refused. A folder without this program's marks is left alone. `--purge-data` deletes known names only and names the rest
+- **Why it is secure now:** a link that an agent put into the data folder cannot lead the deletion to a repository (NIST SI-10). It does not protect against a program that runs as you: such a program can delete files itself
+- **Verification:** `node --test scripts/test/remove-files.test.mjs scripts/test/uninstall.test.mjs`. Junctions still need a run on a real Windows PC
+
+## 2026-12-26 — No uninstall over running agents without a yes, and no secrets in the report
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** CWE-862, CWE-532, CWE-117. No CVE
+- **Severity:** not scored
+- **Affected:** `kairos-services uninstall`
+- **What changed:** when it cannot be found out whether agents run, the command stops with its own exit code and changes nothing. It refuses to run inside a terminal that it would end. The report holds no command line, takes out long hexadecimal text, writes the user's folders as `%LOCALAPPDATA%` and replaces control characters. Both access tokens are deleted with the services
+- **Why it is secure now:** it fails closed (NIST SI-17), and the text can be shown and sent on. The refusal inside a terminal stops accidents, not an agent that deletes files by itself, because agents have the user's rights
+- **Verification:** `node --test scripts/test/uninstall.test.mjs`
+
+## 2026-12-26 — A failed stop no longer leaves the services switched off
+
+- **Type:** patch
+- **CVE / CWE / advisory:** CWE-460, CWE-755. No CVE
+- **Severity:** not scored. It affected availability only
+- **Affected:** `scripts/service-manager/schtasks.mjs`, `ensure` in `scripts/kairos-services.mjs`
+- **What changed:** a stop that timed out left the task switched off and still registered, so kairosd never started again. The task is now switched on again, or the message says that it is off, and `ensure` repairs both cases. An empty `run\\install.id` after a power cut is taken back from the task file. Other text in it is reported and not overwritten
+- **Why it is secure now:** the services return to a known state after an error (NIST SI-17)
+- **Verification:** `node --test scripts/test/schtasks.test.mjs scripts/test/kairos-services.test.mjs`
+
 ## 2026-12-26 — Every bundled part needs a known licence and a known origin (KWB-05)
 
 - **Type:** hardening

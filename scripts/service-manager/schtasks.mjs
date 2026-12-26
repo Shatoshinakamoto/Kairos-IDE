@@ -12,6 +12,12 @@
 //   gives it a console without one.
 // - Windows has no "please stop" signal for another program's process, so stop() ends
 //   it at once. The clean-stop marker tells the next kairosd that this was no crash.
+// - stop() switches the task off first. When it cannot finish, it switches the task on
+//   again and says so, because a task that is off and still there never starts again.
+//
+// SECURITY: a process is ended by its id and its start time together, so an id that Windows
+// gave to another program meanwhile is never hit (CWE-367). Only numbers and fixed text go
+// into the PowerShell commands, so a file name or a command line cannot add to them (CWE-78).
 //
 // The definition on disk is UTF-8, so every reader can read it; schtasks gets a
 // UTF-16 copy, the encoding it reads for any user name.
@@ -30,18 +36,46 @@ const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 const system32 = (env = process.env) => win32.join(env.SystemRoot ?? "C:\\Windows", "System32");
 const run = (name, args) => {
   const result = spawnSync(win32.join(system32(), name), args, { encoding: "utf8", timeout: 60_000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
-  return { code: result.error ? -1 : result.status, out: `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? result.error.message : ""}`.trim() };
+  const code = result.error ? -1 : result.status;
+  // After a success only the answer itself counts: PowerShell can write progress notes to stderr, which would spoil the JSON.
+  return { code, out: (code === 0 ? result.stdout ?? "" : `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? result.error.message : ""}`).trim() };
 };
+const powershell = (script) => run("WindowsPowerShell\\v1.0\\powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$ProgressPreference='SilentlyContinue';${script}`]);
 
 // schtasks prints its state in the user's language and knows no pid, so ask for the processes.
-const PROCESSES = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter \"Name='node.exe' or Name='kairos-pty.exe'\" | Select-Object ProcessId,CommandLine)";
+// Started is the start time as Windows counts it (100 ns since 1601), in digits: JSON would round the number.
+const processList = (filter = "") => `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ConvertTo-Json -Compress @(Get-CimInstance Win32_Process${filter} | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine,@{n='Started';e={if($_.CreationDate){$_.CreationDate.ToFileTimeUtc().ToString()}}})`;
+const PROCESSES = processList(" -Filter \"Name='node.exe' or Name='kairos-pty.exe'\"");
 
-/** ctx.system: { schtasks(args) -> {code,out}, processes() -> {code,out}, whoami() -> {code,out}, kill(pid) }. */
+/**
+ * The PowerShell command that ends exactly these processes, [{ pid, started }] as processList names them.
+ *
+ * SECURITY: it opens a handle first, which keeps Windows from giving the id away, then asks for the start
+ * time again and ends the process through that same handle. A process that is gone or another one is
+ * skipped without a word (CWE-367). Throws for anything but digits, so nothing else gets into the command (CWE-78).
+ */
+export function endScript(processes) {
+  const pairs = processes.map(({ pid, started }) => {
+    if (!Number.isSafeInteger(pid) || pid <= 4 || !/^\d{1,20}$/.test(started ?? "")) throw new Error(`process ${Number(pid)} has no known start time, so it was not ended`);
+    return `'${pid}:${started}'`;
+  });
+  return `foreach($pair in @(${pairs.join(",")})){$id,$start=$pair.Split(':');try{$p=[Diagnostics.Process]::GetProcessById([int]$id);$null=$p.Handle;$row=Get-CimInstance Win32_Process -Filter "ProcessId=$id";if($row -and $row.CreationDate.ToFileTimeUtc() -eq [long]$start){$p.Kill()}}catch{}}`;
+}
+
+/**
+ * ctx.system: { schtasks(args) -> {code,out}, processes() -> {code,out}, whoami() -> {code,out}, kill(pid, started),
+ * allProcesses() -> {code,out}, endProcesses([{ pid, started }]) -> {code,out}, now() -> ms, pause(ms) }.
+ * processes() lists only the programs the services run; allProcesses() lists everything this user may see.
+ */
 const defaults = {
   schtasks: (args) => run("schtasks.exe", args),
-  processes: () => run("WindowsPowerShell\\v1.0\\powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", PROCESSES]),
+  processes: () => powershell(PROCESSES),
   whoami: () => run("whoami.exe", ["/user", "/fo", "csv", "/nh"]),
-  kill: (pid) => process.kill(pid, "SIGKILL"),
+  kill: (pid, started) => powershell(endScript([{ pid, started }])),
+  allProcesses: () => powershell(processList()),
+  endProcesses: (processes) => powershell(endScript(processes)),
+  now: () => Date.now(),
+  pause,
 };
 const system = (ctx) => ({ ...defaults, ...ctx.system });
 const must = (ctx, args) => {
@@ -91,22 +125,52 @@ const installIdFile = (ctx) => join(ctx.support, "run", "install.id");
 /** The host's pipe name, as kairosd picks it (ptyEndpoint in services/kairosd/src/paths.ts). */
 export const hostPipe = (installId) => `\\\\.\\pipe\\${IDENTITY.pipePrefix}-pty-${installId}`;
 
-/** Both services' pipes (kspEndpoint and ptyEndpoint there), or null before the first install. */
+const INSTALL_ID = /^[0-9a-f]{32}$/;
+
+/** What install.id holds: null when there is no such file. The text can be damaged; the caller checks it. */
+function readInstallId(ctx) {
+  try { return readFileSync(installIdFile(ctx), "utf8"); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
+}
+
+/** Both services' pipes (kspEndpoint and ptyEndpoint there), or null before the first install. Throws when the id is damaged: a pipe name made from it would only look right. */
 export function endpoints(ctx) {
-  let id;
-  try { id = readFileSync(installIdFile(ctx), "utf8"); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
+  const id = readInstallId(ctx);
+  if (id === null) return null;
+  if (!INSTALL_ID.test(id)) throw new Error(`${installIdFile(ctx)} is damaged: it does not hold an install id`);
   return { host: hostPipe(id), ksp: `\\\\.\\pipe\\${IDENTITY.pipePrefix}-ksp-${id}` };
 }
 
-/** kairosd's install id. kairosd makes it on its first start, in this same form; the host's definition needs it before that. */
+/** The install id in the pipe name of the host's definition on disk, or null. */
+function idInDefinition(ctx) {
+  try { return /-pty-([0-9a-f]{32})"/.exec(unxml(readFileSync(file("host", ctx), "utf8")))?.[1] ?? null; } catch { return null; }
+}
+
+/**
+ * kairosd's install id. kairosd makes it on its first start, in this same form; the host's definition needs it before that.
+ *
+ * A power cut can leave the file empty or full of zero bytes, and kairosd then refuses to start. The id is
+ * also how kairosd knows this computer in its database, so the old one is taken back from the host's
+ * definition where that still names it. A new one is made only when the file is missing or blank and
+ * nothing names the old one. Any other text is left alone and named in the error.
+ */
 function installId(ctx) {
   const path = installIdFile(ctx);
+  const current = readInstallId(ctx);
+  if (INSTALL_ID.test(current ?? "")) return current;
+  const known = idInDefinition(ctx);
+  if (known === null && !/^[\0\s]*$/.test(current ?? "")) throw new Error(`${path} is damaged: it does not hold an install id, and no task names the old one`);
+  const id = known ?? randomBytes(16).toString("hex");
+  if (current !== null) { write(path, id); return id; }
   mkdirSync(join(ctx.support, "run"), { recursive: true, mode: 0o700 });
-  try { writeFileSync(path, randomBytes(16).toString("hex"), { flag: "wx", mode: 0o600 }); } catch (error) { if (error.code !== "EEXIST") throw error; }
-  const id = readFileSync(path, "utf8");
-  if (!/^[0-9a-f]{32}$/.test(id)) throw new Error(`${path} does not hold an install id`);
-  return id;
+  // "wx": when kairosd makes the file at this moment, its id counts.
+  try { writeFileSync(path, id, { flag: "wx", mode: 0o600 }); } catch (error) { if (error.code !== "EEXIST") throw error; }
+  const made = readInstallId(ctx);
+  if (!INSTALL_ID.test(made ?? "")) throw new Error(`${path} is damaged: it does not hold an install id`);
+  return made;
 }
+
+/** Repairs what an interrupted write can leave behind, before the services are started: a missing or blank install id. */
+export const repair = (ctx) => { installId(ctx); };
 
 export function available(ctx = {}) {
   const result = system(ctx).schtasks(["/Query", "/FO", "LIST"]);
@@ -176,17 +240,18 @@ export function install(unit, ctx, text = render(unit, ctx)) {
   return path;
 }
 
-/** The running process of a unit, { pid, command }, in PowerShell's list, matched by the support folder it serves. */
+/** The running process of a unit, { pid, command, started }, in PowerShell's list, matched by the support folder it serves. */
 export function findProcess(unit, ctx, listed) {
   let rows;
-  try { rows = JSON.parse(listed); } catch { return null; }
+  // Callers replace a host that is not running, so an unreadable list must not look like "not running".
+  try { rows = JSON.parse(listed); } catch { throw new Error("cannot read the list of processes"); }
   const path = (text) => win32.normalize(text ?? "").toLowerCase();
   const [flag, value] = unit === "host" ? ["--token-file", join(ctx.support, "run", "pty.token")] : ["--support", ctx.support];
   const program = unit === "host" ? /(^|\\)kairos-pty\.exe$/ : /(^|\\)node\.exe$/;
   for (const row of [rows].flat()) {
     const args = splitCommandLine(row?.CommandLine ?? "");
     if (!program.test(path(args[0])) || path(args[args.indexOf(flag) + 1]) !== path(value) || !args.includes(flag)) continue;
-    if (unit === "host" || args.some((arg) => path(arg).endsWith("\\kairosd\\main.js"))) return { pid: row.ProcessId, command: row.CommandLine };
+    if (unit === "host" || args.some((arg) => path(arg).endsWith("\\kairosd\\main.js"))) return { pid: row.ProcessId, command: row.CommandLine, started: row.Started ?? null };
   }
   return null;
 }
@@ -198,7 +263,7 @@ export function status(unit, ctx) {
   // Without the list, "not running" would be a guess, and callers replace a host that is not running.
   if (listed.code !== 0) throw new Error(`cannot list processes: ${listed.out}`);
   const found = findProcess(unit, ctx, listed.out || "[]");
-  return { loaded: shown.code === 0, pid: found?.pid ?? null, output: [shown.out, found?.command].filter(Boolean).join("\n") };
+  return { loaded: shown.code === 0, pid: found?.pid ?? null, started: found?.started ?? null, output: [shown.out, found?.command].filter(Boolean).join("\n") };
 }
 
 export function start(unit, ctx) {
@@ -211,29 +276,65 @@ export function start(unit, ctx) {
 // IgnoreNew: a task that is already running is left alone.
 export const kick = (unit, ctx) => { must(ctx, ["/Run", "/TN", taskName(unit, ctx.labels)]); };
 
+/** Switches a registered task on again: an interrupted stop() can leave it off, and Windows starts no task that is off. False when Task Scheduler refuses. */
+export const enable = (unit, ctx) => system(ctx).schtasks(["/Change", "/TN", taskName(unit, ctx.labels), "/ENABLE"]).code === 0;
+
+/**
+ * Stops a unit and unregisters it. Throws when the service does not end in STOP_MS or the task cannot be
+ * deleted; a task that was registered is then on again, or the message says that it is off.
+ */
 export function stop(unit, ctx) {
-  const name = taskName(unit, ctx.labels), before = status(unit, ctx);
+  const { schtasks, kill, now, pause: wait } = system(ctx);
+  const name = taskName(unit, ctx.labels), marker = join(ctx.support, "run", "kairosd.clean-stop"), before = status(unit, ctx);
   // Unregister first, or the coordinator's every-minute trigger could start it again.
-  if (before.loaded) {
-    must(ctx, ["/Change", "/TN", name, "/DISABLE"]);
-    if (unit === "coordinator" && before.pid) write(join(ctx.support, "run", "kairosd.clean-stop"), new Date().toISOString());
-    system(ctx).schtasks(["/End", "/TN", name]); // An error only means that it is not running.
+  if (before.loaded) must(ctx, ["/Change", "/TN", name, "/DISABLE"]);
+  let running = true;
+  try {
+    if (before.loaded) {
+      if (unit === "coordinator" && before.pid) write(marker, new Date().toISOString());
+      schtasks(["/End", "/TN", name]); // An error only means that it is not running.
+    }
+    // Ending the task ends conhost; the service follows when its console closes. Only the service
+    // itself is ended here: its children include QChat turns, which outlive a kairosd restart.
+    // Real time counts: each look at the processes can take seconds by itself.
+    for (const begun = now(); ; ) {
+      const { pid, started } = status(unit, ctx), waited = now() - begun;
+      running = pid !== null;
+      if (!running) break;
+      if (waited >= STOP_MS) throw new Error(`${name} (process ${pid}) did not stop`);
+      if (waited >= 1_000) try { kill(pid, started); } catch { /* it ended meanwhile, or its start time is unknown */ }
+      wait(250);
+    }
+    if (before.loaded) must(ctx, ["/Delete", "/TN", name, "/F"]);
+  } catch (error) {
+    if (!before.loaded) throw error;
+    if (unit === "coordinator" && running) rmSync(marker, { force: true }); // It was not stopped, so a later crash counts as one.
+    throw new Error(`${error.message}. ${enable(unit, ctx) ? "Its task is switched on again" : "Its task is still there and switched off"}`, { cause: error });
   }
-  // Ending the task ends conhost; the service follows when its console closes. Only the service
-  // itself is ended here: its children include QChat turns, which outlive a kairosd restart.
-  for (let waited = 0; ; waited += 250) {
-    const { pid } = status(unit, ctx);
-    if (!pid) break;
-    if (waited >= STOP_MS) throw new Error(`${name} (pid ${pid}) did not stop`);
-    if (waited >= 1_000) try { system(ctx).kill(pid); } catch { /* it ended meanwhile */ }
-    pause(250);
-  }
-  if (before.loaded) must(ctx, ["/Delete", "/TN", name, "/F"]);
 }
 
 export function remove(unit, ctx) {
   rmSync(file(unit, ctx), { force: true });
   if (unit === "coordinator") rmSync(envFile(ctx), { force: true });
+}
+
+/** The runtime folder that the registered task names, for when its file is gone; null when there is no such task. */
+export function registeredRuntime(unit, ctx) {
+  const shown = system(ctx).schtasks(["/Query", "/TN", taskName(unit, ctx.labels), "/XML"]);
+  return shown.code === 0 ? runtimeOf(shown.out) : null;
+}
+
+/** Every process this user may see, as [{ ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine, Started }]. Throws when Windows gives no list. */
+export function listProcesses(ctx) {
+  const listed = system(ctx).allProcesses();
+  if (listed.code !== 0) throw new Error("cannot list processes");
+  // SECURITY: an unreadable answer is an error, never "nothing is running". The answer itself holds command lines, so it is not repeated (CWE-532).
+  try { return [JSON.parse(listed.out)].flat().filter((row) => row !== null && typeof row === "object" && Number.isSafeInteger(row.ProcessId)); } catch { throw new Error("cannot read the list of processes"); }
+}
+
+/** Ends the given processes, [{ pid, started }], and nothing that has their id by now. In parts, because a command line has a length limit. */
+export function endProcesses(processes, ctx) {
+  for (let at = 0; at < processes.length; at += 200) system(ctx).endProcesses(processes.slice(at, at + 200));
 }
 
 export function runtimeOf(text) {
