@@ -1,9 +1,9 @@
 // Exact native Copilot journal. Status metadata and the user's displayed input travel separately;
 // transformed prompts, instruction updates, assistant content and tool I/O never become observations.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, readSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { makeObservation, type Observation } from "@kairos/domain";
+import { makeObservation, openReadNoFollowSync, type Observation } from "@kairos/domain";
 import type { TranscriptContext, TranscriptPrompt, TranscriptReader, TranscriptSource } from "./adapter.js";
 import { copilotSessionIdFor } from "./copilot.js";
 import { gatedValue, statusPolicyFor, type ManifestEntry } from "./manifest.js";
@@ -50,7 +50,7 @@ export function createCopilotTranscriptReader(path: string, ctx: TranscriptConte
       if (confined === null || realpathSync(path) !== confined || !lstatSync(path).isFile()) throw Object.assign(new Error("unconfined journal"), { code: "E_JOURNAL_PATH" });
       // NONBLOCK avoids hanging on a planted FIFO; NOFOLLOW and the descriptor checks fence
       // symlink/replacement races. A relocated provider home itself is resolved once above.
-      fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      fd = openReadNoFollowSync(path);
       const stat = fstatSync(fd); const named = lstatSync(path);
       if (!stat.isFile() || stat.dev !== named.dev || stat.ino !== named.ino || realpathSync(path) !== confined) throw Object.assign(new Error("journal replaced while opening"), { code: "E_JOURNAL_PATH" });
       const size = stat.size; const identityNow = `${stat.dev}:${stat.ino}`;

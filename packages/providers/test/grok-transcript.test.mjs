@@ -1,9 +1,10 @@
 // KAI-344: Grok's session files. Records are grok 1.0.116's own shapes with synthetic text (2026-12-21).
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { plantLink } from "../../../conformance/lib/links.mjs";
 import { loadManifest } from "@kairos/providers";
 import { grokAdapter, grokSessionIdFor } from "../dist/grok.js";
 import { grokResumedSessionId, grokSessionDir, grokTranscriptPath, grokTurnState } from "../dist/grok-transcript.js";
@@ -114,7 +115,7 @@ test("the session folder is found by id when its group has another name, and a l
   assert.equal(grokSessionDir(f.home, f.cwd, id), f.dir);
   assert.equal(source.watchDir(f.ctx), f.dir);
   assert.equal(grokSessionDir(f.home, f.cwd, "../../etc"), null);
-  rmSync(f.events); const secret = join(f.root, "secret"); writeFileSync(secret, lines(start(1))); symlinkSync(secret, f.events);
+  rmSync(f.events); const secret = join(f.root, "secret"); writeFileSync(secret, lines(start(1))); plantLink(t, secret, f.events);
   const poll = source.open(f.events, f.ctx).poll(T + 2000);
   assert.deepEqual(poll.observations, []); assert.match(poll.problems.join(), /ELOOP/);
 });

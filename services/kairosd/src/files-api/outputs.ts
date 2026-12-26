@@ -6,6 +6,7 @@
 import type { Dirent, Stats } from "node:fs";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
+import { leavesRoot } from "@kairos/context";
 import { kspError } from "@kairos/ksp/ksp";
 import { failWith } from "../ksp/handlers.js";
 import { openExternal } from "../open-external.js";
@@ -57,6 +58,8 @@ export async function outputsFolder(taskFolder: string): Promise<string | null> 
   }
   if (info.isSymbolicLink()) return failWith(kspError("E_PATH_SYMLINK", `the task's ${OUTPUTS_DIR} folder is a symlink`, { path: OUTPUTS_DIR }));
   if (!info.isDirectory()) return failWith(kspError("E_INVALID_ARGUMENT", `the task's ${OUTPUTS_DIR} is a file, not a folder`, { path: OUTPUTS_DIR }));
+  // SECURITY: an agent writes to the task folder, and lstat does not call every junction of Windows a link (CWE-59).
+  if (await leavesRoot(taskFolder, path)) return failWith(kspError("E_PATH_SYMLINK", `the task's ${OUTPUTS_DIR} folder leads outside the task folder`, { path: OUTPUTS_DIR }));
   return realpath(path);
 }
 

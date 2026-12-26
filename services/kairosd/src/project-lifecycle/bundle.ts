@@ -12,6 +12,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { constants as fsConstants, createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, open, readdir, readFile, readlink, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
+import { openNoFollow } from "@kairos/context";
 import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
@@ -351,7 +352,7 @@ export async function buildArchiveBundle(input: BuildArchiveInput): Promise<{
       if (info.isSymbolicLink() || !info.isFile()) {
         throw new Error(`refusing to archive non-regular file or symlink: ${f.abs_path}`);
       }
-      const fh = await open(f.abs_path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+      const fh = await openNoFollow(f.abs_path, fsConstants.O_RDONLY);
       const hash = createHash("sha256");
       let size = 0;
       let seq = 0;

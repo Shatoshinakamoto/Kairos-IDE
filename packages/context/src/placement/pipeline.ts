@@ -4,8 +4,10 @@
 // that omits `classify` rejects every capture item with R_NOT_DURABLE.
 
 import { createHash } from "node:crypto";
-import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { leavesRoot, openNoFollow } from "../open-no-follow.js";
 import { appendedContent, characters, checkFactText, containsLine, isScope, storedLine, TARGET_ID_PATTERN } from "./rules.js";
 import type {
   BudgetedFact,
@@ -182,7 +184,11 @@ function sha256(content: string | Buffer): string {
 
 type PathCheck = { ok: true; absolute: string } | { ok: false; code: "R_PATH_SYMLINK" | "R_PATH_TRAVERSAL" | "R_NOT_REGULAR_FILE"; reason: string };
 
-/** Steps 2 and 3: no symlink in any component, stays under the root, regular file when present. Creates missing directories 0700. */
+/**
+ * Steps 2 and 3: no symlink in any component, stays under the root, regular file when present. Creates missing directories 0700.
+ * SECURITY: on Windows lstat calls most junctions a symlink, but not one that names its volume by its id, so the
+ * real path is asked too (CWE-59, `leavesRoot`): before a folder is created, and at the end.
+ */
 export async function checkPath(root: string, relativePath: string): Promise<PathCheck> {
   const base = resolve(root);
   const absolute = resolve(base, relativePath);
@@ -192,6 +198,7 @@ export async function checkPath(root: string, relativePath: string): Promise<Pat
   }
   const rootStat = await lstat(base);
   if (rootStat.isSymbolicLink()) return { ok: false, code: "R_PATH_SYMLINK", reason: "The root is a symlink." };
+  const outside = (folder: string): PathCheck => ({ ok: false, code: "R_PATH_SYMLINK", reason: `"${relative(base, folder)}" leads outside the root.` });
   const parts = rel.split(sep);
   let current = base;
   for (const [index, part] of parts.entries()) {
@@ -202,7 +209,8 @@ export async function checkPath(root: string, relativePath: string): Promise<Pat
       stat = await lstat(current);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      if (last) return { ok: true, absolute };
+      if (last) break;
+      if (await leavesRoot(base, dirname(current))) return outside(dirname(current));
       try {
         await mkdir(current, { mode: 0o700 });
         continue;
@@ -216,6 +224,7 @@ export async function checkPath(root: string, relativePath: string): Promise<Pat
     if (last && !stat.isFile()) return { ok: false, code: "R_NOT_REGULAR_FILE", reason: `"${rel}" is not a regular file.` };
     if (!last && !stat.isDirectory()) return { ok: false, code: "R_NOT_REGULAR_FILE", reason: `"${relative(base, current)}" is not a directory.` };
   }
+  if (await leavesRoot(base, dirname(absolute))) return outside(dirname(absolute));
   return { ok: true, absolute };
 }
 
@@ -256,7 +265,8 @@ export function createWriteStage(hooks: WriteHooks = {}): PlacementStages["write
             });
           }
           temp = join(dirname(target), `.${basename(target)}.${process.pid}.${++tempCounter}.tmp`);
-          const handle = await open(temp, "wx", 0o600);
+          // SECURITY: the name can be guessed and an agent may write to this folder, so not even a new file goes through a link (CWE-59).
+          const handle = await openNoFollow(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
           try {
             await handle.writeFile(next, "utf8");
             await handle.sync();

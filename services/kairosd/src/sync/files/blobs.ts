@@ -8,6 +8,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { openNoFollow } from "@kairos/context";
 import { BlobStore } from "@kairos/library";
 import type { PeerHandle } from "../../remote/peer/contract.js";
 import { BLOB_CHUNK_BYTES } from "./paths.js";
@@ -35,7 +36,7 @@ export class BlobUnavailable extends Error {
 export async function hashFile(path: string): Promise<{ sha256: string; size: number; mtimeMs: number } | null> {
   let handle;
   try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    handle = await openNoFollow(path, constants.O_RDONLY);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP" || code === "EISDIR") return null;
@@ -60,7 +61,7 @@ export async function hashFile(path: string): Promise<{ sha256: string; size: nu
 }
 
 async function readWindow(path: string, offset: number, length: number): Promise<{ data: Buffer; size: number }> {
-  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const handle = await openNoFollow(path, constants.O_RDONLY);
   try {
     const size = (await handle.stat()).size;
     const data = Buffer.alloc(Math.max(0, Math.min(length, size - offset)));

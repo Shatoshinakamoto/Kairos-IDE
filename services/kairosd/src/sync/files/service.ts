@@ -29,6 +29,7 @@ import { lstat, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { moveRekeyedFolders } from "../../project-setup/rekey-folders.js";
 import { hostname } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
+import { leavesRoot } from "@kairos/context";
 import { APP_PROJECT_ID } from "@kairos/domain";
 import { BlobStore } from "@kairos/library";
 import type { PeerHandle, PeerLinks } from "../../remote/peer/contract.js";
@@ -854,7 +855,9 @@ export class SyncFilesService {
       }
       if (info.isSymbolicLink() || !info.isDirectory()) return true;
     }
-    return false;
+    // SECURITY: the walk above cannot see every junction of Windows; behind one, sync would send, change or delete
+    // files that are not the project's (CWE-59).
+    return leavesRoot(this.#o.support, join(this.#o.support, ...parts));
   }
 
   async #folderExists(located: Located): Promise<boolean> {

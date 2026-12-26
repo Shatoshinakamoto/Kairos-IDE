@@ -7,6 +7,7 @@ import { glob, lstat, mkdir, open, realpath, type FileHandle } from "node:fs/pro
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { openNoFollow } from "@kairos/context";
 import { QCHAT_PROVIDERS, type QChatMode } from "@kairos/domain/qchat";
 import { QCHAT_KAIROS_COMMANDS, QCHAT_ORCHESTRATOR_COMMANDS } from "./command.js";
 
@@ -131,7 +132,8 @@ export async function callGatewayTool(options: GatewayOptions, name: string, arg
   const target = await writableTaskPath(options, path);
   // Open without truncation or blocking. Validate the descriptor AND current path before any
   // content mutation: symlinks, replacement directories, hardlinks, and FIFOs cannot redirect it.
-  const file = await open(target.path, constants.O_RDWR | constants.O_CREAT | constants.O_NONBLOCK | constants.O_NOFOLLOW, 0o600);
+  // SECURITY: without openNoFollow a link to a missing file would create that file on Windows (CWE-59).
+  const file = await openNoFollow(target.path, constants.O_RDWR | constants.O_CREAT | constants.O_NONBLOCK);
   try {
     await options.afterWriteOpen?.(target.path);
     await validateWriteDescriptor(file, target, options);

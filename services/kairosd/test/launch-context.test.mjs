@@ -1,9 +1,10 @@
 // File-to-selector seam only. No daemon, storage worker, Git process or provider is started here.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { plantLink } from "../../../conformance/lib/links.mjs";
 import { createLaunchContextSource } from "../dist/launch/context.js";
 
 const identity = { task_id: "0193a0c0-0000-7000-8000-0000000000aa", task_key: "KAI-123", agent_id: "agent-test", project_id: "project-test" };
@@ -44,7 +45,7 @@ test("unsafe scope paths are rejected for the pipeline's empty-block fallback", 
   const files = fixture(t);
   const outside = join(files.support, "outside.md");
   writeFileSync(outside, "- outside fact must never enter context\n");
-  symlinkSync(outside, join(files.support, "user/data.md"));
+  plantLink(t, outside, join(files.support, "user/data.md"));
   await assert.rejects(createLaunchContextSource(files)(identity));
   await assert.rejects(createLaunchContextSource(files)({ ...identity, task_key: "../outside" }));
 });
