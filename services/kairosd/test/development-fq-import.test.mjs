@@ -53,7 +53,9 @@ async function setup(t) {
   cpSync(FIXTURE, fq, { recursive: true });
   const repo = makeRepo(dir, "alpha-repo");
   const config = join(fq, "config.json");
-  writeFileSync(config, readFileSync(config, "utf8").replaceAll("@REPO@", repo.primary).replaceAll("@FQ@", fq));
+  // As text inside JSON: a Windows path holds "\", which JSON writes twice.
+  const inJson = (path) => JSON.stringify(path).slice(1, -1);
+  writeFileSync(config, readFileSync(config, "utf8").replaceAll("@REPO@", inJson(repo.primary)).replaceAll("@FQ@", inJson(fq)));
   const storage = await open(support);
   const store = createDevelopmentStore({ support });
   const service = createFqImportService({ support, fqSupport: fq, store, storage, machineId: MACHINE, openRehearsal: open, gitPath: GIT_PATH });

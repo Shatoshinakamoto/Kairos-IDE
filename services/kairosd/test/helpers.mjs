@@ -175,7 +175,7 @@ export const socketPath = kspAddress;
 
 export async function startReady(t, support, extra = [], opts = {}) {
   const proc = startKairosd(t, support, extra, opts);
-  const deadline = performance.now() + 15_000;
+  const deadline = performance.now() + (process.platform === "win32" ? 60_000 : 15_000);
   for (;;) {
     try {
       const token = client.readToken(support);

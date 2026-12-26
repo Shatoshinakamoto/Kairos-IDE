@@ -56,10 +56,17 @@ test("migration 0019 adds open (null) resolution columns to existing agents, ref
   t.after(() => removeFolder(before));
   for (const f of shipped.filter((name) => name < MIGRATION)) copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(before, f));
   const old = await openIdentityStore({ migrationsDir: before, modules: [LAUNCH_HANDLER_MODULE] });
+  // The store closes also when a step below fails; an open one would keep this process alive (KWB-08).
+  let closed = false;
+  t.after(() => (closed ? undefined : old.close()));
+  // Today's project.add_repository writes a column of migration 0024; it is lent for the seed only.
+  await old.sql("ALTER TABLE repositories ADD COLUMN origin_url TEXT");
   const { task } = await seed(old);
+  await old.sql("ALTER TABLE repositories DROP COLUMN origin_url");
   const { agent_id } = await old.run("session.create", { task_id: task.task_id, agent_id: null, provider: "codex", title: "Old agent" });
   assert.equal((await old.all("SELECT name FROM pragma_table_info('agents') WHERE name IN ('resolution', 'resolved_at')")).length, 0);
   await old.close({ keep: true });
+  closed = true;
 
   const store = await openIdentityStore({ supportDir: old.dir, modules: [LAUNCH_HANDLER_MODULE] });
   let open = store;

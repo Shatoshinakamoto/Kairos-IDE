@@ -115,7 +115,8 @@ test("roleScopedBriefs: signed Essentials reach the launch context capped at 1,5
   const kept = body.split("\n").filter((l) => l.startsWith("- **Rule "));
   assert.ok(kept.join("\n").length <= CONTRACT_INJECTION_LIMIT, `${kept.join("\n").length} characters inlined`);
   assert.ok(kept.length >= 20 && kept.length < 40, "cut between whole rules");
-  assert.ok(lines.some((l) => l === `… (truncated; read ${join(dir, "agent-contract.md")} for the rest)`));
+  // The program adds the name with "/", which is a path on every system, Windows included.
+  assert.ok(lines.some((l) => l === `… (truncated; read ${dir}/agent-contract.md for the rest)`));
   assert.ok(!signed.text.includes("Not injected."));
   assert.equal(signed.characters, [...signed.text].length);
   assert.equal(signed.estimated_tokens, Math.floor((signed.characters + 2) / 4));
@@ -127,9 +128,9 @@ test("roleScopedBriefs: signed Essentials reach the launch context capped at 1,5
   assert.ok(orchestrator.text.includes("Orchestrator contract (Essentials; Recommended practices in "));
   assert.ok(orchestrator.text.includes("- **One owner per file.** Never assign overlapping files."));
   // KAI-124: Kairos's built-in orchestrator rules follow the signed contract and its path line.
-  assert.ok(orchestrator.text.includes(`Engineering contract: ${join(dir, "agent-contract.md")}\nKairos orchestrator rules:\n- **Act, do not announce.**`));
+  assert.ok(orchestrator.text.includes(`Engineering contract: ${dir}/agent-contract.md\nKairos orchestrator rules:\n- **Act, do not announce.**`));
   assert.ok(!orchestrator.text.includes("Rule 1."));
-  assert.ok((await source(input)).text.endsWith(`Orchestrator contract: ${join(dir, "orchestration.md")}`));
+  assert.ok((await source(input)).text.endsWith(`Orchestrator contract: ${dir}/orchestration.md`));
   // No project, or no process file: the base block, untouched.
   assert.equal((await source({ ...input, project_id: null })).text, "## User data\n- likes tests");
 });

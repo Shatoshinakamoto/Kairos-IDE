@@ -8,6 +8,7 @@ import { request as httpRequest } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { CanvasBrowserServer, CanvasTokens, FRAME_CSP, SHELL_CSP } from "../dist/canvas/index.js";
@@ -328,5 +329,5 @@ test("KAI-119 C4: over the gateway a scoped phone reaches only its projects' can
 
 test("KAI-119: the browser shell's generated module matches shell.js and shell.css", async () => {
   const { execFileSync } = await import("node:child_process");
-  execFileSync(process.execPath, [new URL("../scripts/gen-canvas-shell.mjs", import.meta.url).pathname, "--check"], { stdio: "pipe" });
+  execFileSync(process.execPath, [fileURLToPath(new URL("../scripts/gen-canvas-shell.mjs", import.meta.url)), "--check"], { stdio: "pipe" });
 });

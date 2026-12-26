@@ -12,6 +12,7 @@ const DRIVER = fileURLToPath(new URL("../conformance/journal-faults.mjs", import
 test("M5-C12/C13 quick: a SIGKILL at every J1-J4 hit loses no acknowledged state, leaves nothing open, and never spawns after restart", { timeout: 300_000 }, (t) => {
   const run = spawnSync(process.execPath, [DRIVER, "--quick"], { encoding: "utf8", timeout: 290_000, maxBuffer: 16 * 1024 * 1024 });
   assert.equal(run.signal, null, run.stderr.slice(-3000));
+  assert.notEqual(run.stdout, "", `the driver ended without a summary: ${run.stderr.slice(-3000)}`);
   const summary = JSON.parse(run.stdout);
   t.diagnostic(`journal faults ${JSON.stringify({ trials: summary.trials, killed: summary.killed, calibrated: summary.calibrated, seconds: summary.seconds })}`);
   assert.deepEqual(summary.violations, []);
