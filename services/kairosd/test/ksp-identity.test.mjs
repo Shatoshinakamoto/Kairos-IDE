@@ -16,7 +16,8 @@ import { ksp } from "@kairos/ksp";
 import { socketPath, startKairosd, startReady, tempSupport } from "./helpers.mjs";
 import { kspAgent, kspTask, seedIdentityStore } from "./identity-store.mjs";
 
-const opts = { timeout: 60_000 };
+// Every test starts kairosd once or twice, and Windows needs several times longer for that. None of them is about the start's time.
+const opts = { timeout: process.platform === "win32" ? 180_000 : 60_000 };
 const SEED = fileURLToPath(new URL("./fixtures/identity-seed.json", import.meta.url));
 const tokens = JSON.parse(readFileSync(SEED, "utf8"));
 
@@ -105,7 +106,10 @@ test("M4-C11 (stable-identity half): IDs read before and after a kairosd restart
   const first = await startReady(t, support, args);
   const before = await (async () => {
     const { c } = await open(support, first.token);
-    const all = await readAll(c, seed);
+    let all = await readAll(c, seed);
+    // Beside its start kairosd gives agents without a role the default one (migration 0030). Read when that is done:
+    // it belongs to the first start, and the comparison is about the second.
+    while ([...all.agents, ...all.tasks.flatMap((task) => task.agents)].some((agent) => agent.role === null)) all = await readAll(c, seed);
     c.close();
     return all;
   })();

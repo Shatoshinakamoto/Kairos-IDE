@@ -28,6 +28,7 @@ import { failWith, type HandlerRegistry } from "./ksp/handlers.js";
 import { antigravitySignIn } from "./launch/antigravity-sign-in.js";
 import { providerPath } from "./launch/copilot.js";
 import { resolveBinary } from "./launch/resolve-binary.js";
+import { directCommand } from "./windows-command.js";
 
 export type CatalogProvider = "claude" | "codex" | "kimi" | "copilot" | "antigravity";
 export interface ProviderModel { model: string; label: string; efforts: string[] }
@@ -132,8 +133,11 @@ type Env = Record<string, string | undefined>;
  */
 export function ask<T>(path: string, args: string[], env: Env, input: string | null, pick: (output: Buffer, ended: boolean) => T | null, timeoutMs = ASK_TIMEOUT_MS): Promise<T | null> {
   return new Promise((resolve) => {
+    // On Windows npm installs a CLI as a .cmd file, which Node does not start: the program behind it runs, without a shell (CWE-78).
+    let command: string[];
+    try { command = directCommand([path, ...args]); } catch { resolve(null); return; }
     // A folder with no project, so no repository's settings or instructions load.
-    const child = spawn(path, args, { cwd: tmpdir(), env, stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(command[0]!, command.slice(1), { cwd: tmpdir(), env, stdio: ["pipe", "pipe", "ignore"] });
     const chunks: Buffer[] = [];
     let size = 0;
     let done = false;

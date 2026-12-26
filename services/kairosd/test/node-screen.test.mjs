@@ -11,7 +11,7 @@ import { NodeScreens, registerNodeScreen } from "../dist/nodes/screen.js";
 
 const VM = { label: "ubuntu", kind: "vm", port: 5901, available: true, note: null };
 /** Greets like a VNC server, then echoes. */
-const echo = (children) => () => { const child = spawn("/bin/sh", ["-c", "printf 'RFB 003.008\\n'; exec cat"], { stdio: ["pipe", "pipe", "ignore"] }); children.push(child); return child; };
+const echo = (children) => () => { const child = spawn(process.execPath, ["-e", "process.stdout.write('RFB 003.008\\n'); process.stdin.pipe(process.stdout)"], { stdio: ["pipe", "pipe", "ignore"] }); children.push(child); return child; };
 const gone = async (child) => { if (child.exitCode === null && child.signalCode === null) await once(child, "exit"); };
 const refused = async (port) => { const s = connect(port, "127.0.0.1"); const [error] = await once(s, "error"); return error.code; };
 

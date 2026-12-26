@@ -22,8 +22,12 @@ import { signalTree } from "../process-tree.js";
 /** Bytes of stdout plus stderr kept per run (the tail); TeX transcripts can be long. */
 export const OUTPUT_CAPTURE_BYTES = 1024 * 1024;
 
-/** Where Homebrew and the usual installers put tectonic; launchd's PATH has none of them. */
-export const TECTONIC_FALLBACK_DIRS = ["/opt/homebrew/bin", "/usr/local/bin", join(homedir(), ".cargo", "bin")];
+/**
+ * Where Homebrew and the usual installers put tectonic; launchd's PATH has none of them.
+ * SECURITY: Windows gets no Unix folder. There `/usr/local/bin` is a folder on the current drive, which another
+ * account may be able to create and fill with programs (CWE-426, as SYSTEM_DIRS in launch/resolve-binary.ts).
+ */
+export const TECTONIC_FALLBACK_DIRS = [...(process.platform === "win32" ? [] : ["/opt/homebrew/bin", "/usr/local/bin"]), join(homedir(), ".cargo", "bin")];
 
 export function defaultTectonicCacheDir(platform: NodeJS.Platform = process.platform): string {
   if (platform === "darwin") return join(homedir(), "Library", "Caches", "TectonicProject.Tectonic");

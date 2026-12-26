@@ -1,7 +1,7 @@
 // KAI-344: Grok Build CLI through the real launch pipeline, status drivers, restart readers and binding.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { grokAdapter, grokSessionIdFor, loadManifest } from "@kairos/providers";
 import { STORAGE_CODES, uuidv7 } from "@kairos/storage";
@@ -12,14 +12,15 @@ import { GROK_CLAUDE_ALLOW_NOTICE, GROK_CLAUDE_BYPASS_NOTICE, GROK_SIGNED_OUT_NO
 import { providerBinary } from "../dist/launch/resolve-binary.js";
 import { grokTurnState } from "@kairos/providers";
 import { transcriptPathFor } from "../dist/launch/restart.js";
+import { fakeProgram } from "./fake-cli.mjs";
 
 const entry = loadManifest().find((e) => e.provider === "grok");
 const lines = (...r) => r.map((x) => `${JSON.stringify(x)}\n`).join("");
 /** A stand-in `grok`, beside an `agent` that must never run. */
 function fakeGrok(dir) {
-  const bin = join(dir, "bin"); mkdirSync(bin); const binary = join(bin, "grok");
-  writeFileSync(binary, '#!/bin/sh\nprintf "grok 1.0.116 (d45bc0d81417)\\n"\n'); chmodSync(binary, 0o700);
-  writeFileSync(join(bin, "agent"), "#!/bin/sh\nexit 9\n"); chmodSync(join(bin, "agent"), 0o700);
+  const bin = join(dir, "bin"); mkdirSync(bin);
+  const binary = fakeProgram(join(bin, "grok"), 'console.log("grok 1.0.116 (d45bc0d81417)")');
+  fakeProgram(join(bin, "agent"), "process.exit(9)");
   return { bin, binary };
 }
 
@@ -72,13 +73,13 @@ test("the event log binds the session, gives its state and wait reason, and capt
 
 test("the binding resolves grok and never agent, reads Claude's settings and sign-in presence, and writes nothing", async (t) => {
   const files = scratch("grok binding "); t.after(files.cleanup);
-  const { bin, binary } = fakeGrok(files.dir); const env = { HOME: files.dir, PATH: `${bin}:/usr/bin:/bin` };
+  const { bin, binary } = fakeGrok(files.dir); const env = { HOME: files.dir, PATH: [bin, "/usr/bin", "/bin"].join(delimiter) };
   const prepare = (extra = {}) => grokBinding({ env: { ...env, ...extra }, resolveBinary: () => binary }).prepare({ session_id: uuidv7(), runtime_epoch: 1, cwd: files.dir, options: {} });
   const plain = await prepare();
   assert.deepEqual([plain.entry.provider, plain.version, plain.provider_home, plain.env], ["grok", "1.0.116", join(files.dir, ".grok"), undefined]);
   assert.deepEqual([plain.request.claude_permission_notice, plain.request.launch_notices], [null, [GROK_SIGNED_OUT_NOTICE]]);
   assert.deepEqual(readdirSync(files.dir), ["bin"]);
-  assert.equal(basename(providerBinary("grok", undefined, env)), "grok");
+  assert.equal(basename(providerBinary("grok", undefined, env)), basename(binary));
   mkdirSync(join(files.dir, ".claude")); const settings = join(files.dir, ".claude", "settings.json");
   writeFileSync(settings, '{ // comment\n "permissions": { "allow": ["Bash(git *)"] } }');
   assert.equal((await prepare()).request.claude_permission_notice, GROK_CLAUDE_ALLOW_NOTICE);

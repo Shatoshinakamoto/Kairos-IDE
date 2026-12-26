@@ -9,8 +9,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { defaultDevelopmentProcess, encodeDevelopmentProcess } from "@kairos/domain/development";
 import { ksp } from "@kairos/ksp";
+import { LIBRARY_QUERIES } from "@kairos/library";
 import { uuidv7 } from "@kairos/storage";
 import { startDaemon } from "../dist/daemon.js";
+import { createLibraryService } from "../dist/library/service.js";
 import { client, socketPath, tempSupport } from "./helpers.mjs";
 import { seedIdentityStore } from "./identity-store.mjs";
 
@@ -396,4 +398,26 @@ test("resources belong to the project; a task's view draws project-wide, its mod
     assert.equal(projectBundle.body.validation.ok, true, JSON.stringify(projectBundle.body.validation.errors));
     assert.equal(projectBundle.body.validation.task_id, null);
   }, { tasks: 4 });
+});
+
+test("KWB-08: a module's design file is found in its repository, and its path below it has \"/\" on every system", async (t) => {
+  const support = join(tempSupport(t), "support"); // The service alone, without kairosd: only its paths matter here.
+  const repository = join(support, "..", "repository");
+  const P = uuidv7();
+  writeDevelopment(support, P, {});
+  mkdirSync(join(repository, "docs", "modules"), { recursive: true });
+  writeFileSync(join(repository, "docs", "modules", "m19-canvas.md"), "# M19: Canvas\n");
+  const process = JSON.parse(readFileSync(join(support, "projects", P, "development.json"), "utf8"));
+  const list = async (repository_path) => {
+    const storage = { query: async (name) => (name === LIBRARY_QUERIES.project ? { project_id: P, name: "P", repository_path } : []) };
+    const service = createLibraryService({
+      support, storage, codes: {}, appVersion: "test", newId: uuidv7,
+      development: { projectDir: (id) => join(support, "projects", id), load: async () => process },
+    });
+    return (await service.list({ project_id: P }, { role: "desktop", binding: null })).design_docs.map((d) => [d.module_id, d.location, d.relative_path]);
+  };
+  const expected = [["m7", "project", "modules/m7-library.md"], ["m19", "repository", "docs/modules/m19-canvas.md"]];
+  assert.deepEqual(await list(repository), expected);
+  // Git writes "/" on Windows too, and a folder may end with one.
+  assert.deepEqual(await list(`${repository.replaceAll("\\", "/")}/`), expected);
 });

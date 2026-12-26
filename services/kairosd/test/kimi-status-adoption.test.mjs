@@ -1,7 +1,7 @@
 // Recovery uses real storage/parser/sink and controlled directory notifications. Native fs.watch
 // is checked separately; this fixture verifies that nested-file events require a recursive watch.
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { kimiAdapter, unknownEntry } from "@kairos/providers";
@@ -10,6 +10,7 @@ import { kimiBinding } from "../dist/launch/kimi.js";
 import { LaunchRuntime } from "../dist/launch/runtime.js";
 import { HookObservationSink } from "../dist/ksp/observations.js";
 import { TranscriptDriver } from "../dist/ksp/status-drivers.js";
+import { fakeProgram } from "./fake-cli.mjs";
 import { createBody, fakeHost, makePipeline, makeRepo, openLaunchStore, scratch, seedRepo } from "./launch-helpers.mjs";
 
 const SID = "session_9452d486-409a-40c0-ab13-3c8db4428ead";
@@ -32,8 +33,7 @@ for (const [resumed, alreadyWaiting] of [[false, false], [true, false], [true, t
     try {
       const home = join(files.dir, "kimi-home");
       mkdirSync(home);
-      const binary = join(files.dir, "kimi");
-      writeFileSync(binary, "#!/bin/sh\necho 2.9.0\n"); chmodSync(binary, 0o700);
+      const binary = fakeProgram(join(files.dir, "kimi"), 'console.log("2.9.0")');
       const seeded = await seedRepo(store, makeRepo(files.dir));
       const host = fakeHost();
       const binding = kimiBinding({ env: { ...process.env, KIMI_CODE_HOME: home } });
