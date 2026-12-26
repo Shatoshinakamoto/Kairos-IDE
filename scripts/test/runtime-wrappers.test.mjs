@@ -15,6 +15,7 @@ for (const [name, command, script, build] of [
   ["the staged runtime's kairos", "kairos", "apps/cli/dist/main.js", (rt) => put(join(rt, "bin/kairos"), runtimeWrapper("apps/cli/dist/main.js"), 0o755)],
   ["the app payload's kairos", "kairos", "lib/cli/dist/main.js", (rt) => {
     for (const directory of ["kairosd", "kairos-term"]) put(join(rt, directory, "main.js"), 'import "../apps/cli/x.js";\n');
+    for (const file of ["dist/main.js", "x.js"]) put(join(rt, "lib/cli", file), "");
     mkdirSync(join(rt, "bin"));
     rewriteEntries(rt, [["apps/cli", "lib/cli"]]);
   }],

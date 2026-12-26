@@ -1,10 +1,11 @@
 // Native Gemini CLI binding (KAI-218). Uses the real provider home; never copies credentials or
 // writes the user's settings, trust or hooks.
 import { closeSync, constants, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { geminiAdapter } from "@kairos/providers";
 import { probeRun } from "./codex.js";
+import { providerPath } from "./copilot.js";
 import type { ProviderBinding } from "./pipeline.js";
 import { providerBinary } from "./resolve-binary.js";
 
@@ -104,7 +105,7 @@ export function geminiBinding(options: GeminiBindingOptions): ProviderBinding {
     const env: Record<string, string> = {};
     for (const k of ["HOME", "PATH"]) if (options.env[k] !== undefined) env[k] = options.env[k]!;
     // Gemini is a Node script: its `env node` must find Node beside the binary or in the usual places.
-    const path = [...new Set([dirname(binary), "/opt/homebrew/bin", "/usr/local/bin", ...(options.env["HOME"] ? [join(options.env["HOME"], ".local", "bin")] : []), "/usr/bin", "/bin", "/usr/sbin", "/sbin", ...(options.env["PATH"] ?? "").split(delimiter).filter(p => isAbsolute(p))])].join(delimiter);
+    const path = providerPath(binary, options.env);
     env["PATH"] = path;
     // The version probe runs in a scratch home, so it never registers projects in the user's.
     const scratch = mkdtempSync(join(tmpdir(), "kairos-gemini-probe-"));

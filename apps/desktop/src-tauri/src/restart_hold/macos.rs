@@ -152,7 +152,7 @@ fn show_panel(mtm: MainThreadMarker, text: &str) {
             NSPanel::initWithContentRect_styleMask_backing_defer(NSPanel::alloc(mtm), rect, NSWindowStyleMask::Titled, NSBackingStoreType::Buffered, false);
         // SAFETY: the panel is kept in PANEL, so AppKit must not release it on close.
         unsafe { panel.setReleasedWhenClosed(false) };
-        panel.setTitle(&NSString::from_str("Kairos"));
+        panel.setTitle(&NSString::from_str(crate::identity::PRODUCT));
         let spinner = NSProgressIndicator::new(mtm);
         spinner.setStyle(NSProgressIndicatorStyle::Spinning);
         spinner.setFrame(NSRect::new(NSPoint::new(20.0, 26.0), NSSize::new(32.0, 32.0)));

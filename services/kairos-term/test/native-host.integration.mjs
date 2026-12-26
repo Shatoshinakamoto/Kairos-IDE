@@ -66,7 +66,7 @@ test("Rust host uses the production model across detach, reattach, continued out
   const hostBinValue = process.env.KAIROS_PTY_BIN;
   const nodePathValue = process.env.KAIROS_PINNED_NODE;
   assert.ok(hostBinValue, "KAIROS_PTY_BIN must name the reviewed Rust kairos-pty binary");
-  assert.ok(nodePathValue, "KAIROS_PINNED_NODE must name the pinned Node 24.22.2 binary");
+  assert.ok(nodePathValue, "KAIROS_PINNED_NODE must name the pinned Node 24.24.0 binary");
   const hostBin = realpathSync(hostBinValue);
   const nodePath = realpathSync(nodePathValue);
   assert.ok(existsSync(hostBin));

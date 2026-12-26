@@ -2,6 +2,8 @@
 // receives HostPanelProps from WorkbenchHost; none imports Dockview.
 import { useCallback, useEffect, useSyncExternalStore, type ComponentType } from "react";
 import { joinDisplayParts } from "@kairos/domain/format-status";
+import { remoteHostOs } from "@kairos/domain/host";
+import { featureOff, offHere, type PlatformFeature } from "@kairos/domain/platform-features";
 import { useBridge } from "../bridge.js";
 import { AgentPane } from "../AgentPane.js";
 import { DocsPanel, EditorPanel, FileTreePanel } from "../files/index.js";
@@ -9,7 +11,7 @@ import { DocumentPanel, EvidencePanel, LibraryPanel } from "../viewers/index.js"
 import { BranchPanel, ChangesPanel, DiffPanel } from "../review/index.js";
 import type { TerminalViewHandle } from "../TerminalView.js";
 import { useWorkbenchIntents } from "./intents.js";
-import { MODE_LABELS } from "./modes.js";
+import { MODE_LABELS, modeOffered } from "./modes.js";
 import type { HostPanelProps } from "./panel-props.js";
 import { defaultTitle, isMarkdownPath, type PanelKind, type PanelParams } from "./panels.js";
 import { useWorkbenchServices } from "./services.js";
@@ -135,6 +137,12 @@ function DocsView(props: Props<"docs">) {
   return <div className="wb-fill"><DocsPanel bridge={bridge} projectId={props.params.projectId} intents={intents} visible={props.visible} /></div>;
 }
 
+/** KWB-18: a saved layout may still hold a view that is off here. It says why, and asks kairosd nothing. */
+function SwitchedOff(props: { feature: PlatformFeature }) {
+  const off = featureOff(props.feature, remoteHostOs());
+  return <div className="wb-placeholder" role="note"><h3>{off?.title}</h3><p>{off?.reason}</p></div>;
+}
+
 // KAI-298: the project's vault: Review's Vault tab, and the full Vault Manager in the center column.
 /** An agent's vault request raises attention: the open vault refreshes its pending requests. */
 function useVaultEvents(projectId: string): void {
@@ -147,6 +155,10 @@ function useVaultEvents(projectId: string): void {
 }
 
 function VaultView(props: Props<"vault">) {
+  return offHere("vault") === null ? <VaultTab {...props} /> : <SwitchedOff feature="vault" />;
+}
+
+function VaultTab(props: Props<"vault">) {
   const bridge = useBridge();
   const intents = useWorkbenchIntents();
   const { projectId } = props.params;
@@ -156,6 +168,10 @@ function VaultView(props: Props<"vault">) {
 }
 
 function VaultManagerView(props: Props<"vaultview">) {
+  return offHere("vault") === null ? <VaultManager {...props} /> : <SwitchedOff feature="vault" />;
+}
+
+function VaultManager(props: Props<"vaultview">) {
   const bridge = useBridge();
   const { model } = useWorkbenchServices();
   const { projectId } = props.params;
@@ -173,8 +189,8 @@ export function WelcomePanel() {
       <p>Pick an agent in the queue to watch and type into its terminal. Its task plan opens beside it.</p>
       <ul>
         <li><strong>{MODE_LABELS.supervise}</strong>: every task's agents side by side; open a task to see all of its agents.</li>
-        <li><strong>{MODE_LABELS.review}</strong>: the agent's changes, worktree, and evidence as tabs, files beside them, and the terminal. With no task picked, the project's main branch, worktree, docs, and vault.</li>
-        <li><strong>{MODE_LABELS.prototype}</strong>: the agent's mockup canvas beside its workspace files; the canvas's side column is the agent's terminal.</li>
+        <li><strong>{MODE_LABELS.review}</strong>: the agent's changes, worktree, and evidence as tabs, files beside them, and the terminal. With no task picked, the project's main branch, worktree, {offHere("vault") === null ? "docs, and vault" : "and docs"}.</li>
+        {modeOffered("prototype") ? <li><strong>{MODE_LABELS.prototype}</strong>: the agent's mockup canvas beside its workspace files; the canvas's side column is the agent's terminal.</li> : null}
       </ul>
       <p className="muted">Drag tabs to rearrange. The layout is kept until you reset it or switch modes.</p>
       <button type="button" onClick={() => controller.resetLayout()}>Reset layout</button>
@@ -189,6 +205,7 @@ function PlaceholderPanel(props: Props<"placeholder">) {
   const { controller } = useWorkbenchServices();
   const shownTaskId = useSyncExternalStore(useCallback((notify: () => void) => controller.subscribe(() => notify()), [controller]), () => controller.current.shownTaskId, () => controller.current.shownTaskId);
   const label = useTaskLabel(shownTaskId);
+  if (props.params.slot === "preview" && offHere("canvas") !== null) return <SwitchedOff feature="canvas" />;
   if (props.params.slot === "preview") return <div className="wb-fill"><CanvasPanel visible={props.visible} renderAgentColumn={renderAgentColumn} /></div>;
   if (props.params.slot === "diff" && shownTaskId !== null) return <AgentlessTaskNote label={label ?? "This task"} />;
   return (

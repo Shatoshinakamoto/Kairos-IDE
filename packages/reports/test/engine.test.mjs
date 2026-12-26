@@ -29,7 +29,7 @@ function startArgs(kind, extra = {}) {
 function result(suite, labels, measurements, recordedAt = "2026-12-01T03:00:00.000Z") {
   return {
     schemaVersion: 1, suite, commit: "a".repeat(40), recordedAt,
-    platform: { os: "darwin", osVersion: "25.6.0", arch: "arm64", lane: "local", proxyFor: null, runtime: { node: "24.22.2", electron: null } },
+    platform: { os: "darwin", osVersion: "25.6.0", arch: "arm64", lane: "local", proxyFor: null, runtime: { node: "24.24.0", electron: null } },
     hardware: { model: "Mac16,8", cpu: "Apple M4 Pro", logicalCores: 14, memoryBytes: 25769803776, gpu: null, displayRefreshHz: 60 },
     powerMode: { source: "ac", profile: null }, fixtureDigest: `sha256:${"0".repeat(64)}`,
     variance: { method: "cv", sampleCount: 3, value: 0.02 }, measurements, labels,

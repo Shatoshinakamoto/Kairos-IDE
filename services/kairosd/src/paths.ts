@@ -3,6 +3,7 @@
 // platform branch is written out even where Phase 0 never exercises it.
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { PIPE_PREFIX, SUPPORT_FOLDER, UNIX_FOLDER } from "@kairos/domain/fork-identity";
 
 export const MAX_SOCKET_PATH_BYTES = 100;
 
@@ -26,12 +27,12 @@ export type Layout = {
 
 export function defaultSupport(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
   if (platform === "darwin") {
-    return join(homedir(), "Library", "Application Support", "Kairos");
+    return join(homedir(), "Library", "Application Support", SUPPORT_FOLDER);
   }
   if (platform === "win32") {
-    return join(env["LOCALAPPDATA"] ?? join(homedir(), "AppData", "Local"), "Kairos");
+    return join(env["LOCALAPPDATA"] ?? join(homedir(), "AppData", "Local"), SUPPORT_FOLDER);
   }
-  return join(env["XDG_DATA_HOME"] || join(homedir(), ".local", "share"), "kairos");
+  return join(env["XDG_DATA_HOME"] || join(homedir(), ".local", "share"), UNIX_FOLDER);
 }
 
 export function layoutFor(support: string): Layout {
@@ -55,7 +56,7 @@ export function layoutFor(support: string): Layout {
 }
 
 /**
- * M1 section 4.1. Linux prefers $XDG_RUNTIME_DIR/kairos when it is set, and an
+ * M1 section 4.1. Linux prefers $XDG_RUNTIME_DIR/<UNIX_FOLDER> when it is set, and an
  * explicit support override (tests, drills) always keeps the endpoint under it.
  * Naming the default folder is not an override: the service unit passes it as
  * `--support`, and a CLI without flags must look in the same place (KAI-240).
@@ -66,11 +67,11 @@ export function kspEndpoint(
   { platform = process.platform, env = process.env, supportOverridden = false } = {},
 ): { path: string; dir: string | null } {
   if (platform === "win32") {
-    return { path: `\\\\.\\pipe\\kairos-ksp-${installId}`, dir: null };
+    return { path: `\\\\.\\pipe\\${PIPE_PREFIX}-ksp-${installId}`, dir: null };
   }
   const elsewhere = supportOverridden && layout.support !== defaultSupport(platform, env);
   if (platform === "linux" && env["XDG_RUNTIME_DIR"] && !elsewhere) {
-    const dir = join(env["XDG_RUNTIME_DIR"], "kairos");
+    const dir = join(env["XDG_RUNTIME_DIR"], UNIX_FOLDER);
     return { path: join(dir, "ksp.sock"), dir };
   }
   return { path: join(layout.run, "ksp.sock"), dir: layout.run };
@@ -79,7 +80,7 @@ export function kspEndpoint(
 export function ptyEndpoint(layout: Layout, installId: string, { platform = process.platform, env = process.env, supportOverridden = false } = {}): string {
   const ksp = kspEndpoint(layout, installId, { platform, env, supportOverridden });
   if (platform === "win32") {
-    return `\\\\.\\pipe\\kairos-pty-${installId}`;
+    return `\\\\.\\pipe\\${PIPE_PREFIX}-pty-${installId}`;
   }
   return join(ksp.dir ?? layout.run, "pty.sock");
 }

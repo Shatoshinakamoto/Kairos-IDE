@@ -1,6 +1,6 @@
 // Native Copilot binding. Uses the real provider home; never copies credentials or user hooks.
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, posix, resolve, win32 } from "node:path";
 import { homedir } from "node:os";
 import { copilotAdapter } from "@kairos/providers";
 import { probeRun } from "./codex.js";
@@ -40,9 +40,16 @@ export function copilotFolderTrusted(providerHome: string, cwd: string): boolean
 /**
  * The PATH a provider CLI runs with. kairosd's own is /usr/bin:/bin:/usr/sbin:/sbin (launchd), where Copilot
  * finds no `gh` and answers "Not authenticated"; the binary's folder and the install folders come first.
+ *
+ * SECURITY: on Windows the fixed folders are left out. There `/usr/local/bin` means a folder on the
+ * current drive, which another account may be able to create and fill with programs (CWE-426, CWE-427;
+ * KWB-28). `platform` is a parameter so that both rules are tested on every system.
  */
-export function providerPath(binary: string, env: Record<string, string | undefined>): string {
-  return [...new Set([dirname(binary), "/opt/homebrew/bin", "/usr/local/bin", ...(env["HOME"] ? [join(env["HOME"], ".local", "bin")] : []), "/usr/bin", "/bin", "/usr/sbin", "/sbin", ...(env["PATH"] ?? "").split(delimiter).filter(p => isAbsolute(p))])].join(delimiter);
+export function providerPath(binary: string, env: Record<string, string | undefined>, platform: NodeJS.Platform = process.platform): string {
+  const windows = platform === "win32";
+  const { delimiter, dirname, isAbsolute, join } = windows ? win32 : posix;
+  const [first, last] = windows ? [[], []] : [["/opt/homebrew/bin", "/usr/local/bin"], ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]];
+  return [...new Set([dirname(binary), ...first, ...(env["HOME"] ? [join(env["HOME"], ".local", "bin")] : []), ...last, ...(env["PATH"] ?? "").split(delimiter).filter(p => isAbsolute(p))])].join(delimiter);
 }
 
 export interface CopilotBindingOptions {

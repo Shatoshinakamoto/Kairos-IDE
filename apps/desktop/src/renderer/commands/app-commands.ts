@@ -7,6 +7,7 @@ import { RESERVED_SHORTCUTS } from "./keyboard.js";
 import { CommandRegistry, type CommandSpec } from "./registry.js";
 import type { TaskMapView } from "../taskmap/model.js";
 import type { WorkMode } from "../workbench/intents.js";
+import { modeOffered } from "../workbench/modes.js";
 
 export type FocusContext = {
   /** Keyboard focus is inside a terminal view. */
@@ -75,7 +76,7 @@ export function appCommands(actions: AppActions): CommandSpec<FocusContext>[] {
     { id: "palette.toggle", title: "Command palette", group: "General", shortcut: RESERVED_SHORTCUTS["palette.toggle"]!, enabled: (ctx) => !ctx.modalOpen, run: () => actions.togglePalette() },
     ...MODE_COMMANDS.map(({ mode, title }): CommandSpec<FocusContext> => ({
       id: `mode.${mode}`, title, group: "Layout", keywords: "work mode layout template", shortcut: RESERVED_SHORTCUTS[`mode.${mode}`]!,
-      enabled: free, run: () => actions.setMode(mode),
+      enabled: (ctx) => free(ctx) && modeOffered(mode), run: () => actions.setMode(mode),
     })),
     { id: "task.new", title: "New task", group: "Task", keywords: "create add", shortcut: RESERVED_SHORTCUTS["task.new"]!, enabled: (ctx) => free(ctx) && ctx.hasProject, run: () => actions.newTask() },
     { id: "rail.toggle", title: "Toggle queue rail", group: "View", keywords: "sidebar hide show tasks", shortcut: RESERVED_SHORTCUTS["rail.toggle"]!, enabled: free, run: () => actions.toggleRail() },

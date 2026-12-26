@@ -22,6 +22,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { IDENTITY } from "./fork-identity.mjs";
 import { coordinatorCanPause, systemIo } from "./drain-install.mjs";
 
 export const LABEL = "local.kairos.drain";
@@ -35,7 +36,7 @@ const SCRIPTS = dirname(fileURLToPath(import.meta.url));
 const xml = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function parseArgs(argv) {
-  const options = { job: false, dryRun: false, json: false, repo: DEFAULT_REPO, support: join(homedir(), "Library", "Application Support", "Kairos"), home: homedir(), expected: null, notifyTask: null, kairos: null, state: null, holdMinutes: 120 };
+  const options = { job: false, dryRun: false, json: false, repo: DEFAULT_REPO, support: join(homedir(), "Library", "Application Support", IDENTITY.supportFolder), home: homedir(), expected: null, notifyTask: null, kairos: null, state: null, holdMinutes: 120 };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (flag === "--job") options.job = true;

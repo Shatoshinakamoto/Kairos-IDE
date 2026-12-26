@@ -9,5 +9,5 @@ check unit-state bash -c 'sleep 3; systemctl --user --no-pager status kairos-pty
 check cli-help kairos --help
 gap cli-default-endpoint kairos session list --json
 cp ~/.config/systemd/user/kairos-*.service "$OUT/" 2>/dev/null
-cp ~/.local/share/kairos/logs/*.log "$OUT/" 2>/dev/null
+cp ~/.local/share/kairos-fork/logs/*.log "$OUT/" 2>/dev/null
 finish

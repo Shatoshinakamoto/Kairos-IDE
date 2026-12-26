@@ -138,7 +138,9 @@ const INSTALL_HINT: Record<string, (how: string) => string> = {
 /** What to do about a missing provider CLI on this system, or undefined for a program Kairos does not know. */
 export function installHint(name: string, platform: NodeJS.Platform = process.platform): string | undefined {
   const command = platform === "linux" ? LINUX_CLI_INSTALL[name] : undefined;
-  return INSTALL_HINT[name]?.(command === undefined ? "" : ` (${command})`);
+  // Homebrew, which the Antigravity text names, does not exist on Windows.
+  const windows = platform === "win32" && name === "antigravity" ? " for Windows" : "";
+  return INSTALL_HINT[name]?.(command === undefined ? windows : ` (${command})`);
 }
 
 /** A provider whose program has another name. */

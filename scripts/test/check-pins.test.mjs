@@ -11,7 +11,7 @@ import { checkPins } from "../check-pins.mjs";
 const SHA = "3d3c42e5aac5e3f7a7e1ad0f1c3e9b8f2a4d6c10";
 const manifest = {
   packageManager: "pnpm@11.28.9",
-  devEngines: { runtime: { name: "node", version: "24.22.2" } },
+  devEngines: { runtime: { name: "node", version: "24.24.0" } },
   dependencies: { react: "19.3.1", "@kairos/domain": "workspace:*" },
 };
 const LOCK = (...packages) => `version = 4\n${packages.map(([name, version]) => `\n[[package]]\nname = "${name}"\nversion = "${version}"\n`).join("")}`;

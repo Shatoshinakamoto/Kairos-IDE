@@ -2,9 +2,10 @@
 // copies or writes credentials or `~/.ori`. Kairos owns only the conversation stores it creates.
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { openrouterAdapter } from "@kairos/providers";
 import { probeRun } from "./codex.js";
+import { providerPath } from "./copilot.js";
 import type { ProviderBinding } from "./pipeline.js";
 import { providerBinary } from "./resolve-binary.js";
 
@@ -24,7 +25,7 @@ export function openrouterBinding(options: OpenRouterBindingOptions): ProviderBi
   return { adapter: openrouterAdapter, async prepare(input) {
     const binary = (options.resolveBinary ?? ((given) => providerBinary("openrouter", given, options.env)))(input.options["binary"]);
     const home = options.env["HOME"] ?? homedir();
-    const path = [...new Set([dirname(binary), "/opt/homebrew/bin", "/usr/local/bin", join(home, ".local", "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin", ...(options.env["PATH"] ?? "").split(delimiter).filter((p) => isAbsolute(p))])].join(delimiter);
+    const path = providerPath(binary, { ...options.env, HOME: home });
     // Even `ori --version` writes under HOME and may report usage, so the probe runs in a scratch home.
     const scratch = mkdtempSync(join(tmpdir(), "kairos-ori-probe-"));
     let probe;

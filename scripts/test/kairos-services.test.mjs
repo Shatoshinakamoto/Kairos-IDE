@@ -1,14 +1,16 @@
 // kairos-services over a fake launchd and a fake CLI: no real LaunchAgent,
 // label, or kairosd is touched (KAI-081).
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { compareVersions, labelsForLayout, layoutOf, Refusal, rtNamedBy, runtimeCli, services } from "../kairos-services.mjs";
+import { placeKairosServices } from "../cli-runtime.mjs";
+import { compareVersions, inDefaultFolder, isStartedDirectly, labelsForLayout, layoutOf, Refusal, rtNamedBy, runtimeCli, samePlace, services } from "../kairos-services.mjs";
 import { defaultSupportFor, LABELS, labelsFor, servicePlist } from "../service-units.mjs";
 
-const PREFIX = "io.github.haelyra.kairos.drill-test";
+const PREFIX = "io.github.shatoshinakamoto.kairos-fork.drill-test";
 
 function rig(t, { version = "0.3.0+abc", sessions = [], kairosdUp = true, stuck = false, lingers = 0 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "kairos-services-"));
@@ -65,7 +67,7 @@ function rig(t, { version = "0.3.0+abc", sessions = [], kairosdUp = true, stuck 
   const agentsDir = join(root, "LaunchAgents");
   const svc = services({ layout, labels, agentsDir, system, waitMs: 500, pollMs: 10 });
   const plist = (unit) => join(agentsDir, `${labels[unit]}.plist`);
-  return { root, support, layout, labels, units, calls, fake, svc, plist, agentsDir };
+  return { root, support, layout, labels, units, calls, fake, svc, plist, agentsDir, system };
 }
 
 test("it runs only from <support>/runtime/<version>/bin", () => {
@@ -86,12 +88,61 @@ test("the runtime CLI is bin/kairos on POSIX and the node entry on Windows", () 
   });
 });
 
+test("on Windows the CLI is found in the app's payload, where every package is in node_modules, and in a script install", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "kairos-services-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [version, entry] of [["1.0.0", ["node_modules", "@kairos", "cli", "dist"]], [`cli-${"a".repeat(40)}`, ["apps", "cli", "dist"]]]) {
+    const layout = layoutOf(join(root, "runtime", version, "bin", "kairos-services.js"));
+    mkdirSync(join(layout.rt, ...entry), { recursive: true });
+    writeFileSync(join(layout.rt, ...entry, "main.js"), "");
+    assert.equal(runtimeCli(layout, ["session"], "win32").args[0], join(layout.rt, ...entry, "main.js"));
+  }
+});
+
+test("a script reached through a link still knows that it was started", { skip: process.platform === "win32" && "a folder symlink needs rights there; the junction case is below" }, (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "kairos-services-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  placeKairosServices(join(root, "moved", "runtime", "1.0.0"));
+  symlinkSync(join(root, "moved"), join(root, "data"), "dir");
+  const script = join("runtime", "1.0.0", "bin", "kairos-services.js");
+  // The refusal of a folder that is not the default one proves that main() ran: before, the answer was exit 0 and no word.
+  const run = spawnSync(process.execPath, [join(root, "data", script), "status"], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: root } });
+  assert.equal(run.status, 3, run.stderr);
+  assert.match(JSON.parse(run.stdout).error, /not the user's default/);
+  assert.ok(isStartedDirectly(join(root, "data", script), join(root, "moved", script)));
+  assert.ok(!isStartedDirectly(join(root, "data"), join(root, "moved", script)));
+  assert.ok(!isStartedDirectly(undefined));
+});
+
+test("a script reached through a junction still knows that it was started", { skip: process.platform !== "win32" && "only Windows has junctions" }, (t) => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "kairos-services-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  placeKairosServices(join(root, "moved", "runtime", "1.0.0"));
+  symlinkSync(join(root, "moved"), join(root, "data"), "junction");
+  for (const folder of ["data", "DATA"]) {
+    const run = spawnSync(process.execPath, [join(root, folder, "runtime", "1.0.0", "bin", "kairos-services.js"), "status"], { encoding: "utf8" });
+    assert.equal(run.status, 3, run.stderr);
+  }
+});
+
+test("a data folder behind a link is called by the user's own path, so every task and program names the same one", (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "kairos-services-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "moved", "runtime", "1.0.0", "bin"), { recursive: true });
+  symlinkSync(join(root, "moved"), join(root, "data"), process.platform === "win32" ? "junction" : "dir");
+  const real = layoutOf(join(root, "moved", "runtime", "1.0.0", "bin", "kairos-services.js"));
+  assert.equal(inDefaultFolder(real, join(root, "data"), "win32").rt, join(root, "data", "runtime", "1.0.0"));
+  assert.equal(inDefaultFolder(real, join(root, "data"), "darwin"), real, "other systems keep what they had");
+  assert.equal(inDefaultFolder(real, join(root, "elsewhere"), "win32"), real);
+  assert.ok(samePlace(join(root, "DATA"), join(root, "Data"), "win32") && !samePlace(join(root, "DATA"), join(root, "Data"), "linux"));
+});
+
 test("a non-default support folder never gets the user's real labels", () => {
   const layout = layoutOf("/scratch/support/runtime/1/bin/kairos-services.js");
   assert.throws(() => labelsForLayout(layout, {}, "/Users/u"), /set KAIROS_SERVICE_LABEL_PREFIX/);
   assert.deepEqual(labelsForLayout(layout, { KAIROS_SERVICE_LABEL_PREFIX: PREFIX }, "/Users/u"), labelsFor(PREFIX));
-  assert.throws(() => labelsForLayout(layout, { KAIROS_SERVICE_LABEL_PREFIX: "io.github.haelyra.kairos" }, "/Users/u"), Refusal);
-  const standard = process.platform === "darwin" ? "/Users/u/Library/Application Support/Kairos" : defaultSupportFor(process.platform, process.env, "/Users/u");
+  assert.throws(() => labelsForLayout(layout, { KAIROS_SERVICE_LABEL_PREFIX: "io.github.shatoshinakamoto.kairos-fork" }, "/Users/u"), Refusal);
+  const standard = defaultSupportFor(process.platform, process.env, "/Users/u");
   const real = layoutOf(join(standard, "runtime/1/bin/kairos-services.js"));
   assert.deepEqual(labelsForLayout(real, {}, "/Users/u"), LABELS);
 });
@@ -190,6 +241,46 @@ test("gc keeps the two newest app runtimes, named ones, and every CLI runtime (U
   assert.match(decisions[`cli-${"a".repeat(40)}`], /CLI-installed/);
   assert.equal(decisions[".staging-x"], undefined);
   assert.ok(existsSync(join(r.layout.runtimeDir, ".staging-x")));
+});
+
+test("gc goes on after a runtime that Windows keeps locked, and leaves that one whole", (t) => {
+  const r = rig(t, { version: "0.10.0+c" });
+  for (const v of ["0.1.0+a", "0.2.0+a", "0.9.0+b", "0.10.0+c"]) mkdirSync(join(r.layout.runtimeDir, v, "node"), { recursive: true });
+  mkdirSync(join(r.layout.runtimeDir, ".removing-0.0.9-1234", "node"), { recursive: true });
+  let time = 0;
+  const files = {
+    now: () => time, pause: (ms) => { time += ms; },
+    rename: (from, to) => { if (from.endsWith("0.1.0+a")) throw Object.assign(new Error("locked"), { code: "EPERM" }); renameSync(from, to); },
+  };
+  const svc = services({ layout: r.layout, labels: r.labels, agentsDir: r.agentsDir, system: { ...r.system, files }, platform: "win32" });
+  const { decisions } = svc.gc();
+  assert.equal(decisions["0.1.0+a"], "deferred: in use");
+  assert.equal(decisions["0.2.0+a"], "deleted");
+  assert.deepEqual(readdirSync(r.layout.runtimeDir).sort(), ["0.1.0+a", "0.10.0+c", "0.9.0+b"]);
+  assert.ok(existsSync(join(r.layout.runtimeDir, "0.1.0+a", "node")));
+});
+
+test("on Windows gc sees a runtime in use, however the command line or the task spells its folder", (t) => {
+  const r = rig(t, { version: "0.10.0+c" });
+  for (const v of ["0.1.0+a", "0.2.0+a", "0.3.0+a", "0.9.0+b", "0.10.0+c"]) mkdirSync(join(r.layout.runtimeDir, v), { recursive: true });
+  const upper = (v) => join(r.layout.runtimeDir, v).toUpperCase();
+  writeFileSync(join(r.root, "unit"), upper("0.3.0+a").replaceAll("/", "\\"));
+  const manager = { file: () => join(r.root, "unit"), runtimeOf: (text) => text };
+  const commandLines = () => `"${upper("0.1.0+a").replaceAll("/", "\\")}\\node\\bin\\node.exe" x\nNODE ${upper("0.2.0+a")}/kairos-term/main.js`;
+  const { decisions } = services({ layout: r.layout, labels: r.labels, system: { ...r.system, commandLines }, manager, platform: "win32" }).gc();
+  assert.equal(decisions["0.1.0+a"], "kept: a process runs from it");
+  assert.equal(decisions["0.2.0+a"], "kept: a process runs from it");
+  assert.equal(decisions["0.3.0+a"], "kept: named by a unit");
+});
+
+test("ensure repairs and switches on what an interrupted stop left, where the manager can", (t) => {
+  const r = rig(t), asked = [];
+  const manager = {
+    file: (unit) => join(r.root, unit), install: (unit) => writeFileSync(join(r.root, unit), ""), start: () => {}, kick: (unit) => asked.push(`kick ${unit}`),
+    status: () => ({ loaded: true, pid: null }), repair: () => asked.push("repair"), enable: (unit) => asked.push(`enable ${unit}`),
+  };
+  services({ layout: r.layout, labels: r.labels, system: r.system, manager }).ensure();
+  assert.deepEqual(asked, ["repair", "enable host", "enable coordinator", "kick coordinator"]);
 });
 
 test("versions sort numerically and the plist runtime reads back for both units", () => {

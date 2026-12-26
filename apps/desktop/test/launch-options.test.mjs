@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { launchOptions, splitCommand, LAUNCH_DEFAULTS } from "../dist/renderer/launch-options.js";
+import { LOCAL_HOST, setRemoteHost } from "@kairos/domain/host";
+import { launchOptions, rememberedField, splitCommand, LAUNCH_DEFAULTS } from "../dist/renderer/launch-options.js";
 import { LaunchButton } from "../dist/renderer/Sidebar.js";
 import { FakeBridge, taskView } from "./fake-bridge.mjs";
 
@@ -59,6 +60,8 @@ test("profilePlan: dropdown model and effort ride each CLI's flags; the prompt r
   const KIMI_START = { argv: ["-m", "kimi-code/k3.1-pro"], effort: "high" };
   assert.deepEqual(profilePlan("kimi", on({ includePrompt: false }), "Fix it"), { ok: true, provider: "kimi", options: KIMI_START }, "the prompt toggle off sends no prompt to Kimi");
   assert.deepEqual(profilePlan("kimi", on(), "   "), { ok: true, provider: "kimi", options: KIMI_START });
+  // KWB-18: Shell depends on the computer the services run on; every other plan is the same everywhere.
+  setRemoteHost("darwin");
   assert.deepEqual(profilePlan("shell", on({ model: "x" }), "Fix it"), { ok: true, provider: "generic", options: { argv: ["/bin/zsh", "-l"] } });
   assert.deepEqual(validChoices("codex", { model: "gpt-0-unlisted", effort: "high" }), { model: "gpt-6.1-terra", effort: "high", includePrompt: true, permissions: "" }, "a model Codex no longer lists becomes the start model");
   // Agent permissions: a picked mode rides provider_options.permissions; "" (Settings default) sends nothing; Shell has none.
@@ -67,6 +70,10 @@ test("profilePlan: dropdown model and effort ride each CLI's flags; the prompt r
   assert.deepEqual(profilePlan("kimi", on({ permissions: "ask" }), "Fix it").options, { ...KIMI_START, permissions: "ask" });
   assert.deepEqual(profilePlan("kimi", on({ permissions: "" }), "Fix it").options, KIMI_START);
   assert.deepEqual(profilePlan("shell", on({ permissions: "bypass" }), "").options, { argv: ["/bin/zsh", "-l"] });
+  setRemoteHost("win32");
+  assert.deepEqual(profilePlan("shell", on(), "").options, { argv: ["powershell.exe", "-NoLogo"] }, "a bare name: kairosd finds it on the search path, and /bin/zsh would be a folder on the drive");
+  assert.equal(rememberedField("generic"), "powershell.exe -NoLogo", "Relaunch of a shell nobody typed a command for");
+  setRemoteHost(LOCAL_HOST);
   assert.equal(validChoices("codex", { permissions: "yolo" }).permissions, "", "an unknown mode is dropped");
   assert.deepEqual(effortChoices("codex", "gpt-6-luna"), ["low", "medium", "high", "xhigh", "max"], "no blank CLI-default effort");
   assert.deepEqual(effortChoices("kimi", ""), ["low", "high", "max"]);

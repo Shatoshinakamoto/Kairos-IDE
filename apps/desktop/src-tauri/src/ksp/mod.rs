@@ -182,7 +182,7 @@ impl Relay {
 
     /// A lower terminal cap, so a test can reach it without 64 sockets'
     /// worth of descriptors (macOS's default limit is 256).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn with_max_terminals(mut self, max_terminals: usize) -> Self {
         self.max_terminals = max_terminals;
         self
@@ -354,7 +354,7 @@ impl Relay {
     }
 
     /// Registered connections, open or not, for tests.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn registered(&self) -> usize {
         self.conns().len()
     }

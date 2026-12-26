@@ -82,7 +82,10 @@ export function agentHostLine(tag: HostTag, now: number): string {
 export type Member = { host_id: string; label: string; self: boolean; revoked_at: string | null; online: boolean | null; connected: boolean };
 export type ResolvedHost = { self: true; host_id: string | null; label: string } | { self: false; host_id: string; label: string; connected: boolean };
 
-/** The approved Macs of this peer set (`peer.list` members, revoked ones left out); empty when this kairosd has no sync. */
+/**
+ * The approved Macs of this peer set (`peer.list` members, revoked ones left out); empty when this kairosd
+ * has no sync. On Windows sync is switched off, which kairosd says with `switched_off` (KWB-18).
+ */
 export async function readMembers(c: Connection): Promise<{ members: Member[]; selfLabel: string; available: boolean }> {
   try {
     const list = await c.call("peer.list", {});
@@ -90,7 +93,7 @@ export async function readMembers(c: Connection): Promise<{ members: Member[]; s
     const members = ((list["members"] ?? []) as Member[]).filter((m) => m.revoked_at === null);
     return { members, selfLabel: typeof sync["label"] === "string" ? sync["label"] : `this ${THIS_HOST}`, available: sync["available"] !== false };
   } catch (error) {
-    if (error instanceof KspRequestError && (error.error.code === "E_UNKNOWN_TYPE" || error.error.code === "E_NOT_READY")) return { members: [], selfLabel: `this ${THIS_HOST}`, available: false };
+    if (error instanceof KspRequestError && (error.error.code === "E_UNKNOWN_TYPE" || error.error.code === "E_NOT_READY" || (error.error.details as { reason?: unknown } | undefined)?.reason === "switched_off")) return { members: [], selfLabel: `this ${THIS_HOST}`, available: false };
     throw error;
   }
 }

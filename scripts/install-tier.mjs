@@ -19,6 +19,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { IDENTITY, SERVICE_LABELS } from "./fork-identity.mjs";
 
 export const TIERS = ["none", "frontend", "coordinator", "drain"];
 export const TRAILER = "Install-Tier";
@@ -147,7 +148,7 @@ export function lastDrain(support) {
 /** The coordinator's runtime commit, read from the kairosd LaunchAgent's runtime manifest. */
 export function runningCoordinator(home = homedir()) {
   try {
-    const plist = execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", join(home, "Library/LaunchAgents/io.github.haelyra.kairos.kairosd.plist")], { encoding: "utf8", timeout: 10_000 });
+    const plist = execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", join(home, `Library/LaunchAgents/${SERVICE_LABELS.coordinator}.plist`)], { encoding: "utf8", timeout: 10_000 });
     const main = (JSON.parse(plist).ProgramArguments ?? []).find((arg) => /\/kairosd\/main\.js$/.test(arg));
     if (!main) return null;
     return readJson(join(main, "..", "..", "manifest.json"))?.source_commit ?? null;
@@ -192,7 +193,7 @@ export function guard(repo, base) {
 }
 
 function parseFlags(argv) {
-  const flags = { json: false, fetch: false, repo: fileURLToPath(new URL("..", import.meta.url)), support: join(homedir(), "Library", "Application Support", "Kairos"), target: "refs/remotes/origin/main", base: "origin/main", positional: [] };
+  const flags = { json: false, fetch: false, repo: fileURLToPath(new URL("..", import.meta.url)), support: join(homedir(), "Library", "Application Support", IDENTITY.supportFolder), target: "refs/remotes/origin/main", base: "origin/main", positional: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (flag === "--json") flags.json = true;

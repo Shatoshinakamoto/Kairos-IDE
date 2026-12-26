@@ -6,9 +6,9 @@
 // offline (outline 2.4): it takes the singleton lock, so it refuses while kairosd runs.
 import { fstatSync, readFileSync } from "node:fs";
 import { BUILD_FLAGS } from "./build-flags.js";
-import { startDaemon } from "./daemon.js";
 import { EXIT, StartupError } from "./files.js";
 import { seedRuntimeTokens } from "./ksp/test-identity.js";
+import { failureLine, recordFailure } from "./log.js";
 import { defaultSupport } from "./paths.js";
 import { normalizeWindowsEnvironment } from "./windows-env.js";
 
@@ -63,6 +63,8 @@ function parse(argv: string[]): Parsed {
       options.hostTimeoutMs = Number(argv[(i += 1)]);
     } else {
       console.error(`kairosd: unknown argument ${flag}`);
+      // A service definition from another version. By hand, without --support, the terminal is enough.
+      if (options.support !== null) recordFailure(options.support, failureLine("startup.failed", EXIT.internal, `unknown argument ${flag}`));
       process.exit(EXIT.internal);
     }
   }
@@ -101,13 +103,24 @@ function stderrIsFile(): boolean {
 }
 
 if (options.version) {
+  // The installers ask for the version to prove that every part of a new runtime loads, before they put it in
+  // place (scripts/install-cli.mjs, apps/desktop/scripts/package-linux.mjs). A missing part ends this with an error.
+  await import("./daemon.js");
   console.log(`kairosd ${manifest.version}`);
   process.exit(EXIT.clean);
 }
 
+const support = options.support ?? defaultSupport();
+// Only watches (KWB-16): Node still prints an error nobody handled and ends kairosd, as before. It covers
+// the time after the start too, when the `catch` below is no longer there.
+process.on("uncaughtExceptionMonitor", (error) => recordFailure(support, failureLine("crashed", null, error)));
+
 try {
+  // Loaded here and not above, so a part that cannot be loaded (a missing file, a native module that
+  // Windows refuses) is a failed start with its reason in the log, too.
+  const { startDaemon } = await import("./daemon.js");
   const daemon = await startDaemon({
-    support: options.support ?? defaultSupport(),
+    support,
     supportOverridden: options.support !== null,
     version: manifest.version,
     holdRecoveringMs: options.holdRecoveringMs,
@@ -127,6 +140,8 @@ try {
   process.exit(await daemon.stopped);
 } catch (error) {
   const code = error instanceof StartupError ? error.exitCode : EXIT.internal;
-  process.stderr.write(`${JSON.stringify({ t: new Date().toISOString(), pid: process.pid, event: "startup.failed", exit: code, message: (error as Error).message })}\n`);
+  const line = failureLine("startup.failed", code, error);
+  process.stderr.write(`${line}\n`);
+  recordFailure(support, line);
   process.exit(code);
 }

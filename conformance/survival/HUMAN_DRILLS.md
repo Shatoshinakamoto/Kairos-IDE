@@ -18,7 +18,7 @@ ls -l ~/Library/Caches/kairos/kairos-pty-release/530e445/kairos-pty
 
 If that file is missing, ask the KAI-010 agent for the current path rather than building one.
 
-Each drill installs test services named `io.github.haelyra.kairos.test-drill.*`. They never touch a real Kairos install. `cleanup` removes them and keeps the results in `~/Library/Caches/kairos/human-drill/`.
+Each drill installs test services named `io.github.shatoshinakamoto.kairos-fork.test-drill.*`. They never touch a real Kairos install. `cleanup` removes them and keeps the results in `~/Library/Caches/kairos/human-drill/`.
 
 If macOS asks whether `node` may access your Documents folder, choose **Don't Allow**. The drills don't need that access.
 

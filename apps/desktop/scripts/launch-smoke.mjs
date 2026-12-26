@@ -24,9 +24,10 @@ import { homedir } from "node:os";
 import { createConnection } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SERVICE_LABELS } from "../../../scripts/fork-identity.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const LABEL_PREFIX = "io.github.haelyra.kairos.kairosd.smoke-";
+const LABEL_PREFIX = `${SERVICE_LABELS.coordinator}.smoke-`;
 const REPORT_TIMEOUT_MS = 60_000;
 // M13-C12 cold-start budget: BUDGET_MS in conformance/packaging/cold-start.mjs
 // (master plan section 5.2). Not imported: that module loads the packaged-app probe.

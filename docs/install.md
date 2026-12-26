@@ -7,7 +7,7 @@
 | macOS 15 or later, Apple silicon | From source. A fresh install on another Mac is untested |
 | macOS on Intel | Untested |
 | Linux (Ubuntu, Debian, Fedora) | Untested. The script exists, and has only run in Ubuntu 24.04 arm64 containers. The desktop app needs Ubuntu 24.04, Debian 13 or newer; elsewhere you get the [services only](#linux-untested) |
-| Windows 11 | Experimental. Contributors have installed the services and command on x64 computers; the maintainer has not. There is no desktop app package |
+| Windows 11 | Experimental. Contributors have installed the services and command on x64 computers; the maintainer has not. You can build an installer for the desktop app yourself. None is published, and it has not run on a real Windows PC yet |
 
 ## What you need
 
@@ -20,12 +20,12 @@
 | For the app only | nothing more | pkg-config, WebKitGTK 4.1 headers (`libwebkit2gtk-4.1-dev`) | no app package yet | WebView2 runtime (part of Windows 11) |
 | To start at login | nothing more | a systemd user session | a systemd user session | nothing more |
 
-Every system also needs Node.js 24.22.2, pnpm 11.28.9 and Rust 1.99.1. The install script can fetch those into your own folders. It does not touch a Node you already have.
+Every system also needs Node.js 24.24.0, pnpm 11.28.9 and Rust 1.99.1. The install script can fetch those into your own folders. It does not touch a Node you already have.
 
 **Optional:**
 
 - An agent CLI you have signed in to: Claude Code, Codex, GitHub Copilot, Gemini, Antigravity or Kimi. Without one, Kairos runs plain terminals.
-- The GitHub CLI `gh`, for GitHub sign-in, creating repositories and failure reports.
+- The GitHub CLI `gh`, for GitHub sign-in and creating repositories.
 - Tailscale, for [using Kairos from your phone](phone.md).
 
 The first build downloads and compiles several GB.
@@ -33,7 +33,7 @@ The first build downloads and compiles several GB.
 ## Install
 
 ```sh
-git clone https://github.com/haelyra/Kairos-IDE.git
+git clone https://github.com/Shatoshinakamoto/Kairos-IDE.git
 cd Kairos-IDE
 ```
 
@@ -93,7 +93,7 @@ In PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-This installs the background services and the `kairos` command, and ends with exit code 3 because there is no desktop app package. Contributors have run it on Windows 11 x64; it is not tested regularly.
+This installs the background services and the `kairos` command. Its last step builds the installer of the desktop app and does not start it, so the script ends with exit code 3. The last lines name the installer's file. The installer is not signed and has not run on a real Windows PC yet. Read [what it does and what it does not protect against](fork/features/windows-installer.md) first. The author of the original reported runs of the other steps on Windows 11 x64; they are not tested regularly.
 
 ### What the script does
 
@@ -105,14 +105,14 @@ The script runs six steps: `dependencies`, `packages`, `build`, `terminal-host`,
 | Continue after a failure | `--from <step>` | `-From <step>` |
 | Agree to everything in advance | `--yes` | `-Yes` |
 
-**Exit codes,** for scripts: 0 means everything you asked for is installed. 3 means Kairos is installed, but its services are not running or your system cannot take the desktop app. 4 means nothing was installed, because agents or terminals are open in Kairos. Anything else is a failure.
+**Exit codes,** for scripts: 0 means everything you asked for is installed. 3 means Kairos is installed, but its services are not running, or the desktop app is not installed yet (on Windows the script only builds its installer). 4 means nothing was installed, because agents or terminals are open in Kairos. Anything else is a failure.
 
-**If you copy the app to another Mac,** macOS blocks it, because it is not signed by a registered developer. If you trust the copy, clear the block with `xattr -dr com.apple.quarantine ~/Applications/Kairos.app`.
+**If you copy the app to another Mac,** macOS blocks it, because it is not signed by a registered developer. If you trust the copy, clear the block with `xattr -dr com.apple.quarantine ~/Applications/Kairos\ Fork.app`.
 
 ## First launch
 
-- **macOS:** `open ~/Applications/Kairos.app`
-- **Linux:** open Kairos from your applications menu, or run `Kairos`.
+- **macOS:** `open ~/Applications/Kairos\ Fork.app`
+- **Linux:** open Kairos from your applications menu, or run `KairosFork`.
 
 Kairos uses two background services: `kairosd` (projects, tasks and agents) and `kairos-pty` (terminals). A short walkthrough connects the agents you have installed and offers a GitHub sign-in, which you can skip. Then create a project from a folder on your computer, add a task, and start an agent on it.
 
@@ -133,18 +133,10 @@ If something is still open, the `services` step lists the tasks it belongs to an
 
 ## Failure reports
 
-When an install step or an agent sign-in fails, Kairos can file a GitHub issue about it.
+When an install step or an agent sign-in fails, Kairos writes a report and saves it on your computer. **This fork sends nothing.** The original can file the report as a public GitHub issue; here that is switched off in the code (`FILING` in `scripts/report-failure.mjs`), so that a problem with this fork never lands on the original author.
 
-- **It is public.** The issue goes to this repository, from your own GitHub account, through the `gh` command.
-- **You decide.** The first time, Kairos shows the whole text and asks. Nothing is sent unless you agree, and nothing can be sent if `gh` is not signed in. The report is then only saved on your computer.
-- **What it holds:** the step that failed, its exit code, your system and tool versions, and the end of the log. Tokens, email addresses, account and computer names, and home folder paths are removed first. Read the text before you agree, since no filter is perfect.
-- **Once per failure.** The same failure is not filed twice.
-
-Turn reports off, or change your mind, with:
-
-```sh
-node scripts/report-failure.mjs --mode off    # or: ask, auto
-```
+- **What it holds:** the step that failed, its exit code, your system and tool versions, and the end of the log. Tokens, email addresses, account and computer names, and home folder paths are removed first. Read the text before you pass it on, since no filter is perfect.
+- **Where it is:** Kairos prints the file's name.
 
 To skip it for one install, use `--no-report` (`-NoReport` on Windows).
 
@@ -164,7 +156,7 @@ To skip it for one install, use `--no-report` (`-NoReport` on Windows).
 | An agent never gets your messages or scheduled prompts (Linux) | Kairos does not connect to agents while your group can change a folder it runs from, which is how Ubuntu sets up home folders. Run `chmod go-w ~/.local ~/.local/share`, then start the agent again |
 | An agent does not start | Run its CLI once in a normal terminal and sign in there |
 
-Service logs are in the `logs` folder of Kairos's data folder: `~/Library/Application Support/Kairos` on macOS, `~/.local/share/kairos` on Linux, `%LOCALAPPDATA%\Kairos` on Windows. Read `kairosd.log` first, then `kairosd.stderr.log`, which says why a service could not start. Kairos keeps at most 50 MB of `kairosd.log`. An older version had no limit: you can delete a `kairosd.kept-….log` it left, and a large `kairosd.stderr.log` while Kairos is stopped.
+Service logs are in the `logs` folder of Kairos's data folder: `~/Library/Application Support/KairosFork` on macOS, `~/.local/share/kairos-fork` on Linux, `%LOCALAPPDATA%\KairosFork` on Windows. Read `kairosd.log` first, then `kairosd.stderr.log`, which says why a service could not start. Kairos keeps at most 50 MB of `kairosd.log`. An older version had no limit: you can delete a `kairosd.kept-….log` it left, and a large `kairosd.stderr.log` while Kairos is stopped.
 
 ## Uninstall
 
@@ -176,10 +168,10 @@ Service logs are in the `logs` folder of Kairos's data folder: `~/Library/Applic
    On Windows, in PowerShell:
    ```powershell
    $version = [regex]::Match((Get-Content -Raw "$HOME\.local\bin\kairos.cmd"), 'runtime\\([^\\]+)').Groups[1].Value
-   $runtime = "$env:LOCALAPPDATA\Kairos\runtime\$version"
+   $runtime = "$env:LOCALAPPDATA\KairosFork\runtime\$version"
    & "$runtime\node\bin\node.exe" "$runtime\bin\kairos-services.js" remove
    ```
    If this fails with `ENOENT`, the installed version is too old to remove its services: update Kairos, then run it again.
-3. Delete the app (`~/Applications/Kairos.app`, or `sudo apt remove kairos` on Ubuntu) and `~/.local/bin/kairos`. On Windows, delete `kairos` and `kairos.cmd` in `%USERPROFILE%\.local\bin`.
+3. Delete the app (`~/Applications/Kairos\ Fork.app`, or `sudo apt remove kairos-fork` on Ubuntu) and `~/.local/bin/kairos`. On Windows, delete `kairos` and `kairos.cmd` in `%USERPROFILE%\.local\bin`.
 
-Your projects, tasks and agent history stay in the data folder named above. Delete it only if you want them gone. The tools the script fetched are in `~/.local/share/kairos-toolchain`, or on Windows in the data folder's own `toolchain` folder. Rust is in `~/.rustup` and `~/.cargo`, which other projects may use.
+Your projects, tasks and agent history stay in the data folder named above. Delete it only if you want them gone. The tools the script fetched are in `~/.local/share/kairos-toolchain`, or on Windows in `%LOCALAPPDATA%\kairos-fork\toolchain`. Rust is in `~/.rustup` and `~/.cargo`, which other projects may use.

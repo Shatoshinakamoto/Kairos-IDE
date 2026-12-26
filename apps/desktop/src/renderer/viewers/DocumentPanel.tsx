@@ -14,7 +14,7 @@ import { DocumentModel, type DocumentState } from "./document-model.js";
 import { DevelopmentReviewBar } from "../development/viewer-bar.js"; // KAI-110 lane 4
 import { DataFullNotice, dataRoot } from "./DataFullNotice.js"; // KAI-240
 import { rootLabel } from "./root-label.js";
-import { chooseView, fileKindFor, type FileKind } from "./view-registry.js";
+import { chooseView, fileKindFor, shownViews, viewsOff, type FileKind } from "./view-registry.js";
 import { MARKDOWN_KIND } from "./file-kinds.js";
 
 export { rootLabel } from "./root-label.js";
@@ -35,6 +35,8 @@ export function DocumentPanel(props: DocumentPanelProps) {
   const [state, setState] = useState<DocumentState>({ phase: "loading" });
   const [viewId, setViewId] = useState<string | null>(null);
   const view = chooseView(kind, viewId);
+  const views = shownViews(kind);
+  const off = viewsOff(kind); // KWB-18
   const model = useRef<DocumentModel | null>(null);
 
   useEffect(() => {
@@ -71,15 +73,16 @@ export function DocumentPanel(props: DocumentPanelProps) {
       <div className="viewer-doc-toolbar">
         <span className="viewer-doc-path" title={`${rootLabel(root)}: ${path}`}><span className="muted">{rootLabel(root)}{root.kind === "dropped" ? ":" : " /"}</span> {path}</span>
         <span className="spacer" />
-        {kind.views.length > 1 ? (
+        {views.length > 1 ? (
           <span className="wb-segmented" role="group" aria-label={`${kind.label} view`}>
-            {kind.views.map((v) => <button key={v.id} type="button" aria-pressed={v.id === view.id} onClick={() => setViewId(v.id)}>{v.label}</button>)}
+            {views.map((v) => <button key={v.id} type="button" aria-pressed={v.id === view.id} onClick={() => setViewId(v.id)}>{v.label}</button>)}
           </span>
         ) : null}
         {root.kind === "project" ? <DevelopmentReviewBar projectId={root.project_id} path={path} text={state.phase === "ready" ? state.read.text : null} /> : null}
         {state.phase === "ready" && state.read.tier === "binary" ? null : <button type="button" onClick={edit}>Edit</button>}
       </div>
       {data !== null ? <DataFullNotice bridge={bridge} root={data} visible={visible} refresh={state.phase === "ready" ? state.read.disk_revision : ""} /> : null}
+      {off !== null ? <div className="viewer-doc-notice" role="note">{off}</div> : null}
       {deleted ? <div className="viewer-doc-notice bad">This file was deleted on disk. The last read is still shown.</div> : null}
       <div className="viewer-doc-scroll">
         {state.phase === "loading" ? <div className="pane-empty">Loading {path}…</div> : null}

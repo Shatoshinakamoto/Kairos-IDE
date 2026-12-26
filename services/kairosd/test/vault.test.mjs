@@ -291,7 +291,7 @@ test("the Keychain store writes through `security -i` on stdin and reads back; n
   await store.put(PROJECT, dek);
   assert.deepEqual(await store.get(PROJECT), dek);
   const write = calls.find((c) => c.args[0] === "-i");
-  assert.match(write.input, /^add-generic-password -U -s io\.github\.haelyra\.kairos\.vault -a 0193a6f0-7c1e-7001-9b3c-4d5e6f700001 /);
+  assert.match(write.input, /^add-generic-password -U -s io\.github\.shatoshinakamoto\.kairos-fork\.vault -a 0193a6f0-7c1e-7001-9b3c-4d5e6f700001 /);
   assert.ok(calls.every((c) => !c.args.some((a) => a.includes(dek.toString("hex")))), "the key never enters argv");
   await store.delete(PROJECT);
   assert.equal(await store.get(PROJECT), null);

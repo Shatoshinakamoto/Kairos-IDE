@@ -33,7 +33,9 @@ import {
 import { readForceDom, writeForceDom } from "../terminal-renderer.js";
 import { densityPrefs, type CardMode } from "../queue/density-prefs.js";
 import { terminalColorVars, useTerminalTheme } from "./terminal-theme.js";
+import { PRODUCT } from "@kairos/domain/fork-identity";
 import { capital, remoteHost } from "@kairos/domain/host";
+import { offHere } from "@kairos/domain/platform-features";
 
 export type PairedMac = { mac: string; gateway: string; label: string; deviceId: string; pairedAt: string };
 
@@ -291,7 +293,7 @@ export function RestartSection(props: { bridge: KairosBridge | null; initial?: R
       (error: unknown) => setSetting({ state: "ready", on: !on, saving: false, error: (error as Error).message ?? String(error) }),
     );
   };
-  const value = setting.state === "ready" ? (setting.on ? "on" : "off") : "on";
+  const value = setting.state === "ready" ? (setting.on ? "on" : "off") : "off";
   const note = restartNote(setting, writeReason);
   return (
     <section className="m-card m-set" aria-labelledby="set-restart">
@@ -304,7 +306,7 @@ export function RestartSection(props: { bridge: KairosBridge | null; initial?: R
             options={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />
         </div>
       ) : null}
-      <p className="m-set-note">Before the {remoteHost()} restarts, logs out, or shuts down, Kairos closes every agent safely. On: each one comes back by itself in its own conversation. Off: each waits for Resume.</p>
+      <p className="m-set-note">{offHere("restart_hold") ?? `Before the ${remoteHost()} restarts, logs out, or shuts down, Kairos closes every agent safely.`} On: each one comes back by itself in its own conversation. Off: each waits for Resume.</p>
       {note !== null ? <p className="m-set-note warn">{note}</p> : null}
     </section>
   );
@@ -462,7 +464,7 @@ export function SettingsScreen(props: {
               <section className="m-card m-set" aria-labelledby="set-about">
                 <h2 id="set-about" className="m-set-title">About this app</h2>
                 <div className="m-set-rows">
-                  <Row label="App" value={`Kairos ${appVersionLabel()}`} />
+                  <Row label="App" value={`${PRODUCT} ${appVersionLabel()}`} />
                 </div>
               </section>
             </>

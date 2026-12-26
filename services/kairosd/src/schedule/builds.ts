@@ -7,6 +7,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, watch, type FSWatcher } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
+import { UNIX_FOLDER } from "@kairos/domain/fork-identity";
 
 const LOCK = "ci-local.lock";
 const QUEUE = "ci-local.lock.queue";
@@ -49,9 +50,9 @@ export type BuildOwnersQuery = { sessions: string[]; agents: string[]; keys: str
 /** The same folder scripts/ci-guard.mjs uses (defaultCacheDir). */
 export function buildCacheDir(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home = homedir()): string {
   if (env["KAIROS_CI_CACHE"]) return env["KAIROS_CI_CACHE"];
-  if (platform === "darwin") return join(home, "Library", "Caches", "kairos");
-  if (platform === "win32") return join(env["LOCALAPPDATA"] || join(home, "AppData", "Local"), "kairos", "Cache");
-  return join(env["XDG_CACHE_HOME"] || join(home, ".cache"), "kairos");
+  if (platform === "darwin") return join(home, "Library", "Caches", UNIX_FOLDER);
+  if (platform === "win32") return join(env["LOCALAPPDATA"] || join(home, "AppData", "Local"), UNIX_FOLDER, "Cache");
+  return join(env["XDG_CACHE_HOME"] || join(home, ".cache"), UNIX_FOLDER);
 }
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);

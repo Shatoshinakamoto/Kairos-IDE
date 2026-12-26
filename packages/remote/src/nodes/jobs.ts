@@ -5,6 +5,7 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { NodeError, type NodeErrorKind } from "../errors.js";
 import type { Runner, Spawn } from "../runner.js";
 import { SSH, controlDir, isNodeName, runOnNode, sshCommand } from "./ssh.js";
 
@@ -17,14 +18,7 @@ export type NodeConfig = { queue?: string; proxy?: string; link?: true };
 /** One job, as the KSP schema's NodeJob. */
 export type NodeJob = { name: string; state: "waiting" | "running" | "finished"; exit_code: number | null; started_at: string | null; ended_at: string | null };
 
-export type NodeErrorKind = "unreachable" | "config" | "refused";
-export class NodeError extends Error {
-  readonly kind: NodeErrorKind;
-  constructor(kind: NodeErrorKind, message: string) {
-    super(message);
-    this.kind = kind;
-  }
-}
+export { NodeError, type NodeErrorKind };
 
 // ---- the stored configuration
 
@@ -302,9 +296,10 @@ export type NodeStreams = { spawn?: Spawn; home?: string };
 
 /** Starts ssh with one script on the node. Its own process group: Ctrl-C reaches Kairos, which then ends it. */
 export function spawnOnNode(node: string, line: string, streams: NodeStreams & { shared?: boolean } = {}): ChildProcess {
-  mkdirSync(controlDir(streams.home), { recursive: true, mode: 0o700 });
   const options = { ...(streams.home === undefined ? {} : { home: streams.home }), ...(streams.shared === undefined ? {} : { shared: streams.shared }) };
-  return (streams.spawn ?? nodeSpawn)(SSH, sshCommand(node, line, options), { stdio: ["pipe", "pipe", "pipe"], detached: true });
+  const argv = sshCommand(node, line, options); // First: it refuses a bad name, and nodes on Windows.
+  mkdirSync(controlDir(streams.home), { recursive: true, mode: 0o700 });
+  return (streams.spawn ?? nodeSpawn)(SSH, argv, { stdio: ["pipe", "pipe", "pipe"], detached: true });
 }
 
 /** Ends a detached child and whatever it started: ssh's ProxyJump child outlives a signal to ssh alone. */

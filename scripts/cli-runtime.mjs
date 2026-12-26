@@ -11,7 +11,7 @@ import { fullVersion, repoVersion } from "./version.mjs";
 
 export { LABELS, servicePlist, STABLE_EXEC, stableExecDir, stableProgram };
 
-export const NODE_VERSION = "24.22.2";
+export const NODE_VERSION = "24.24.0";
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const inside = (root, path) => { const part = relative(root, path); return part === "" || (!isAbsolute(part) && part !== ".." && !part.startsWith(`..${sep}`)); };
@@ -69,12 +69,15 @@ export function verifyManifest(root, manifest) {
 // Windows makes a folder symlink only for administrators or in Developer Mode, so a
 // Windows runtime links with junctions. Those hold absolute paths: stage it where it stays.
 // `version` is the app's version; by default, the one the Git tags give `commit`.
-export function stageRuntime({ repo, out, runtime = out, commit, version = repoVersion(repo, commit).version, node = process.execPath, host, modelEntry, relocatable = false, platform = process.platform }) {
+// `runNode: false` is for a `node` of another system, which cannot be started here to ask for its
+// version. The caller must then have compared its archive with the pinned hash (KWB-10).
+// `changed: true` when the source differs from `commit`: `kairos --version` must then not name the bare commit.
+export function stageRuntime({ repo, out, runtime = out, commit, version = repoVersion(repo, commit).version, node = process.execPath, host, modelEntry, relocatable = false, platform = process.platform, runNode = true, changed = false }) {
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("A full source commit is required");
   repo = realpathSync(repo);
   out = resolve(out);
   if (existsSync(out)) throw new Error(`Runtime destination already exists: ${out}`);
-  if (execFileSync(node, ["--version"], { encoding: "utf8" }).trim() !== `v${NODE_VERSION}`) throw new Error(`Runtime requires Node ${NODE_VERSION}`);
+  if (runNode && execFileSync(node, ["--version"], { encoding: "utf8" }).trim() !== `v${NODE_VERSION}`) throw new Error(`Runtime requires Node ${NODE_VERSION}`);
   const workspaces = new Map();
   for (const group of ["apps", "services", "packages"]) {
     for (const dir of readdirSync(join(repo, group))) {
@@ -117,7 +120,7 @@ export function stageRuntime({ repo, out, runtime = out, commit, version = repoV
     materialize(source);
   }
   // `kairos --version` and `kairosd --version` read their own package's manifest.
-  const appVersion = fullVersion(version, commit);
+  const appVersion = `${fullVersion(version, commit)}${changed ? ".dirty" : ""}`;
   for (const part of ["apps/cli", "services/kairosd"]) {
     const file = join(out, part, "package.json");
     writeFileSync(file, `${JSON.stringify({ ...json(file), version: appVersion }, null, 2)}\n`);
@@ -142,13 +145,13 @@ export function stageRuntime({ repo, out, runtime = out, commit, version = repoV
   }
   if (!existsSync(join(out, "apps/cli/dist/main.js"))) throw new Error("CLI is not built");
   mkdirSync(join(out, "bin"), { recursive: true });
-  const prelude = runtimeDirPrelude(process.platform);
+  const prelude = runtimeDirPrelude(platform);
   // On Windows this sh wrapper is for Git Bash, the shell some agents use; cmd and PowerShell take kairos.cmd.
   const wrapper = relocatable || platform === "win32"
     ? runtimeWrapper("apps/cli/dist/main.js", prelude)
     : `#!/bin/sh\n${prelude}exec ${shellQuote(join(runtime, "node/bin/node"))} ${shellQuote(join(runtime, "apps/cli/dist/main.js"))} "$@"\n`;
   writeFileSync(join(out, "bin", "kairos"), wrapper, { mode: 0o755 });
-  if (platform === "win32") writeFileSync(join(out, "bin", "kairos.cmd"), '@"%~dp0..\\node\\bin\\node.exe" "%~dp0..\\apps\\cli\\dist\\main.js" %*\r\n');
+  if (platform === "win32") writeFileSync(join(out, "bin", "kairos.cmd"), windowsCommand("apps/cli/dist/main.js"));
   return { version: `cli-${commit}`, app_version: appVersion, source_commit: commit, node_version: NODE_VERSION, host_impl: "portable-pty", ksp_major: 1, pty_ipc_major: 1 };
 }
 
@@ -177,6 +180,11 @@ done
 rt="$(cd $physical "$(dirname "$self")/.." && pwd)"
 exec "$rt/node/bin/node" "$rt/${script}" "$@"
 `;
+/**
+ * The same for cmd and PowerShell: the text of a .cmd file in <runtime>/bin that runs `script` on the
+ * runtime's own Node. `script` is a path below the runtime with "/", chosen by this source.
+ */
+export const windowsCommand = (script) => `@"%~dp0..\\node\\bin\\node.exe" "%~dp0..\\${script.split("/").join("\\")}" %*\r\n`;
 export const SERVICES_WRAPPER = runtimeWrapper("bin/kairos-services.js", "# Runs kairos-services on this runtime's own Node.\n");
 
 /** Puts kairos-services, with the files it imports, into <root>/bin. */
@@ -186,7 +194,7 @@ export function placeKairosServices(root) {
   mkdirSync(join(bin, "service-manager"), { recursive: true });
   copyFileSync(join(scripts, "kairos-services.mjs"), join(bin, "kairos-services.js"));
   chmodSync(join(bin, "kairos-services.js"), 0o755);
-  for (const name of ["service-units.mjs", ...readdirSync(join(scripts, "service-manager")).filter((name) => name.endsWith(".mjs")).map((name) => `service-manager/${name}`)]) {
+  for (const name of ["fork-identity.mjs", "service-units.mjs", ...readdirSync(join(scripts, "service-manager")).filter((name) => name.endsWith(".mjs")).map((name) => `service-manager/${name}`)]) {
     copyFileSync(join(scripts, name), join(bin, name));
     chmodSync(join(bin, name), 0o644);
   }
@@ -195,13 +203,15 @@ export function placeKairosServices(root) {
   chmodSync(wrapper, 0o755);
 }
 
-/** Ships the failure reporter (scripts/report-failure.mjs) as bin/report-failure.mjs. False when this source has none. */
+/** Ships the failure reporter (scripts/report-failure.mjs) as bin/report-failure.mjs, with the fork's name that it imports. False when this source has none. */
 export function placeReportFailure(root, repo) {
   const source = join(repo, "scripts", "report-failure.mjs");
   if (!existsSync(source)) return false;
   mkdirSync(join(root, "bin"), { recursive: true });
   copyFileSync(source, join(root, "bin", "report-failure.mjs"));
   chmodSync(join(root, "bin", "report-failure.mjs"), 0o755);
+  copyFileSync(join(repo, "scripts", "fork-identity.mjs"), join(root, "bin", "fork-identity.mjs"));
+  chmodSync(join(root, "bin", "fork-identity.mjs"), 0o644);
   return true;
 }
 

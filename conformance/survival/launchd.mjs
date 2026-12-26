@@ -1,5 +1,5 @@
 // Per-user launchd helpers for survival harnesses (KAI-010 R2, M13 section 6.1).
-// Every unit is a test unit: its label starts with io.github.haelyra.kairos.test-,
+// Every unit is a test unit: its label starts with io.github.shatoshinakamoto.kairos-fork.test-,
 // and its plist lives in the run's temp root, never in ~/Library/LaunchAgents,
 // so nothing reloads at the next login. A ServicePair installs kairosd and the
 // Rust host as two jobs; kairosd starts the host with launchctl kickstart
@@ -7,8 +7,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { IDENTITY } from "../../scripts/fork-identity.mjs";
 
-export const TEST_LABEL_ROOT = "io.github.haelyra.kairos.test-";
+export const TEST_LABEL_ROOT = `${IDENTITY.identifier}.test-`;
 
 const domain = () => `gui/${process.getuid()}`;
 export const launchctl = (args) => spawnSync("launchctl", args, { encoding: "utf8" });

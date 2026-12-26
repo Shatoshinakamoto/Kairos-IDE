@@ -11,6 +11,7 @@
 // in the PTY host like any session on the task (so it has the host's privacy grants and its output
 // shows in the app). kairosd wraps it in script(1) so the run can record the output's tail, and
 // records the exit code when the session ends.
+import { offReason } from "../platform-features.js";
 import { addLocalDays, localStamp } from "./fire-time.js";
 import { capDetail } from "./rules.js";
 
@@ -69,7 +70,7 @@ const CD_THEN_EXEC = 'cd -- "$1" || { echo "kairos: cannot enter $1" >&2; exit 1
 export type CommandOptions = { argv: string[]; cwd?: string };
 
 /** Command schedules run through script(1) and /bin/sh, which Windows does not have. */
-export const COMMAND_SCHEDULE_NO_WINDOWS = "command schedules are not available on Windows; schedule an agent instead";
+export const COMMAND_SCHEDULE_NO_WINDOWS = offReason("schedule_commands", "windows")!;
 
 /** Why a command schedule's options cannot run, or null. */
 export function commandProblem(raw: unknown, platform?: string): string | null {

@@ -26,7 +26,7 @@ function files(dir) {
 // First matching rule wins. Paths are relative to Kairos.app/Contents.
 export const COMPONENTS = [
   ["Main executable (Tauri: Rust core with the front end compiled in)", (p) => p.startsWith("MacOS/")],
-  ["Daemon runtime: standalone Node 24.22.2", (p) => p.startsWith("Resources/daemon/node/")],
+  ["Daemon runtime: standalone Node 24.24.0", (p) => p.startsWith("Resources/daemon/node/")],
   ["PTY host: Rust kairos-pty", (p) => p.startsWith("Resources/daemon/kairos-pty/")],
   ["Addon: better-sqlite3 (SQLite 3.53.4)", (p) => p.startsWith("Resources/daemon/node_modules/better-sqlite3/") || p.startsWith("Resources/daemon/native/better-sqlite3/")],
   ["Real runtime: kairosd, kairos-term, CLI, workspace packages", (p) => p.startsWith("Resources/daemon/node_modules/@kairos/")],

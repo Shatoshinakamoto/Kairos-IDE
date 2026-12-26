@@ -23,6 +23,9 @@ import { HandlerRegistry, KspFailure, failWith, type RequestContext, type Runtim
 import { NO_RUNTIME_TOKENS, decodeCursor, encodeCursor, registerIdentity, storageIdentitySource, type IdentitySource, type RuntimeTokenSource } from "./ksp/identity.js";
 import { HookObservationSink, registerObservations } from "./ksp/observations.js";
 import { HeuristicSampler, TranscriptDriver } from "./ksp/status-drivers.js";
+import { hostOs } from "@kairos/domain/host";
+import { offReason } from "@kairos/domain/platform-features";
+import { installPlatformGate, switchedOff } from "./platform-gate.js";
 import { launchPromptText, antigravityAdapter, openrouterAdapter, openrouterInputIsReady, grokAdapter, grokInputIsReady, opencodeAdapter, opencodeInputIsReady, claudeAdapter, codexAdapter, copilotAdapter, geminiAdapter, kimiAdapter, type ManifestEntry } from "@kairos/providers";
 import { hooksOff, type HooksFacts, type HooksOff } from "./launch/hooks-off.js";
 import { StatusAnalyticsBridge } from "./ksp/status-analytics-bridge.js";
@@ -85,7 +88,7 @@ import { registerCapacity } from "./capacity.js";
 import { registerUsageLimits } from "./usage-limits.js";
 import { registerModelCatalog } from "./model-catalog.js";
 import { InstallMonitor, registerInstall } from "./install.js";
-import { registerLaunchDevices } from "./launch-devices.js";
+import { LaunchDevicesMonitor, noTailnetSource, registerLaunchDevices } from "./launch-devices.js";
 import { linkedNodes, listJobs, listScreens, readNodeConfig, writeNodeConfig } from "@kairos/remote"; // KAI-191
 import { NODE_PASSWORD_SERVICE, NodeLinks } from "./nodes/link.js"; // KAI-191: links to a node's own Kairos
 import { OwnKeychain } from "./sync/own-keychain.js";
@@ -275,6 +278,8 @@ export type DaemonOptions = {
   testInstall?: InstallMonitor | undefined;
   /** KAI-246: the heavy-build queue folder; by default only the user's own kairosd reads one. */
   testBuildsDir?: string | undefined;
+  /** KWB-18 test hook: the system whose switched-off features kairosd refuses (platform-gate.ts); default process.platform. */
+  platform?: string | undefined;
   /** KAI-190 test seam: the launch-device reader (no Tailscale CLI in tests). */
   testLaunchDevices?: import("./launch-devices.js").LaunchDevicesMonitor | undefined;
   /** KAI-191 test seam: the cluster nodes (a fake ssh and SSH config in tests). */
@@ -395,6 +400,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     options.echo?.(line);
   };
   const step = (n: number, name: string, outcome: string, detail?: object) => trace("startup.step", { step: n, name, outcome, ...detail });
+  const platform = options.platform ?? process.platform;
   const hostBin = options.hostBin ?? process.env["KAIROS_PTY_BIN"];
   const hostLabel = options.hostLaunchdLabel ?? process.env["KAIROS_PTY_LAUNCHD_LABEL"];
   const hostCommand = process.env["KAIROS_PTY_START_COMMAND"];
@@ -733,6 +739,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     trace,
     strictSends: options.strictKsp ?? process.env["KAIROS_KSP_STRICT"] === "1",
     testRequestDelayMs: options.testRequestDelayMs,
+    ...(options.platform === undefined ? {} : { hostOs: hostOs(options.platform) }),
   });
   const server: Server = createServer((socket) => {
     if (state === "stopping") {
@@ -2329,9 +2336,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   registerModelCatalog(handlers, options.testModelCatalog); // KAI-242: each CLI's own model list, for the launch menus
   installMonitorRef = options.testInstall ?? new InstallMonitor({ support: layout.support, builds: async () => (await builds?.list()) ?? [] });
   registerInstall(handlers, installMonitorRef); // KAI-195: Settings › Updates
-  const launchDevices = registerLaunchDevices(handlers, options.testLaunchDevices); // KAI-190: New Task's Device box (Tailscale desktops)
+  const otherComputersOff = offReason("sync", platform); // KWB-18
+  const launchDevices = registerLaunchDevices(handlers, options.testLaunchDevices ?? (otherComputersOff === null ? undefined : new LaunchDevicesMonitor(noTailnetSource(otherComputersOff)))); // KAI-190: New Task's Device box (Tailscale desktops)
   launchDevices.usePeers(peerAgents); // KAI-193 L5
-  launchDevices.useNodes(nodes); // KAI-191
+  if (offReason("nodes", platform) === null) launchDevices.useNodes(nodes); // KAI-191
   registerUsage(handlers, () => usage, () => usageReady, {
     dropped: (rows, reason) => trace("analytics.dropped", { stream: "usage_events", rows, reason }),
   });
@@ -2375,6 +2383,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     .register("terminal.snapshot", (request, body) => terminalSnapshot(request.socket, body), { serial: true });
   // KAI-193 L5: after every handler exists, add the mirrors to the lists and forward owned-record actions.
   installPeerAgents(handlers, peerAgents);
+  // SECURITY: last, so it stands in front of every handler: what is off on Windows is refused here (KWB-18, CWE-602).
+  installPlatformGate(handlers, platform, (fields) => trace("feature.refused", fields));
 
   function stop(signal?: string) {
     // KAI-159: first, before anything the OS may cut short.
@@ -2673,7 +2683,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       nodeLinksRef = links;
       nodes.useLinks(links, keepLink);
       try {
-        for (const node of linkedNodes(layout.support)) links.link(node, false);
+        // KWB-18: a link stored by a copy from another computer dials nothing where nodes are off.
+        if (offReason("nodes", platform) === null) for (const node of linkedNodes(layout.support)) links.link(node, false);
       } catch (error) {
         trace("node.links_unreadable", { message: String((error as Error)?.message ?? error).slice(0, 200) });
       }
@@ -3079,6 +3090,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
           };
         },
         cooldowns,
+        orchestratorOff: switchedOff("orchestrator_chat", platform), // KWB-18
         values: () => {
           const { malformed: _malformed, ...values } = readCoreSettings(layout.support);
           return values;
@@ -3153,6 +3165,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     });
     const coreSettings = await import("./core-agents/settings.js");
     launch = new LaunchRuntime({
+      platform,
       storage: opened,
       installId,
       runtimesDir: `${layout.support}/runtimes`,
@@ -3233,6 +3246,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       // KAI-189 D6: a completed task's integration is judged after a fetch of origin, when reachable.
       refresh: (repo) => remote.refreshIntegration(repo),
       ...(macTrash === undefined ? {} : { trash: macTrash }),
+      automatic: () => coreSettings.automaticCleanup(layout.support, platform), // KWB-18
     });
     cleanupKsp = cleanupKspSource(cleanup, uuidv7);
     // KAI-193 L1 (M21): the sync engine. Capture already runs in the writer; the engine records
@@ -3354,7 +3368,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       stopContextWatch = context.watch();
       step(8, "watchers", "ok", { watching: "context files" });
     }
-    if (syncFiles !== null) {
+    if (syncFiles !== null && offReason("sync", platform) === null) {
       syncFiles.start(); // KAI-193 L3: no I/O until sync.enabled is on
     }
     // Step 9: summary, then ready.
@@ -3618,11 +3632,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     // KAI-130: collect QChat turns the last kairosd left running, and start the auto-clear sweep.
     try { qchat?.start(); } catch (error) { trace("qchat.start_failed", { message: String((error as Error)?.message ?? error).slice(0, 300) }); }
     // M12: saved remote intent resumes once ready; off by default, so a fresh install runs no Tailscale CLI.
-    void remoteParts?.service.start().catch((error: unknown) => trace("remote.start_failed", { message: (error as Error).message.slice(0, 300) }));
+    // SECURITY: neither starts where it is switched off, whatever a copied database says (KWB-18, CWE-602).
+    if (offReason("remote_access", platform) === null) void remoteParts?.service.start().catch((error: unknown) => trace("remote.start_failed", { message: (error as Error).message.slice(0, 300) }));
     // M21: saved sync intent resumes too; off by default, so a fresh install runs no discovery.
     // KAI-193: L1's engine syncs over L2's links; L2 registers its own tables (peer_hosts shared) and
     // reloads membership after each applied peer_hosts batch, which closes a revoked Mac's links.
-    void (async () => {
+    if (offReason("sync", platform) === null) void (async () => {
       const engine = await syncReady;
       const peer = peerService;
       if (engine !== null && peer !== null) {

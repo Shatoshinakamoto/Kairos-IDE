@@ -4,8 +4,8 @@ import { test } from "node:test";
 if (process.env.KAIROS_PTY_BIN === undefined) {
   test("native Rust host integration omitted", { skip: "KAIROS_PTY_BIN is not set" }, () => {});
 } else {
-  if (process.versions.node !== "24.22.2") {
-    throw new Error("native Rust host integration requires pinned Node 24.22.2");
+  if (process.versions.node !== "24.24.0") {
+    throw new Error("native Rust host integration requires pinned Node 24.24.0");
   }
   const nodePath = realpathSync(process.execPath);
   accessSync(nodePath, constants.X_OK);

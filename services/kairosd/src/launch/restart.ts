@@ -58,8 +58,8 @@ export const TRANSCRIPT_TAIL_GROWTH = 4;
 
 /**
  * `pause` (KAI-220) closes agents the same safe way, but no restart follows on its own: what it
- * closed stays paused while kairosd runs, and resumes when kairosd next starts (a drain, a Mac
- * restart), on `session.resume_paused`, or when the pause's optional hold expires.
+ * closed stays paused until `session.resume_paused`, until the pause's optional hold expires, or
+ * until kairosd next starts with sessions.resume_after_restart switched on (KWB-18: it is off at first).
  */
 export const SUSPEND_REASONS = ["restart", "logout", "shutdown", "pause"] as const;
 /**
@@ -133,8 +133,8 @@ export interface RestartContext {
   stopAt: number | null;
   /**
    * KAI-220: this pass resumes pauses taken at or after `since`. Absent: every pause stays in effect.
-   * `explicit` (session.resume_paused, the user's own command): the pass resumes pauses and nothing
-   * else, and a paused agent resumes whatever the auto-resume setting says.
+   * `explicit` (session.resume_paused, or the end of a pause for a set time: the user's own order):
+   * the pass resumes pauses and nothing else, whatever the auto-resume setting says.
    */
   pauses?: { since: number; explicit?: boolean };
 }

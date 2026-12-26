@@ -8,6 +8,7 @@
 // KAI-158 (the maintainer, 2026-12-18): no top bar on the Agent tab, whose screens name their task
 // themselves, and the Settings gear is on the Tasks tab only.
 import { useRef, useState } from "react";
+import { offHere } from "@kairos/domain/platform-features";
 import type { KairosBridge } from "../bridge.js";
 import { useListState } from "../hooks.js";
 import type { ListModel } from "../load.js";
@@ -39,11 +40,14 @@ export const MOBILE_TABS: readonly { tab: MobileTab; label: string }[] = [
   { tab: "prototype", label: "Prototype" },
 ];
 
+/** KWB-18: the Prototype tab is the canvas, so it is left out where the canvas is off. */
+const tabOffered = (t: { tab: MobileTab }): boolean => t.tab !== "prototype" || offHere("canvas") === null;
+
 function rememberedTab(): MobileTab {
   try {
     const stored = globalThis.localStorage?.getItem(TAB_KEY);
     const saved = stored === "files" ? "review" : stored; // KAI-186: Files became Review.
-    return MOBILE_TABS.some((t) => t.tab === saved) ? (saved as MobileTab) : "tasks";
+    return MOBILE_TABS.some((t) => t.tab === saved && tabOffered(t)) ? (saved as MobileTab) : "tasks";
   } catch {
     return "tasks";
   }
@@ -168,7 +172,7 @@ export function MobileShell(props: {
       {props.demo && (tab === "tasks" || tab === "agent") && !settings && !schedule ? <div className="m-demo">{demoMessage()}</div> : null}
       <main className="m-body" ref={bodyRef}>{screen}</main>
       <nav className="m-tabs" aria-label="Views">
-        {MOBILE_TABS.map((t) => (
+        {MOBILE_TABS.filter(tabOffered).map((t) => (
           <button key={t.tab} className={t.tab === tab && !settings ? "on" : ""} aria-current={t.tab === tab && !settings ? "page" : undefined} onClick={() => { if (t.tab === tab) setSchedule(false); setTab(t.tab); }}>
             <TabIcon tab={t.tab} />
             <span>{t.label}</span>

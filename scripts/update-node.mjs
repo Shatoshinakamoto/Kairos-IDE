@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { IDENTITY } from "./fork-identity.mjs";
 import { assembleRealRuntime, runtimeVersion } from "../apps/desktop/scripts/assemble-daemon-payload.mjs";
 import { repoVersion } from "./version.mjs";
 
@@ -46,7 +47,7 @@ function runSsh(node, script, { input, timeoutS = 300 } = {}) {
 }
 
 function defaultHostBinary() {
-  const support = join(homedir(), "Library", "Application Support", "Kairos", "runtime");
+  const support = join(homedir(), "Library", "Application Support", IDENTITY.supportFolder, "runtime");
   if (!existsSync(support)) return undefined;
   // Copy-safe host binary from the installed local runtime (never from shared Cargo target).
   const cli = join(homedir(), ".local", "bin", "kairos");
@@ -100,7 +101,7 @@ export async function updateNode(options, log = (line) => process.stdout.write(`
       });
     }
 
-    const remoteBase = "$HOME/Library/Application Support/Kairos/runtime";
+    const remoteBase = `$HOME/Library/Application Support/${IDENTITY.supportFolder}/runtime`;
     const remoteDir = `${remoteBase}/${version}`;
     const already = runSsh(node, `test -f "${remoteDir}/manifest.json" && echo yes || echo no`, { timeoutS: 30 });
     if (already.stdout.trim() !== "yes") {

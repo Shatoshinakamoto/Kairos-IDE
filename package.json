@@ -6,13 +6,13 @@
   "type": "module",
   "packageManager": "pnpm@11.28.9",
   "engines": {
-    "node": "24.22.2",
+    "node": "24.24.0",
     "pnpm": "11.28.9"
   },
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "24.22.2",
+      "version": "24.24.0",
       "onFail": "download"
     }
   },
@@ -36,6 +36,7 @@
     "rust": "cargo build --locked -p kairos-pty && cargo test --locked -p kairos-pty && cargo run --locked --quiet -p kairos-pty --bin kairos-pty",
     "rust:fmt": "node scripts/rust-checks.mjs fmt --fix",
     "rust:lint": "node scripts/rust-checks.mjs clippy",
+    "rust:lint:windows": "node scripts/rust-checks.mjs clippy --windows",
     "system-info": "pnpm --filter @kairos/benchmarks run system-info"
   },
   "devDependencies": {

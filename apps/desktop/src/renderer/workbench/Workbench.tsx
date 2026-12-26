@@ -8,7 +8,7 @@ import { WorkbenchHost } from "../workbench-host/WorkbenchHost.js";
 import type { ControllerSnapshot, WorkbenchController, WorkbenchSurface } from "./controller.js";
 import type { WorkMode } from "./intents.js";
 import { MenuButton } from "../queue/Menu.js";
-import { MODE_LABELS } from "./modes.js";
+import { MODE_LABELS, modeOffered } from "./modes.js";
 import { PANEL_COMPONENTS } from "./PanelViews.js";
 import { WORK_MODES } from "./layout.js";
 import { useWorkbenchServices } from "./services.js";
@@ -120,11 +120,12 @@ export function Workbench(props: { controller: WorkbenchController }) {
 }
 
 export function ModeSwitcher(props: { mode: WorkMode; onMode: (mode: WorkMode) => void; onReset: () => void; onProcess?: () => void; processActive?: boolean; processDisabled?: boolean; processTitle?: string; badges?: Partial<Record<WorkMode, number>> }) {
-  const waiting = WORK_MODES.reduce((n, mode) => n + (props.badges?.[mode] ?? 0), 0);
+  const modes = WORK_MODES.filter(modeOffered); // KWB-18
+  const waiting = modes.reduce((n, mode) => n + (props.badges?.[mode] ?? 0), 0);
   return (
     <span className="wb-mode-switcher">
       <span className="wb-segmented" data-fit-hide="modes" role="radiogroup" aria-label="Work mode">
-        {WORK_MODES.map((mode) => {
+        {modes.map((mode) => {
           const badge = props.badges?.[mode] ?? 0;
           return (
             <button key={mode} type="button" role="radio" aria-checked={props.mode === mode} onClick={() => props.onMode(mode)}>
@@ -138,7 +139,7 @@ export function ModeSwitcher(props: { mode: WorkMode; onMode: (mode: WorkMode) =
       <span className="wb-mode-menu">
         <MenuButton className="chrome" ariaLabel={`Work mode: ${MODE_LABELS[props.mode]}`} title="Switch the work mode" align="end"
           label={<>{MODE_LABELS[props.mode]} ▾{waiting > 0 ? <span className="wb-mode-badge" aria-label={`${waiting} waiting on you`}>{waiting}</span> : null}</>}
-          items={() => WORK_MODES.map((mode) => {
+          items={() => modes.map((mode) => {
             const badge = props.badges?.[mode] ?? 0;
             return { label: MODE_LABELS[mode], checked: props.mode === mode, ...(badge > 0 ? { hint: `${badge} waiting` } : {}), onSelect: () => props.onMode(mode) };
           })} />

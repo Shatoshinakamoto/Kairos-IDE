@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { homedir, hostname, loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { IDENTITY } from "./fork-identity.mjs";
 
 export const DEFAULT_MAX_LOAD = 24;
 
@@ -17,12 +18,12 @@ export function defaultCacheDir({ platform = process.platform, env = process.env
     return env.KAIROS_CI_CACHE;
   }
   if (platform === "darwin") {
-    return join(home, "Library", "Caches", "kairos");
+    return join(home, "Library", "Caches", IDENTITY.unixFolder);
   }
   if (platform === "win32") {
-    return join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "kairos", "Cache");
+    return join(env.LOCALAPPDATA || join(home, "AppData", "Local"), IDENTITY.unixFolder, "Cache");
   }
-  return join(env.XDG_CACHE_HOME || join(home, ".cache"), "kairos");
+  return join(env.XDG_CACHE_HOME || join(home, ".cache"), IDENTITY.unixFolder);
 }
 
 // macOS: re-run under `taskpolicy -b`, which lowers CPU and I/O priority and

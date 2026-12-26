@@ -23,6 +23,15 @@ test("installer refuses incomplete arguments and requires an exact reviewed comm
   assert.equal(parseArgs(["--commit", COMMIT]).commit, COMMIT);
 });
 
+test("the installer and the version command also run through a linked folder", (t) => {
+  const linked = join(temp(t), "linked");
+  symlinkSync(REPO_ROOT, linked, process.platform === "win32" ? "junction" : "dir");
+  const start = (...args) => spawnSync(process.execPath, [join(linked, "scripts", args[0]), ...args.slice(1)], { encoding: "utf8" });
+  // Before, both did nothing and ended with 0, so install.ps1 went on as if the services were installed.
+  assert.match(start("install-cli.mjs", "--help").stdout, /^Usage: /);
+  assert.match(start("version.mjs").stdout, /^\d+\.\d+\.\d+/);
+});
+
 test("source gate refuses dirty, unpublished, non-main and feature-worktree installations", (t) => {
   const root = temp(t);
   mkdirSync(join(root, ".git"));

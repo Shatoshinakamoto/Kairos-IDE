@@ -359,8 +359,9 @@ test("a missing agent CLI: Linux names the vendor's installer, Mac and Windows k
     } else {
       assert.equal(detail(provider, "linux"), `The ${cli[provider]} CLI isn't installed`, ACCOUNT_LABEL[provider]);
     }
-    const elsewhere = provider === "antigravity" ? "The agy CLI isn't installed. Run: brew install --cask antigravity-cli" : `The ${cli[provider]} CLI isn't installed`;
-    for (const platform of ["mac", "windows"]) assert.equal(detail(provider, platform), elsewhere, `${provider} on ${platform}`);
+    const plain = `The ${cli[provider]} CLI isn't installed`;
+    assert.equal(detail(provider, "mac"), provider === "antigravity" ? "The agy CLI isn't installed. Run: brew install --cask antigravity-cli" : plain, `${provider} on mac`);
+    assert.equal(detail(provider, "windows"), plain, `${provider} on windows, which has no Homebrew`);
   }
   assert.equal(detail("gemini", "linux"), "The gemini CLI isn't installed", "Gemini CLI has no installer of this kind");
   assert.match(detail("github", "linux"), /sudo apt install gh$/);
@@ -404,4 +405,12 @@ test("the GitHub step is optional, separate from the agents, and never blocks th
   assert.match(html, /aria-label="Checking"/);
   assert.doesNotMatch(html, /type="checkbox"/, "the report choice waits for a sign-in");
   assert.match(renderToStaticMarkup(createElement(GitHubContent, { bridge: new FakeBridge() })), /gh auth login/);
+});
+
+test("the last step names the keys of this computer, not always those of a Mac", (t) => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  t.after(() => Object.defineProperty(globalThis, "navigator", own));
+  const on = (platform) => { Object.defineProperty(globalThis, "navigator", { value: { platform, userAgent: "" }, configurable: true }); return STEP_SPECS.help.message; };
+  assert.match(on("Win32"), /Press Ctrl\+K for the command palette/);
+  assert.match(on("MacIntel"), /Press ⌘K for the command palette/);
 });

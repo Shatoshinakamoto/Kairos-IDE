@@ -16,7 +16,8 @@ import { LockIcon, WarningIcon } from "./icons.js";
 import { DevelopmentReviewBar, useContractSigner } from "../development/viewer-bar.js"; // KAI-110 lane 4
 import { onEditorViewRequest, takeEditorViewRequest } from "./view-requests.js";
 import { baseName } from "./tree-model.js";
-import { fileKindFor, type FileKind, type FileView } from "../viewers/view-registry.js";
+import { offHere } from "@kairos/domain/platform-features";
+import { fileKindFor, shownViews, type FileKind, type FileView } from "../viewers/view-registry.js";
 import type { FileRead } from "../api/files.js";
 import type { LivePreviewConfig } from "./live-preview.js";
 import { readDiff } from "../review/diff-api.js";
@@ -49,7 +50,7 @@ const PREVIEW_KINDS = new Set(["markdown", "html"]);
 export function previewViewFor(path: string): { kind: FileKind; view: FileView } | null {
   const kind = fileKindFor(path);
   if (kind === null || !PREVIEW_KINDS.has(kind.id)) return null;
-  const view = kind.views.find((v) => v.id !== "source");
+  const view = shownViews(kind).find((v) => v.id !== "source");
   return view === undefined ? null : { kind, view };
 }
 
@@ -81,11 +82,16 @@ const PAGE_VIEWS: readonly ViewChoice[] = [
 /**
  * The views an editor offers for a path: three for Markdown, two for HTML, none for other files.
  * `page` is a dropped HTML file on a host with a preview surface (PageView.tsx).
+ * KWB-18: the running page needs `preview://localhost`, which is blank on Windows. There an HTML file
+ * keeps the still, sandboxed preview, which needs no address of its own, and its button says why.
  */
 export function editorViewsFor(path: string, page = false): readonly ViewChoice[] {
   const preview = previewViewFor(path);
   if (preview === null) return [];
-  return preview.kind.id === "markdown" ? MARKDOWN_VIEWS : page ? PAGE_VIEWS : HTML_VIEWS;
+  if (preview.kind.id === "markdown") return MARKDOWN_VIEWS;
+  const off = offHere("html_preview");
+  if (off === null) return page ? PAGE_VIEWS : HTML_VIEWS;
+  return HTML_VIEWS.map((view) => (view.id === "preview" ? { ...view, title: off } : view));
 }
 
 /** True for the views that draw the buffer rendered instead of in CodeMirror. */
@@ -117,7 +123,7 @@ function EditorPanelFor({ bridge, root, path, onDirtyChange, visible = true, reg
   const preview = previewViewFor(path);
   const markdown = preview?.kind.id === "markdown";
   const surface = bridge.preview;
-  const page = preview?.kind.id === "html" && surface !== undefined;
+  const page = preview?.kind.id === "html" && surface !== undefined && offHere("html_preview") === null; // KWB-18
   const views = editorViewsFor(path, page);
   const pageView = useRef<PageViewHandle | null>(null);
   const [viewMode, setViewModeState] = useState<EditorViewMode>(() => {
@@ -135,8 +141,9 @@ function EditorPanelFor({ bridge, root, path, onDirtyChange, visible = true, reg
   }, []);
   useEffect(() => onEditorViewRequest(() => {
     const wanted = takeEditorViewRequest(latest.current.root, path);
-    if (wanted !== null) setViewMode(wanted);
-  }), [path, setViewMode]);
+    // Only the running page has a Design view (KWB-18: never on Windows); elsewhere Edit means the source.
+    if (wanted !== null) setViewMode(wanted === "design" && !page ? "source" : wanted);
+  }), [path, page, setViewMode]);
   const rendered = preview !== null && snapshot.phase === "ready" && snapshot.mode !== "binary";
   const paging = page && rendered && viewMode !== "source";
   const previewing = rendered && !page && isRenderedView(viewMode);

@@ -7,9 +7,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { DaemonStatus, FailureReportMode, KairosBridge } from "../bridge.js";
 import type { ListState } from "../load.js";
-import { LAUNCH_PROFILE_ORDER, LAUNCH_PROFILES, rememberProfile, rememberedProfile, type LaunchProfile } from "../launch-options.js";
+import { launchProfiles, LAUNCH_PROFILES, rememberProfile, rememberedProfile, type LaunchProfile } from "../launch-options.js";
 import { appCommands } from "../commands/app-commands.js";
-import { ACCOUNT_LABEL, ACCOUNT_PROVIDERS, FAILED_RETRIES, GITHUB_ONLY, MARK_GLYPH, MARK_LABEL, POLL_MS, accountRow, accountState, shouldPoll, type AccountProvider, type AccountState } from "./accounts.js";
+import { ACCOUNT_LABEL, accountProviders, FAILED_RETRIES, GITHUB_ONLY, MARK_GLYPH, MARK_LABEL, POLL_MS, accountRow, accountState, shouldPoll, type AccountProvider, type AccountState } from "./accounts.js";
 import { detectPlatform, formatShortcut } from "../commands/keyboard.js";
 import { appearancePrefs } from "../theme/appearance-prefs.js";
 import {
@@ -402,11 +402,12 @@ function AccountLine(props: { provider: AccountProvider; state: AccountState | n
  */
 export function SignInRows(props: { bridge: KairosBridge }) {
   const accounts = props.bridge.accounts;
-  const { states, waiting, checking, signIn, checkAgain } = useSignIns(accounts, ACCOUNT_PROVIDERS, shouldPoll);
+  const [providers] = useState(accountProviders);
+  const { states, waiting, checking, signIn, checkAgain } = useSignIns(accounts, providers, shouldPoll);
   if (accounts === undefined) return <p className="tour-hint">Sign in to each CLI in a terminal: codex login, claude auth login, kimi login, copilot login, agy login (Antigravity).</p>;
   return (
     <div className="tour-accounts" aria-label="Provider sign-in">
-      {ACCOUNT_PROVIDERS.map((p) => <AccountLine key={p} provider={p} state={states[p] ?? null} waiting={waiting.has(p)} onSignIn={() => signIn(p)} />)}
+      {providers.map((p) => <AccountLine key={p} provider={p} state={states[p] ?? null} waiting={waiting.has(p)} onSignIn={() => signIn(p)} />)}
       <div className="tour-accounts-foot">
         <button type="button" className="tour-skip" onClick={checkAgain} disabled={checking}>{checking ? "Checking…" : "↻ Check again"}</button>
         <span>Sign in to at least one. Skip any you don't use.</span>
@@ -472,7 +473,7 @@ export function AgentsContent(props: { bridge: KairosBridge }) {
         <p className="tour-hint">Pick the agent your first New Task starts with. After that, New Task and New Agent start with the agent, model, and effort you last launched.</p>
       </div>
       <div className="tour-choices" role="radiogroup" aria-labelledby="tour-first-agent">
-        {LAUNCH_PROFILE_ORDER.map((p) => (
+        {launchProfiles().map((p) => (
           <button key={p} type="button" role="radio" aria-checked={profile === p} className={`tour-choice${profile === p ? " on" : ""}`} onClick={() => choose(p)}>
             <b>{LAUNCH_PROFILES[p].label}</b>
             <span>{PROFILE_NOTES[p]}</span>

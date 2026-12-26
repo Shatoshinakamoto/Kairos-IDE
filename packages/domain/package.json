@@ -9,6 +9,10 @@
       "types": "./src/host.ts",
       "default": "./dist/host.js"
     },
+    "./platform-features": {
+      "types": "./src/platform-features.ts",
+      "default": "./dist/platform-features.js"
+    },
     "./agent-permissions": {
       "types": "./src/agent-permissions.ts",
       "default": "./dist/agent-permissions.js"
@@ -16,6 +20,10 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./fork-identity": {
+      "types": "./src/fork-identity.ts",
+      "default": "./dist/fork-identity.js"
     },
     "./format-status": {
       "types": "./src/format-status.ts",

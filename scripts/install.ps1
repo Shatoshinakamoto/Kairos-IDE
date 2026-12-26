@@ -8,8 +8,8 @@
 #       [-BinDir <dir>] [-NoReport] [-Yes]
 #
 # -Yes agrees to every command it shows, including installers that ask for administrator rights.
-# Exit: 0 everything asked for is installed; 3 installed, but the app has no package here; anything
-# else is a failed step's own code.
+# Exit: 0 everything asked for is installed; 3 installed, but the app's own installer was only built and
+# not started; anything else is a failed step's own code.
 [CmdletBinding()]
 param(
     [switch]$Yes,
@@ -24,11 +24,14 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 $Steps = @('dependencies', 'packages', 'build', 'terminal-host', 'services', 'app')
-$SkippedCode = 75
 $Repo = Split-Path -Parent $PSScriptRoot
+$AppOut = Join-Path $Repo 'apps\desktop\release\local'
+# This fork's own folder for the build tools and install logs, apart from an original Kairos and from the
+# installed program's data. scripts/sync-identity.mjs writes the name; do not edit it here.
+$ForkFolder = 'kairos-fork'
 $LocalData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME '.local' }
-$Toolchain = if ($env:KAIROS_TOOLCHAIN) { $env:KAIROS_TOOLCHAIN } else { Join-Path (Join-Path $LocalData 'Kairos') 'toolchain' }
-$LogDir = Join-Path (Join-Path $LocalData 'Kairos') 'install-logs'
+$Toolchain = if ($env:KAIROS_TOOLCHAIN) { $env:KAIROS_TOOLCHAIN } else { Join-Path (Join-Path $LocalData $ForkFolder) 'toolchain' }
+$LogDir = Join-Path (Join-Path $LocalData $ForkFolder) 'install-logs'
 $RunId = '{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $PID
 
 function Get-DependencyList { Get-Content -Raw -Encoding UTF8 (Join-Path $Repo 'scripts/dependencies.json') | ConvertFrom-Json }
@@ -160,12 +163,18 @@ function Step-Services {
 }
 
 function Step-App {
-    $package = Join-Path $Repo 'apps/desktop/scripts/package-windows.mjs'
-    if (-not (Test-Path -LiteralPath $package)) {
-        Write-Log 'SKIPPED: there is no Windows package for the desktop app yet. The command line tool and services are installed.'
-        return $SkippedCode
-    }
-    Invoke-Program 'node' @($package, '--version', '0.0.0', '--out', (Join-Path $Repo 'apps/desktop/release/local'))
+    # Builds the app's installer and checks it, but does not start it: it is not signed, and it asks questions
+    # that only the person at the PC can answer (docs/fork/features/windows-installer.md).
+    Invoke-Program 'node' @((Join-Path $Repo 'apps/desktop/scripts/package-windows.mjs'), '--out', $AppOut)
+}
+
+# The folder keeps the installers of earlier builds too. The record of the last build names the right file,
+# because the person who reads the last lines of this script starts that file (CWE-345).
+function Get-BuiltInstaller {
+    $record = Join-Path $AppOut 'build-record.json'
+    if (-not (Test-Path -LiteralPath $record -PathType Leaf)) { return "in $AppOut" }
+    $file = (Get-Content -Raw -Encoding UTF8 -LiteralPath $record | ConvertFrom-Json).installer.file
+    return "at $(Join-Path $AppOut $file)"
 }
 
 function Send-Report([string]$Step, [int]$Code, [string]$LogFile) {
@@ -197,7 +206,6 @@ function Invoke-Install {
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $name = 'Step-' + (($step -split '-' | ForEach-Object { $_.Substring(0, 1).ToUpper() + $_.Substring(1) }) -join '')
         try { $code = [int](@(& $name)[-1]) } catch { Write-Log "$_"; $code = 1 }
-        if ($step -eq 'app' -and $code -eq $SkippedCode) { $note = 'The desktop app was not installed: Windows has no package yet.'; $incomplete = $true; continue }
         if ($step -eq 'services' -and $code -eq 4) {
             # Not a failure, and the text can name the user's tasks, so no report is offered.
             Write-Host "`nNot installed yet: Kairos is in use. The new build is ready, so this is quick once you are done: scripts\install.ps1 -From services"
@@ -208,9 +216,10 @@ function Invoke-Install {
             Send-Report $step $code $script:Log | Out-Host
             return $code
         }
+        if ($step -eq 'app') { $note = "The desktop app is not installed yet. Its installer is ready $(Get-BuiltInstaller). It is not signed. Open that file to install the app."; $incomplete = $true }
         Write-Host ("== {0}: done in {1:n0} s" -f $step, $clock.Elapsed.TotalSeconds)
     }
-    if (-not $Only) { Write-Host "`nKairos is installed. Logs: $LogDir" }
+    if (-not $Only) { Write-Host "`nThe background services and the kairos command are installed. Logs: $LogDir" }
     if ($note) { Write-Host $note }
     # An unattended caller reads only this: an app that was asked for and not installed is never 0.
     if ($incomplete) { return 3 }

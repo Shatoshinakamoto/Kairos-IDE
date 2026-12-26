@@ -1,10 +1,12 @@
 // KAI-240 lane 3: the Windows parts of the installer that run on any OS. A real
 // Windows install (junctions, schtasks, cmd.exe) has not been run.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { stageRuntime } from "../cli-runtime.mjs";
 import { assertManagedCommands, onPath, windowsCommands } from "../install-cli.mjs";
 
@@ -34,7 +36,7 @@ test("a Windows runtime has .exe programs and a command for cmd and for Git Bash
 
 test("the installed command points at one runtime, and only our own files are replaced", (t) => {
   const bin = temp(t), files = windowsCommands("cli-1");
-  assert.match(files["kairos.cmd"], /^@rem .*\r\n@"%LOCALAPPDATA%\\Kairos\\runtime\\cli-1\\bin\\kairos\.cmd" %\*\r\n$/);
+  assert.match(files["kairos.cmd"], /^@rem .*\r\n@"%LOCALAPPDATA%\\KairosFork\\runtime\\cli-1\\bin\\kairos\.cmd" %\*\r\n$/);
   assert.doesNotThrow(() => assertManagedCommands(bin));
   for (const [name, text] of Object.entries(files)) writeFileSync(join(bin, name), text);
   assert.doesNotThrow(() => assertManagedCommands(bin));
@@ -50,4 +52,16 @@ test("PATH is read as each OS writes it", () => {
   assert.equal(onPath("/a/B", "/x:/a/b", "linux"), false);
   assert.equal(onPath("C:\\Users\\U\\.local\\bin", "C:\\x;c:/users/u/.local/bin\\", "win32"), true);
   assert.equal(onPath("C:\\b", "C:\\x;C:\\bb", "win32"), false);
+});
+
+// PowerShell comes with Windows. Elsewhere the test runs when PowerShell 7 is installed.
+const powershell = process.platform === "win32" ? "powershell" : "pwsh";
+test("the last lines of install.ps1 name the installer that was just built, not an older one", { skip: spawnSync(powershell, ["-NoProfile", "-Command", "exit 0"]).status !== 0 && "no PowerShell" }, (t) => {
+  const out = join(temp(t), "it's here"), script = fileURLToPath(new URL("../install.ps1", import.meta.url));
+  const quote = (text) => `'${text.replaceAll("'", "''")}'`;
+  const says = () => spawnSync(powershell, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `. ${quote(script)}; $AppOut = ${quote(out)}; Get-BuiltInstaller`], { encoding: "utf8" }).stdout.trim();
+  assert.equal(says(), `in ${out}`);
+  for (const version of ["0.1.0", "0.2.0"]) put(join(out, `Kairos-Fork_${version}_x64-setup.exe`), version);
+  put(join(out, "build-record.json"), JSON.stringify({ installer: { file: "Kairos-Fork_0.2.0_x64-setup.exe" } }));
+  assert.equal(says(), `at ${join(out, "Kairos-Fork_0.2.0_x64-setup.exe")}`);
 });

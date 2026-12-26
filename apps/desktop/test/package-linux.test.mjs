@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { IDENTITY } from "../../../scripts/fork-identity.mjs";
 import { buildManifest, standardModes } from "../scripts/assemble-daemon-payload.mjs";
 import { APPIMAGE_TOOLS, assertOnlyPinnedTools, SANDBOX_OFF } from "../scripts/package-appimage.mjs";
 import { CLI_WRAPPER, debianVersion, DEB_DEPENDS, dependencyNames, linuxBuildConfig, packageLinux } from "../scripts/package-linux.mjs";
@@ -15,7 +16,9 @@ test("the .deb carries the service payload, its dependencies and the CLI", () =>
   assert.deepEqual(bundle.resources, { "../build/daemon/": "daemon/" });
   assert.deepEqual(bundle.linux.deb.files, { "/usr/bin/kairos": "/tmp/kairos" });
   for (const name of ["libwebkit2gtk-4.1-0", "libstdc++6", "git"]) assert.ok(bundle.linux.deb.depends.includes(name), name);
-  assert.match(CLI_WRAPPER, /^#!\/bin\/sh\n[\s\S]*\/usr\/lib\/Kairos\/daemon\/bin\/kairos "\$@"\n$/);
+  // The folder is named after the product, which may hold a space, so the whole path stands in quotes.
+  assert.ok(CLI_WRAPPER.startsWith("#!/bin/sh\n"));
+  assert.ok(CLI_WRAPPER.endsWith(`\nexec "/usr/lib/${IDENTITY.product}/daemon/bin/kairos" "$@"\n`), CLI_WRAPPER);
 });
 
 test("dependency names read back without versions or alternatives", () => {

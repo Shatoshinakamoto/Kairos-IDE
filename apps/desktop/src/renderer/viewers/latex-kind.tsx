@@ -10,6 +10,7 @@
 // hoisted functions are safe to reference while it evaluates (see that file's header).
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import type { KairosBridge } from "../bridge.js";
+import { offHere } from "@kairos/domain/platform-features";
 import { compileLatex } from "../api/latex.js";
 import type { FileRoot } from "../workbench/intents.js";
 import { describeResult, LatexCompiles, plural, errorTarget, type LatexShown, type LatexState } from "./latex-model.js";
@@ -172,9 +173,9 @@ export const LATEX_KIND: FileKind = {
   label: "LaTeX",
   extensions: ["tex"],
   views: [
-    { id: "pdf", label: "PDF", Component: LatexPdfView },
+    { id: "pdf", label: "PDF", Component: LatexPdfView, off: () => offHere("latex") },
     { id: "source", label: "Source", Component: LatexSourceView },
-    { id: "log", label: "Log", Component: LatexLogView },
+    { id: "log", label: "Log", Component: LatexLogView, off: () => offHere("latex") },
   ],
   defaultView: "pdf",
 };

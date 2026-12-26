@@ -1,7 +1,7 @@
 // The Windows half of daemon.rs (M13 section 8): `hello` over kairosd's named pipe,
 // and the runtime that the coordinator's logon task runs. A child module of
 // daemon.rs, which picks it with `#[path]`.
-use super::{KairosServices, encode_control, hello_request, read_response};
+use super::{KairosServices, encode_control, hello_request, node_program, read_response, services_missing};
 use crate::ksp::pipe::PipeStream;
 use crate::lifecycle::support::Endpoint;
 use std::io::{self, Read, Write};
@@ -51,14 +51,9 @@ pub fn installed_services(endpoint: &Endpoint) -> Result<KairosServices, String>
         .and_then(|text| runtime_named_by(&text))
         .filter(|rt| rt.starts_with(&endpoint.layout.runtime));
     runtime
-        .map(|rt| KairosServices { node: rt.join("node").join("bin").join("node.exe"), script: rt.join("bin").join("kairos-services.js") })
+        .map(|rt| KairosServices { node: node_program(&rt, "windows"), script: rt.join("bin").join("kairos-services.js") })
         .filter(|found| found.script.is_file())
-        .ok_or_else(|| {
-            format!(
-                "kairosd is not installed for this user under {}. From a clone of Kairos, run: node scripts/install-cli.mjs --from-checkout",
-                endpoint.layout.support.display()
-            )
-        })
+        .ok_or_else(|| services_missing(endpoint, !tauri::is_dev()))
 }
 
 /// The runtime folder whose `kairosd\main.js` the task runs.

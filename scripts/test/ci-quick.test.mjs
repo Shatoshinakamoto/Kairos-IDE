@@ -12,7 +12,7 @@ test("real quick command snapshots current source, runs selected tests, propagat
   const root = join(scratch, "repo"); mkdirSync(root);
   const put = (path, content) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), content); };
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
-  for (const file of ["ci-quick.mjs", "ci-guard.mjs", "ci-selection.mjs", "ci-snapshot.mjs", "ci-test-budget.mjs", "heavy.mjs", "install-tier.mjs", "tap.mjs"]) {
+  for (const file of ["ci-quick.mjs", "ci-guard.mjs", "ci-selection.mjs", "ci-snapshot.mjs", "ci-test-budget.mjs", "fork-identity.mjs", "heavy.mjs", "install-tier.mjs", "tap.mjs"]) {
     mkdirSync(join(root, "scripts"), { recursive: true });
     copyFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), join(root, "scripts", file));
   }

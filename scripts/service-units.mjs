@@ -1,13 +1,14 @@
 // What the two services run, on every OS, and the two macOS LaunchAgents (M13
 // section 6.1). Shared by the CLI installer (scripts/install-cli.mjs), the app
 // payload's kairos-services (scripts/kairos-services.mjs) and the per-OS
-// managers in scripts/service-manager/. It imports only node: modules, so the
-// payload can ship it beside kairos-services as one file.
+// managers in scripts/service-manager/. It imports only node: modules and the fork's name, so the
+// payload can ship it beside kairos-services, together with fork-identity.mjs.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { IDENTITY, SERVICE_LABELS } from "./fork-identity.mjs";
 
-export const LABELS = { coordinator: "io.github.haelyra.kairos.kairosd", host: "io.github.haelyra.kairos.kairos-pty" };
+export const LABELS = { ...SERVICE_LABELS };
 
 // KAI-113: macOS privacy (TCC) keys an unbundled program by its absolute path,
 // and an ad-hoc signature pins it to its CDHash. A program inside
@@ -30,9 +31,9 @@ export function labelsFor(prefix) {
 
 /** The per-user support folder, as services/kairosd/src/paths.ts defaultSupport picks it. */
 export function defaultSupportFor(platform = process.platform, env = process.env, home = homedir()) {
-  if (platform === "darwin") return join(home, "Library", "Application Support", "Kairos");
-  if (platform === "win32") return join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Kairos");
-  return join(env.XDG_DATA_HOME || join(home, ".local", "share"), "kairos");
+  if (platform === "darwin") return join(home, "Library", "Application Support", IDENTITY.supportFolder);
+  if (platform === "win32") return join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), IDENTITY.supportFolder);
+  return join(env.XDG_DATA_HOME || join(home, ".local", "share"), IDENTITY.unixFolder);
 }
 export const isDefaultSupport = (support, platform = process.platform, env = process.env, home = homedir()) => resolve(support) === resolve(defaultSupportFor(platform, env, home));
 
@@ -49,7 +50,7 @@ export function runtimeDirectory(env = process.env, uid = process.getuid?.()) {
 /** The folder of both sockets on Linux, as kairosd picks it (kspEndpoint in services/kairosd/src/paths.ts). */
 export function socketDirectory(support, env = process.env, home = homedir()) {
   const runtime = runtimeDirectory(env);
-  return runtime && isDefaultSupport(support, "linux", env, home) ? join(runtime, "kairos") : join(support, "run");
+  return runtime && isDefaultSupport(support, "linux", env, home) ? join(runtime, IDENTITY.unixFolder) : join(support, "run");
 }
 
 /** One service's program and arguments. */

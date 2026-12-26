@@ -15,6 +15,12 @@
 .general-path-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; }
 .general-path > .general-code { padding: 5px 8px; background: var(--fq-surface-sunken); border-radius: var(--fq-radius-sm); }
 
+/* KWB-05: the licence and the warnings in About. */
+.general-about { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.general-about p { margin: 0; user-select: text; }
+.general-about-warning { padding: 8px 10px; border: 1px solid var(--fq-warning); border-radius: var(--fq-radius-sm); background: var(--fq-warning-soft); }
+.general-path-head a { color: var(--fq-accent-text); }
+
 .general-project-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .general-project-head select { min-width: 0; max-width: 60%; }
 .general-project-facts { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--fq-text-muted); }

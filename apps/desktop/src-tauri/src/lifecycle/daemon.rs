@@ -4,15 +4,22 @@
 // (U8). Ported from `apps/desktop/src/main/daemon.ts`, with one fix: that file
 // probed with the stub daemons' `{"op":"hello"}` line protocol, which the real
 // kairosd never answers. This probe speaks KSP `hello` (M4 section 5).
-use std::io::{self, Read, Write};
+#[cfg(unix)]
+use std::io::Write;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::desktop_log::{self, clean};
 use super::support::{self, Endpoint};
+use crate::identity::PRODUCT;
 
 /// KSP frame header: u32 body length (big-endian), frame type, flags, two
 /// reserved bytes (M2 section 4, `packages/ksp/src/pty/codec.ts`).
@@ -27,14 +34,22 @@ const MAX_BINARY_BODY: usize = 262_180;
 pub const FIRST_HELLO_TIMEOUT: Duration = Duration::from_millis(1000);
 pub const POLL_HELLO_TIMEOUT: Duration = Duration::from_millis(500);
 pub const POLL_INTERVAL: Duration = Duration::from_millis(100);
-/// Windows starts kairosd through schtasks and PowerShell process lists, which take seconds before
-/// kairosd itself starts.
+/// How long kairosd may take to answer once it was asked to start. Copying the runtime and the
+/// set-up helper are not counted (KWB-13). Windows gets more, because the task's console, a freshly
+/// copied Node under the virus scanner, and two system tools run before kairosd listens.
 #[cfg(not(windows))]
 pub const START_DEADLINE: Duration = Duration::from_millis(5000);
 #[cfg(windows)]
-pub const START_DEADLINE: Duration = Duration::from_millis(30_000);
-/// `kairos-services ensure` and each `launchctl` call get 10 s, as in `daemon.ts`.
+pub const START_DEADLINE: Duration = Duration::from_secs(30);
+/// Each `launchctl` call gets 10 s, as in `daemon.ts`.
 const START_COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+/// `kairos-services ensure`: the same, but 60 s on Windows (KWB-13). A first set-up there runs about ten
+/// programs one after another, among them two PowerShell process lists that take seconds each.
+const HELPER_TIMEOUT: Duration = if cfg!(windows) { Duration::from_secs(60) } else { START_COMMAND_TIMEOUT };
+/// Whether a start waits for "ready" while kairosd answers "recovering". On macOS the window asks again instead.
+const WAITS_FOR_READY: bool = cfg!(any(windows, target_os = "linux"));
+/// The longest text of another program that the window shows, in characters. The log holds more.
+const SHOWN_LIMIT: usize = 600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -221,9 +236,11 @@ fn answered(probe: Probe, started_by: Option<StartedBy>, started: Instant) -> Re
 fn refusal_remediation(code: &str, message: &str) -> String {
     match code {
         // U7: a major mismatch refuses mutation with upgrade guidance; it never kills a daemon.
-        "E_PROTOCOL_MAJOR" => format!("kairosd speaks another KSP major ({message}). Update Kairos or the installed runtime; kairosd keeps running."),
-        "E_AUTH" => format!("kairosd refused the token in ksp.token ({code}). Restart the kairosd unit so it rewrites the token."),
-        _ => format!("kairosd refused hello: {code}: {message}"),
+        "E_PROTOCOL_MAJOR" => {
+            format!("The running services belong to another version of {PRODUCT} ({}). Update the app. The services keep running.", shown(message))
+        }
+        "E_AUTH" => format!("The running services refused this app's access token ({code}). Restart the services: signing out and in again does that."),
+        _ => format!("The running services refused this app: {}: {}", shown(code), shown(message)),
     }
 }
 
@@ -232,7 +249,7 @@ pub fn status(endpoint: &Endpoint) -> DaemonStatus {
     let started = Instant::now();
     answered(hello(endpoint, FIRST_HELLO_TIMEOUT), Some(StartedBy::AlreadyRunning), started).unwrap_or_else(|reason| DaemonStatus {
         state: DaemonState::Absent,
-        remediation: Some(format!("kairosd is not answering ({reason}). Call daemon_ensure_started.")),
+        remediation: Some(format!("The services are not running ({}). Press Retry to start them.", shown(&reason))),
         hello: None,
         started_by: None,
         elapsed_ms: started.elapsed().as_millis() as u64,
@@ -246,7 +263,8 @@ pub trait Starter {
     fn start(&self) -> Result<(), String>;
 }
 
-/// The section 8 timings; tests shorten them, production uses `Default`.
+/// The section 8 timings; tests shorten them, production uses `Default`. `deadline` counts from the
+/// moment kairosd was asked to start.
 #[derive(Debug, Clone, Copy)]
 pub struct Timings {
     pub first_hello: Duration,
@@ -263,8 +281,42 @@ impl Default for Timings {
 
 /// `daemon_ensure_started`: section 8 steps 1 to 5. `find_starter` runs only
 /// when nothing answered, so a running kairosd never causes staging.
+/// What it did, and how it ended, goes to desktop.log (KWB-16).
 pub fn ensure_started(endpoint: &Endpoint, find_starter: impl FnOnce() -> Result<Box<dyn Starter>, String>, timings: Timings) -> DaemonStatus {
+    start_and_log(endpoint, find_starter, timings, hello)
+}
+
+/// `ensure_started` with the `hello` to use: tests stand in for the pipe, which only Windows has.
+fn start_and_log(
+    endpoint: &Endpoint,
+    find_starter: impl FnOnce() -> Result<Box<dyn Starter>, String>,
+    timings: Timings,
+    hello: impl Fn(&Endpoint, Duration) -> Probe,
+) -> DaemonStatus {
+    let logs = &endpoint.layout.logs;
+    let mut status = start_steps(endpoint, find_starter, timings, hello);
+    // SECURITY: named fields only, never `hello` or the whole status, so a field added there later stays out (CWE-532).
+    let end = json!({ "state": status.state, "started_by": status.started_by, "ms": status.elapsed_ms, "text": &status.remediation });
+    desktop_log::record(logs, "start.end", end);
+    if status.state == DaemonState::Failed {
+        let text = status.remediation.take().unwrap_or_default();
+        // A reason can end with a path or a command, which must not run into the next sentence.
+        let stop = if text.ends_with('.') { "" } else { "." };
+        status.remediation = Some(format!("{text}{stop} The log is {}.", desktop_log::path_in(logs).display()));
+    }
+    status
+}
+
+/// The order of a start: ask kairosd; copy the runtime and find the helper (`find_starter`); run the
+/// helper; then ask again until kairosd is ready or `timings.deadline` is over.
+fn start_steps(
+    endpoint: &Endpoint,
+    find_starter: impl FnOnce() -> Result<Box<dyn Starter>, String>,
+    timings: Timings,
+    hello: impl Fn(&Endpoint, Duration) -> Probe,
+) -> DaemonStatus {
     let started = Instant::now();
+    let logs = &endpoint.layout.logs;
     let failed = |remediation: String, started_by: Option<StartedBy>| DaemonStatus {
         state: DaemonState::Failed,
         remediation: Some(remediation),
@@ -272,27 +324,41 @@ pub fn ensure_started(endpoint: &Endpoint, find_starter: impl FnOnce() -> Result
         started_by,
         elapsed_ms: started.elapsed().as_millis() as u64,
     };
-    if let Ok(status) = answered(hello(endpoint, timings.first_hello), Some(StartedBy::AlreadyRunning), started) {
-        return status;
-    }
-    let starter = match find_starter() {
-        Ok(starter) => starter,
-        Err(remediation) => return failed(remediation, None),
-    };
-    let by = starter.started_by();
-    if let Err(error) = starter.start() {
-        return failed(error, Some(by));
-    }
-    let mut last = String::new();
-    #[cfg_attr(not(any(windows, target_os = "linux")), allow(unused_mut))]
+    let locked_before = crash_lock(endpoint);
+    let by;
+    // A kairosd started just now answers "recovering" until its startup ends.
     let mut recovering = None;
-    while started.elapsed() < timings.deadline {
+    match answered(hello(endpoint, timings.first_hello), Some(StartedBy::AlreadyRunning), started) {
+        // Somebody else started it a moment ago, such as the logon task: nothing to start, only to wait for.
+        Ok(status) if WAITS_FOR_READY && status.state == DaemonState::Recovering => {
+            by = StartedBy::AlreadyRunning;
+            recovering = Some(status);
+        }
+        Ok(status) => return status,
+        Err(reason) => {
+            desktop_log::record(logs, "start.begin", json!({ "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "reason": reason }));
+            let starter = match find_starter() {
+                Ok(starter) => starter,
+                Err(remediation) => return failed(remediation, None),
+            };
+            by = starter.started_by();
+            let asked = Instant::now();
+            let result = starter.start();
+            let ran = json!({ "started_by": by, "ok": result.is_ok(), "error": result.as_ref().err(), "ms": asked.elapsed().as_millis() as u64 });
+            desktop_log::record(logs, "start.helper", ran);
+            if let Err(error) = result {
+                return failed(error, Some(by));
+            }
+        }
+    }
+    // The clock starts here: copying on a slow disk and a slow helper must not use up kairosd's own time.
+    let asked = Instant::now();
+    let mut last = String::new();
+    while asked.elapsed() < timings.deadline {
         std::thread::sleep(timings.poll_interval);
-        match answered(hello(endpoint, timings.poll_hello), Some(by), started) {
-            // A kairosd started just now answers "recovering" until its startup ends; the window
-            // shows that state without asking again, so wait here for "ready" until the deadline.
-            #[cfg(any(windows, target_os = "linux"))]
-            Ok(status) if status.state == DaemonState::Recovering => recovering = Some(status),
+        // On a first start the helper has only now written the id that is part of the pipe's name.
+        match answered(hello(&endpoint.refreshed(), timings.poll_hello), Some(by), started) {
+            Ok(status) if WAITS_FOR_READY && status.state == DaemonState::Recovering => recovering = Some(status),
             Ok(status) => return status,
             Err(reason) => last = reason,
         }
@@ -300,24 +366,75 @@ pub fn ensure_started(endpoint: &Endpoint, find_starter: impl FnOnce() -> Result
     if let Some(status) = recovering {
         return status;
     }
-    failed(
+    let locked = crash_lock(endpoint).is_some_and(|now| Some(now) != locked_before);
+    desktop_log::record(logs, "start.no_answer", json!({ "reason": last, "crash_lock": locked, "ms": asked.elapsed().as_millis() as u64 }));
+    let why = logs.join("kairosd.log");
+    let text = if locked {
+        // Each failed start in the ten minutes renews the lock, and on Windows the task starts kairosd every
+        // minute, so Retry alone never ends it. A missing count reads as zero (services/kairosd/src/state.ts).
         format!(
-            "kairosd did not answer on {} within {} ms ({last}); see {}",
-            endpoint.socket.display(),
-            timings.deadline.as_millis(),
-            endpoint.layout.logs.display()
-        ),
-        Some(by),
-    )
+            "The services crashed several times in a short time, so they no longer start. Why is usually in {}. To let them start again, delete the file {} and press Retry.",
+            why.display(),
+            endpoint.layout.run.join("kairosd.crash-count").display()
+        )
+    } else {
+        format!("The services were started, but they did not answer within {} seconds. Why is usually in {}.", timings.deadline.as_secs(), why.display())
+    };
+    failed(text, Some(by))
+}
+
+/// When kairosd last refused to start because it had crashed too often (`assessCrashLoop` in
+/// services/kairosd/src/state.ts), or `None`. The marker stays after a good start, so only one
+/// that changed while this start ran says something about it.
+fn crash_lock(endpoint: &Endpoint) -> Option<SystemTime> {
+    std::fs::metadata(endpoint.layout.run.join("kairosd.fault")).and_then(|marker| marker.modified()).ok()
+}
+
+/// Text of another program or of the system, for the window: one line, no control characters, not endless.
+/// Security: `clean` removes everything shaped like a token (CWE-532, relay rule 1).
+fn shown(text: &str) -> String {
+    let words = text.replace(char::is_control, " ");
+    clean(&words.split_whitespace().collect::<Vec<_>>().join(" "), SHOWN_LIMIT)
 }
 
 /// `ensure_started`, one at a time in this app, because every window asks. Staging deletes the
 /// partial copies it finds, so a second start would delete the first one's. The second caller
-/// waits, then finds kairosd running.
+/// waits, then finds kairosd running, or hears why the start it waited for failed.
 pub fn ensure_started_once(endpoint: &Endpoint, find_starter: impl FnOnce() -> Result<Box<dyn Starter>, String>, timings: Timings) -> DaemonStatus {
-    static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = STARTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    ensure_started(endpoint, find_starter, timings)
+    static STARTS: OneAtATime = OneAtATime::new();
+    STARTS.run(|| ensure_started(endpoint, find_starter, timings))
+}
+
+/// Runs one start at a time and hands a failure on to everybody who waited for that start (KWB-13).
+/// Without this, a Retry pressed while a start still ran repeated all of it, up to the helper's full
+/// time. The window counts only the newest attempt's failure, so the reason came minutes late, or
+/// never for somebody who kept pressing Retry.
+struct OneAtATime {
+    /// How many starts have ended.
+    ended: AtomicU64,
+    /// Held while a start runs. How the last one failed, or `None` when it did not.
+    failed: Mutex<Option<DaemonStatus>>,
+}
+
+impl OneAtATime {
+    const fn new() -> Self {
+        Self { ended: AtomicU64::new(0), failed: Mutex::new(None) }
+    }
+
+    fn run(&self, start: impl FnOnce() -> DaemonStatus) -> DaemonStatus {
+        // Read before the wait: only a start that ended after this caller asked is an answer to it.
+        let before = self.ended.load(Ordering::SeqCst);
+        let mut failed = self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.ended.load(Ordering::SeqCst) != before
+            && let Some(status) = &*failed
+        {
+            return status.clone();
+        }
+        let status = start();
+        *failed = (status.state == DaemonState::Failed).then(|| status.clone());
+        self.ended.fetch_add(1, Ordering::SeqCst);
+        status
+    }
 }
 
 /// Picks how to start kairosd for this endpoint (section 8 step 3).
@@ -332,7 +449,7 @@ pub fn find_starter(endpoint: &Endpoint, staged_rt: Option<&Path>, plist: PathBu
     if let Some(rt) = staged_rt {
         let script = rt.join("bin").join("kairos-services.js");
         if script.is_file() {
-            return Ok(Box::new(KairosServices { node: rt.join("node").join("bin").join("node"), script }));
+            return Ok(Box::new(KairosServices { node: node_program(rt, std::env::consts::OS), script }));
         }
     }
     if cfg!(target_os = "macos") {
@@ -344,6 +461,23 @@ pub fn find_starter(endpoint: &Endpoint, staged_rt: Option<&Path>, plist: PathBu
     installed_services(endpoint, &support::coordinator_definitions(&endpoint.layout.support)).map(|services| -> Box<dyn Starter> { Box::new(services) })
 }
 
+/// The Node a runtime brings. Windows adds `.exe` by itself only in some calls, so the name is written out.
+fn node_program(rt: &Path, os: &str) -> PathBuf {
+    rt.join("node").join("bin").join(if os == "windows" { "node.exe" } else { "node" })
+}
+
+/// What to say when this account has no services and the app brought none. Somebody who used an
+/// installer has no clone of the repository, so only a development run is sent to a script.
+fn services_missing(endpoint: &Endpoint, installed_app: bool) -> String {
+    if installed_app {
+        return format!("{PRODUCT} is not completely installed: the services that belong to it are missing or damaged. Install it again.");
+    }
+    format!(
+        "kairosd is not installed for this user under {}. From a clone of Kairos, run: node scripts/install-cli.mjs --from-checkout",
+        endpoint.layout.support.display()
+    )
+}
+
 /// `kairos-services` of the runtime a service definition names. Accepts only a
 /// runtime inside this endpoint's support folder, so a test or drill with
 /// `KAIROS_SUPPORT` never starts the user's kairosd.
@@ -353,12 +487,7 @@ pub fn installed_services(endpoint: &Endpoint, definitions: &[PathBuf]) -> Resul
         .filter_map(|file| std::fs::read_to_string(file).ok())
         .find_map(|text| runtime_named_by(&text).filter(|rt| rt.starts_with(&endpoint.layout.runtime)));
     let services = runtime.map(|rt| KairosServices { node: rt.join("node").join("bin").join("node"), script: rt.join("bin").join("kairos-services.js") });
-    services.filter(|found| found.script.is_file()).ok_or_else(|| {
-        format!(
-            "kairosd is not installed for this user under {}. From a clone of Kairos, run: node scripts/install-cli.mjs --from-checkout",
-            endpoint.layout.support.display()
-        )
-    })
+    services.filter(|found| found.script.is_file()).ok_or_else(|| services_missing(endpoint, !tauri::is_dev()))
 }
 
 /// The runtime folder whose `kairosd/main.js` a systemd unit or JSON definition runs.
@@ -382,16 +511,39 @@ pub fn starter_for(
 ) -> Result<Box<dyn Starter>, String> {
     use super::staging::{self, StageOptions, StageResult};
     let mut staged_rt = None;
+    let logs = &endpoint.layout.logs;
     if let Some(payload) = payload_dir.filter(|dir| staging::is_real_runtime_payload(dir)) {
         let options = StageOptions { payload_dir: payload, support: &endpoint.layout.support, os: std::env::consts::OS, hooks };
-        match staging::stage_runtime(&options) {
+        let began = Instant::now();
+        let result = staging::stage_runtime(&options);
+        let mut entry = serde_json::to_value(&result).unwrap_or_else(|_| json!({}));
+        entry["ms"] = json!(began.elapsed().as_millis() as u64);
+        desktop_log::record(logs, "start.staging", entry);
+        match result {
             StageResult::Present { rt, .. } | StageResult::Staged { rt, .. } => staged_rt = Some(rt),
-            StageResult::Failed { step, error, .. } => {
-                return Err(format!("staging the bundled runtime failed at {step:?}: {error}; the running version is untouched"));
-            }
+            StageResult::Failed { step, error, .. } => return Err(staging_failed(step, &error, &endpoint.layout.runtime)),
         }
+    } else {
+        // A development run has no payload. In an installed app this line explains the message that follows.
+        desktop_log::record(logs, "start.staging", json!({ "status": "no_payload", "folder": payload_dir.map(|dir| dir.display().to_string()) }));
     }
     find_starter(endpoint, staged_rt.as_deref(), plist)
+}
+
+/// What the window says when the services could not be copied: what it means, what to do, then the detail.
+fn staging_failed(step: super::staging::StageStep, error: &str, runtime: &Path) -> String {
+    use super::staging::StageStep;
+    let said = match step {
+        StageStep::Disk => format!("There may not be enough free space for the services in {}. Free some space, then press Retry.", runtime.display()),
+        StageStep::Manifest | StageStep::Verify | StageStep::Signature => {
+            format!("The program files of {PRODUCT} are incomplete or damaged. Install it again.")
+        }
+        _ => format!(
+            "The services could not be copied to {}. Another program, such as a virus scanner, may have a file open. Press Retry in a moment.",
+            runtime.display()
+        ),
+    };
+    format!("{said} Details: {}.", shown(error).trim_end_matches('.'))
 }
 
 pub struct KairosServices {
@@ -404,10 +556,25 @@ impl Starter for KairosServices {
         StartedBy::KairosServices
     }
     fn start(&self) -> Result<(), String> {
+        self.ensure(HELPER_TIMEOUT)
+    }
+}
+
+impl KairosServices {
+    /// Runs the set-up helper. It adds only what is missing, so a second try goes on where a stopped one ended.
+    fn ensure(&self, timeout: Duration) -> Result<(), String> {
         let mut command = Command::new(&self.node);
         command.arg(&self.script).arg("ensure");
-        run_bounded(command).map_err(|out| format!("kairos-services ensure failed: {out}"))
+        run_bounded(command, timeout)
+            .map_err(|failure| format!("{PRODUCT} could not set up its services. Details: {}.", shown(&helper_said(&failure)).trim_end_matches('.')))
     }
+}
+
+/// The helper's own reason: it prints one JSON object with `error` or `reason`. Anything else is passed on as it is.
+fn helper_said(failure: &CommandFailure) -> String {
+    let answer = failure.stdout.lines().rev().find_map(|line| serde_json::from_str::<Value>(line).ok());
+    let reason = answer.as_ref().and_then(|answer| answer["error"].as_str().or_else(|| answer["reason"].as_str()));
+    reason.map_or_else(|| failure.to_string(), str::to_string)
 }
 
 /// The kairosd LaunchAgent the CLI installed (M13 section 6.1).
@@ -457,14 +624,14 @@ impl Starter for LaunchAgent {
         let mut print = Command::new("/bin/launchctl");
         print.args(["print", &target]);
         let mut start = Command::new("/bin/launchctl");
-        if run_bounded(print).is_ok() {
+        if run_bounded(print, START_COMMAND_TIMEOUT).is_ok() {
             // Loaded but not answering: start it now. Never `-k`; a running kairosd is never killed.
             start.args(["kickstart", &target]);
         } else {
             let domain = target.rsplit_once('/').map(|(domain, _)| domain.to_string()).unwrap_or_default();
             start.arg("bootstrap").arg(domain).arg(&self.plist);
         }
-        run_bounded(start).map_err(|out| format!("launchctl could not start {}: {out}", self.label))
+        run_bounded(start, START_COMMAND_TIMEOUT).map_err(|out| format!("launchctl could not start {}: {}", self.label, shown(&out.to_string())))
     }
 }
 
@@ -498,39 +665,90 @@ fn current_uid() -> Result<u32, String> {
     String::from_utf8_lossy(&output.stdout).trim().parse().map_err(|e| format!("id -u: {e}"))
 }
 
-/// Runs a short-lived child with the 10 s bound. Ok on exit 0; otherwise its output.
-fn run_bounded(mut command: Command) -> Result<(), String> {
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, windows::CREATE_NO_WINDOW);
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("{command:?}: {e}"))?;
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let output = child.wait_with_output().map_err(|e| e.to_string())?;
-                if status.success() {
-                    return Ok(());
-                }
-                let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-                return Err(format!("{status}: {}", text.trim()));
-            }
-            Ok(None) if started.elapsed() >= START_COMMAND_TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("timed out after {} ms", START_COMMAND_TIMEOUT.as_millis()));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(error) => return Err(error.to_string()),
-        }
+/// Why a short-lived command did not do its work, and what it printed until then.
+struct CommandFailure {
+    what: String,
+    stdout: String,
+    stderr: String,
+}
+
+impl std::fmt::Display for CommandFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = format!("{}{}", self.stdout, self.stderr);
+        write!(f, "{}{}{}", self.what, if text.trim().is_empty() { "" } else { ": " }, text.trim())
     }
 }
+
+/// Runs a short-lived child for at most `timeout`. Ok on exit 0; otherwise what went wrong and its output.
+/// SECURITY: a program and its arguments, never a shell line (CWE-78); no failure text names the environment (CWE-532).
+fn run_bounded(mut command: Command, timeout: Duration) -> Result<(), CommandFailure> {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, windows::CREATE_NO_WINDOW);
+    let quiet = |what: String| CommandFailure { what, stdout: String::new(), stderr: String::new() };
+    let program = command.get_program().to_string_lossy().into_owned();
+    let mut child =
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| quiet(format!("{program} did not start: {e}")))?;
+    let (stdout, stderr) = (Captured::read(child.stdout.take()), Captured::read(child.stderr.take()));
+    let started = Instant::now();
+    let what = loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => break status.to_string(),
+            Ok(None) if started.elapsed() >= timeout => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break format!("it did not finish within {} seconds", timeout.as_secs_f32().ceil());
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(error) => break error.to_string(),
+        }
+    };
+    Err(CommandFailure { what, stdout: stdout.text(), stderr: stderr.text() })
+}
+
+/// A child's output, read on its own thread, so a child that prints much never blocks on a full pipe.
+struct Captured {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    ended: Receiver<()>,
+}
+
+impl Captured {
+    /// SECURITY: keeps the first 64 KiB and drops the rest, so output cannot fill the memory (CWE-400).
+    const KEPT: usize = 64 * 1024;
+
+    fn read(pipe: Option<impl Read + Send + 'static>) -> Self {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let (done, ended) = channel();
+        let kept = bytes.clone();
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 4096];
+            let mut pipe = pipe;
+            while let Some(n) = pipe.as_mut().and_then(|pipe| pipe.read(&mut buffer).ok()).filter(|n| *n > 0) {
+                let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+                let room = Self::KEPT.saturating_sub(kept.len());
+                kept.extend_from_slice(&buffer[..n.min(room)]);
+            }
+            let _ = done.send(());
+        });
+        Self { bytes, ended }
+    }
+
+    /// What was read. Waits a moment for the end, but not for ever: a program the child started may hold the pipe.
+    fn text(&self) -> String {
+        let _ = self.ended.recv_timeout(Duration::from_secs(1));
+        String::from_utf8_lossy(&self.bytes.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
+    }
+}
+
+#[cfg(test)]
+#[path = "daemon_start_tests.rs"]
+mod start_tests;
 
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::lifecycle::support::Layout;
     use std::os::unix::net::UnixListener;
-    use std::sync::{Arc, Mutex};
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

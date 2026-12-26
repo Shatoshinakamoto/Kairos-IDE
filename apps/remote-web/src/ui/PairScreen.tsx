@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { LABEL_MAX, normalizeCode, pairErrorText, type PairResult } from "../pairing.js";
 import { remoteHost } from "@kairos/domain/host";
+import { SourceNote } from "./SourceNote.js";
 
 export function PairScreen(props: {
   initialCode: string | null;
@@ -54,6 +55,7 @@ export function PairScreen(props: {
       </form>
       {props.appLink != null ? <a className="app-link" href={props.appLink}>Open in the Kairos app</a> : null}
       <p className="fine dim">Your phone must be signed in to the same Tailscale account as your {remoteHost()}. The key this creates never leaves this browser.</p>
+      <SourceNote />
     </main>
   );
 }

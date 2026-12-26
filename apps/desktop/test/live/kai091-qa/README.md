@@ -21,7 +21,7 @@ Options: `--tag`, `--out <dir>`, `--host-bin <kairos-pty>`, `--port <n>` (defaul
 | Identity | Commit, dirty flag, branch, time, and screen lock state (`screen-state.swift`, key `CGSSessionScreenIsLocked`). A locked screen blanks captures and throttles webviews, so each screenshot records it too |
 | Host binary | The cached release `kairos-pty` under `~/Library/Caches/kairos/kairos-pty-release/<commit>/` whose Rust sources (`services/kairos-pty/rust`, `Cargo.toml`, `Cargo.lock`) match `HEAD`; otherwise it stops and asks for `--host-bin` |
 | Runtime | `stageRuntime()` (`scripts/cli-runtime.mjs`) copies kairosd, kairos-term, the CLI, and their dependencies to `~/Library/Caches/kairos/kai091-qa-runtime/<stamp>`; the host runs kairos-term from there, and teardown deletes it. Reason: on 2026-11-26 a launchd PTY host's model reading the worktree under `~/Documents` stalled on TCC (`model_crash: model.hello failed`, terminal never ready), then later started normally. `--no-stage` runs it from the worktree. Each report prints the host's `model_ready` and `model_crash` counts and marks a model that never started as environmental |
-| Throwaway | `../throwaway-kairosd.mjs up --root /tmp/kai091-qa-<hhmmss>`: test launchd labels, never the installed `io.github.haelyra.kairos.kairosd` |
+| Throwaway | `../throwaway-kairosd.mjs up --root /tmp/kai091-qa-<hhmmss>`: test launchd labels, never the installed `io.github.shatoshinakamoto.kairos-fork.kairosd` |
 | Seed | Recreates the scratch Git repository `~/Library/Caches/kairos/kai091-qa-repo` (and `-repo2` for the project flow); CLI `project create`, `project add-repository`, three `task create`, two generic agents: a clock (`while :; do date; sleep 1; done`) and an echo reader. Tries lane 1's `task.update` and lane 2's `file.save` (plan.md) and records whether they exist |
 | App | Probe Vite server (`vite.qa.config.mjs` = KAI-056's `vite.probe.config.mjs` plus `qa-probe.js`) on its own port, then `tauri dev` (on a free port, since other agents run their own Vite servers) with `beforeDevCommand: ""`, `devUrl` and the dev CSP's `ws://` origin pointed at that port, and `backgroundThrottling: "disabled"`. It touches `apps/desktop/src-tauri` before every `tauri dev` |
 | Flows | Below. Each records pass, fail, or not-run with the reason, the checks it made, and screenshots |
@@ -74,6 +74,6 @@ Controls are found by visible text, `aria-label`, `title`, placeholder, and role
 
 ## Known environment facts
 
-- The dev app runs with the identifier `io.github.haelyra.kairos.kai091qa`: with the installed app's identifier the single-instance plugin hands the launch to a running `~/Applications/Kairos.app` and the dev app exits 0 at once (KAI-174).
-- The dev binary's webview store is `~/Library/WebKit/kairos-desktop`, separate from the installed app's `io.github.haelyra.kairos`. Every agent's dev run shares it, so `launch` records the storage keys present at first launch.
+- The dev app runs with the identifier `io.github.shatoshinakamoto.kairos-fork.kai091qa`: with the installed app's identifier the single-instance plugin hands the launch to a running `~/Applications/Kairos.app` and the dev app exits 0 at once (KAI-174).
+- The dev binary's webview store is `~/Library/WebKit/kairos-desktop`, separate from the installed app's `io.github.shatoshinakamoto.kairos-fork`. Every agent's dev run shares it, so `launch` records the storage keys present at first launch.
 - Other agents run their own Vite servers (lane 4 on 5191), so the harness picks a free port.

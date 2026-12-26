@@ -21,6 +21,7 @@ import { formatStatus, sessionStatusKey, type SessionStatusInput } from "./statu
 import { readTaskStatuses } from "./status-read.js";
 import { CLI_VERSION } from "./version.js";
 import { THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
+import { featuresOff, offReason } from "@kairos/domain/platform-features";
 import { WORKSPACE_USAGE, configureRepository, workspaceCommand, workspaceLines, type WorkspaceDeps } from "./workspace.js";
 import { REMOTE_USAGE, remoteCommand, remoteLines } from "./remote.js";
 import { PEER_USAGE, peerCommand, peerLines } from "./peer.js";
@@ -66,6 +67,31 @@ export type RunContext = {
 
 const GLOBAL = { value: ["support", "socket"], boolean: ["json", "help"] } as const;
 const MUTATION = { value: ["command-id", "retries", "timeout-ms"] } as const;
+
+/** The help text about worktrees of finished tasks. `platform`: the system this command line runs on. */
+export function finishedWorktreesHelp(platform: string): string {
+  const kept = `Commits not in main stay on their branch and under refs/kairos/archive/. Uncommitted changes are
+saved there too`;
+  const lost = offReason("worktree_trash", platform);
+  // The original's text for a Mac stays word for word, so that merges stay simple.
+  return lost === null
+    ? `Setting a task to resolved or cancelled, or archiving it, deletes its agents' worktrees at once.
+${kept}, and the folder goes to the Mac Trash. Only integrated branches are deleted.
+Moving the task back to the queue restores the worktrees whose work was not integrated. A
+worktree with a live session waits until the session ends; an idle agent of a finished task exits
+on its own.`
+    : `Finished worktrees stay until you run kairos cleanup, or switch cleanup.automatic on.
+${kept}. Only integrated branches are deleted.
+${lost}
+Moving the task back to the queue restores only worktrees that the automatic clean-up removed, not
+those you removed with kairos cleanup. A worktree with a live session is not removed.`;
+}
+
+/** One line per feature that is off on `platform`, or "" where everything is on (KWB-18). */
+export function switchedOffHelp(platform: string): string {
+  const off = featuresOff(platform);
+  return off.length === 0 ? "" : `Not available on this system, whatever is listed above:\n${off.map((row) => `  ${row.reason}`).join("\n")}\n`;
+}
 
 export const USAGE = `kairos ${CLI_VERSION}: the Kairos command line over KSP
 
@@ -152,8 +178,9 @@ ${ORCHESTRATOR_USAGE}
   kairos session pause <session_id> [--deadline-ms N]
                         (closes one agent safely; it stays paused until session resume <session_id>)
   kairos session pause-all [--hold-minutes N] [--deadline-ms N]
-                        (closes every agent safely, not shells; they stay paused until Kairos
-                        next starts, session resume-paused, or the hold of 1 to 1440 min ends)
+                        (closes every agent safely, not shells; they stay paused until session
+                        resume-paused, or until the hold of 1 to 1440 min ends. With the setting
+                        sessions.resume_after_restart on, also until Kairos next starts)
   kairos session resume-paused
   kairos session terminate <session_id> [--epoch N] [--grace-ms N]
   kairos session attach <session_id> [--epoch N] [--read-only] [--takeover] [--view-id ID]
@@ -184,12 +211,7 @@ Provider launches let kairosd choose the workspace; omitting --agent creates a n
 Workspace remote commands run only when you type them: push sends only the agent's own
 kairos/... branch and never forces; remote-delete needs the repository's opt-in and an
 integrated branch, and deletes with a lease; pr and pr-view use the logged-in gh.
-Setting a task to resolved or cancelled, or archiving it, deletes its agents' worktrees at once.
-Commits not in main stay on their branch and under refs/kairos/archive/. Uncommitted changes are
-saved there too, and the folder goes to the Mac Trash. Only integrated branches are deleted.
-Moving the task back to the queue restores the worktrees whose work was not integrated. A
-worktree with a live session waits until the session ends; an idle agent of a finished task exits
-on its own.
+${finishedWorktreesHelp(process.platform)}
 Resume requires a recorded resume target and a runtime that has ended.
 Remote access publishes Kairos to your own Tailscale devices only (never Funnel). pair prints
 a URL and a one-time code (10 minutes) and waits for the phone; the code is never journaled.
@@ -197,7 +219,7 @@ Peer sync (M21) keeps your ${THIS_HOST_PLURAL} in step over Tailscale. enable tu
 on; join asks a ${THIS_HOST} on the same GitHub account; approve it on that ${THIS_HOST} after both show the
 same six-digit code. revoke removes a ${THIS_HOST} at once; rejoining needs a new approval.
 ${ACROSS_MACS_HELP}
-Scope targets: user is "user", project is a project_id, task is a task key. In an
+${switchedOffHelp(process.platform)}Scope targets: user is "user", project is a project_id, task is a task key. In an
 agent's tool shell (KAIROS_REPORT_TOKEN set) the CLI connects with that token and
 --target defaults to the agent's own project or task; data ensure needs ksp.token.
 A placement receipt with outcome rejected or failed exits 1.
@@ -1076,7 +1098,7 @@ function pauseLines(request: Record<string, unknown>, b: Record<string, unknown>
   return [`session     ${session} epoch ${String(b["runtime_epoch"])}`, `state       ${how}`, `resumes     kairos session resume ${session}`];
 }
 
-/** KAI-220: close every live agent safely and keep it paused until Kairos comes back, `session resume-paused`, or the hold ends. */
+/** KAI-220: close every live agent safely and keep it paused until `session resume-paused`, the hold's end, or (sessions.resume_after_restart on) Kairos's next start. */
 async function sessionPauseAll(argv: string[], ctx: RunContext, env: NodeJS.ProcessEnv): Promise<ExitCode> {
   const args = parseArgs(argv, spec({ value: ["hold-minutes", "deadline-ms", ...MUTATION.value] }));
   if (args.positionals.length > 0 || args.rest.length > 0) throw new UsageError("session pause-all takes no arguments");
@@ -1091,8 +1113,9 @@ async function sessionPauseAll(argv: string[], ctx: RunContext, env: NodeJS.Proc
 function suspendLines(request: Record<string, unknown>, b: Record<string, unknown>): string[] {
   const counts = `${String(Number(b["suspended"]) + Number(b["forced"]))} agents (${String(b["forced"])} ended at the deadline, ${String(b["already_ended"])} had already ended)`;
   if (request["reason"] !== "pause") return [`suspended   ${counts}`];
-  const hold = typeof request["hold_ms"] === "number" ? `in ${request["hold_ms"] / 60_000} min, ` : "";
-  return [`paused      ${counts}`, `resumes     ${hold}when Kairos next starts, or: kairos session resume-paused`];
+  const hold = typeof request["hold_ms"] === "number" ? `in ${request["hold_ms"] / 60_000} min, or: ` : "";
+  // KWB-18: the next start resumes them only for a user who switched that on, so it is not promised here.
+  return [`paused      ${counts}`, `resumes     ${hold}kairos session resume-paused`, "            (also when Kairos next starts, if sessions.resume_after_restart is on)"];
 }
 
 const resumePausedLines = (b: Record<string, unknown>): string[] => [`resuming    ${String(b["paused"])} paused agents, 2 s apart`];
@@ -1121,7 +1144,7 @@ async function sessionTerminate(argv: string[], ctx: RunContext, env: NodeJS.Pro
 /** KAI-156: why kairosd ended a session itself (SessionView.end_cause), as one indented line. */
 export function endCauseLine(cause: unknown): string {
   const c = cause as { reason?: unknown; idle_minutes?: unknown; idle_since?: unknown; by?: unknown; paused_at?: unknown } | null | undefined;
-  if (c?.reason === "paused") return `\n    paused: ${c.by === "user" ? "by you, until you resume it" : "by Kairos, until it next starts"}, since ${String(c.paused_at)}`;
+  if (c?.reason === "paused") return `\n    paused: ${c.by === "user" ? "by you, until you resume it" : "by Kairos, until it is resumed"}, since ${String(c.paused_at)}`;
   if (c?.reason !== "idle_exit") return "";
   const idle = c.idle_minutes === 0 ? "its turn ended (--exit-when-done)" : `idle ${String(c.idle_minutes)} min (--exit-when-idle)`;
   return `\n    ended: idle exit, ${idle}, idle since ${String(c.idle_since)}`;
@@ -1443,6 +1466,20 @@ async function taskStatus(argv: string[], ctx: RunContext, env: NodeJS.ProcessEn
   });
 }
 
+/** Where `kairos cleanup` puts a worktree with uncommitted changes. SECURITY: on Windows nothing can be taken back, so the line says what is lost (KWB-18). */
+export function trashLine(platform: string): string {
+  const lost = offReason("worktree_trash", platform);
+  return lost === null
+    ? `trash     to the ${THIS_HOST} Trash (uncommitted changes, saved in the archive ref first)`
+    : `deleted   at once (uncommitted changes, saved in the archive ref first). ${lost}`;
+}
+
+/** What `kairos cleanup` does with a worktree that has no uncommitted changes. SECURITY: ignored files go with it, and on Windows nobody is asked again, so the line names them there (KWB-18). */
+export function removeLine(platform: string): string {
+  const lost = offReason("worktree_trash", platform);
+  return `removed   at once (no uncommitted changes)${lost === null ? "" : `. ${lost}`}`;
+}
+
 function previewLines(plan: Record<string, unknown>): string[] {
   const items = plan["items"] as Record<string, unknown>[];
   const lines = [`plan        ${String(plan["plan_id"])}`, `hash        ${String(plan["plan_hash"])}`, `expires     ${String(plan["expires_at"])}`];
@@ -1452,8 +1489,8 @@ function previewLines(plan: Record<string, unknown>): string[] {
     lines.push(`  path      ${String(i["path"])}`);
     if (i["branch"]) lines.push(`  branch    ${String(i["branch"])} (${i["merged"] ? `integrated via ${String(i["integrated_via"])}` : "not integrated"}${i["branch_kept"] ? `, kept: ${String(i["branch_kept"])}` : ""})`);
     if (i["archive_ref"]) lines.push(`  archive   ${String(i["archive_ref"])}`);
-    if (i["disposal"] === "trash") lines.push(`  trash     to the ${THIS_HOST} Trash (uncommitted changes, saved in the archive ref first)`);
-    else if (i["disposal"] === "remove") lines.push("  removed   at once (no uncommitted changes)");
+    if (i["disposal"] === "trash") lines.push(`  ${trashLine(process.platform)}`);
+    else if (i["disposal"] === "remove") lines.push(`  ${removeLine(process.platform)}`);
   }
   return lines;
 }

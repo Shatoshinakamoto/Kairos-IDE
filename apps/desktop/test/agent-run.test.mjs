@@ -183,7 +183,7 @@ test("a paused agent says so, by the user or by Kairos", () => {
   assert.equal(pausedText(cause("user"), now), "paused · 5 min");
   assert.equal(pausedText(cause("kairos"), now), "paused by Kairos · 5 min");
   assert.equal(endCauseText(cause("user")), "Paused; press Play to continue");
-  assert.equal(endCauseText(cause("kairos")), "Paused by Kairos; it resumes when Kairos restarts");
+  assert.equal(endCauseText(cause("kairos")), "Paused by Kairos; press Play to continue");
   assert.equal(pausedCause(live({ end_cause: cause("user") })), null, "a live session is not paused");
   assert.equal(pausedCause(asleep({ end_cause: { reason: "idle_exit", idle_minutes: 5, idle_since: PAUSED_AT } })), null);
   const html = row(new FakeBridge(), asleep({ end_cause: cause("user") }));
@@ -191,11 +191,11 @@ test("a paused agent says so, by the user or by Kairos", () => {
   assert.doesNotMatch(html, />sleeping/);
 });
 
-test("KAI-172: a user-paused agent is never auto-archived; a drain's pause and a plain sleep are", () => {
+test("KAI-172: a paused agent is never auto-archived, whoever paused it (KWB-18); a plain sleep is", () => {
   const old = Date.parse(PAUSED_AT) + AUTO_ARCHIVE_AFTER_MS * 100;
   assert.equal(isAutoArchived(asleep({ end_cause: cause("user") }), old), false);
   assert.equal(shownInSupervise(asleep({ end_cause: cause("user") }), old), true);
-  assert.equal(isAutoArchived(asleep({ end_cause: cause("kairos") }), old), true);
+  assert.equal(isAutoArchived(asleep({ end_cause: cause("kairos") }), old), false, "no restart resumes it in this fork, so it must stay in sight");
   assert.equal(isAutoArchived(asleep(), old), true);
   const idle = asleep({ end_cause: { reason: "idle_exit", idle_minutes: 15, idle_since: PAUSED_AT } });
   assert.equal(isAutoArchived(idle, old), true, "an idle suspend is not a pause");
