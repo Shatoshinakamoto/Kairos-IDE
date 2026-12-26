@@ -25,9 +25,11 @@ describe("reattach", () => {
   });
   after(() => host.stop());
 
-  test("RA-01 [M2 §10, §5.1, M2-C11] a killed driver leaves sessions running; a new controller resumes each with contiguous seq", async () => {
+  test("RA-01 [M2 §10, §5.1, M2-C11] a killed driver leaves sessions running; a new controller resumes each with contiguous seq", async (t) => {
     const out = join(shortDir("kra"), "driver.json");
     const driver = spawn(NODE, [join(REPO, "conformance/pty/lib/subdriver.mjs"), host.endpoint, host.token, "10", out, "4"], { stdio: ["ignore", "ignore", "pipe"] });
+    // A check that fails before the kill below must not leave a driver that holds this process open.
+    t.after(() => driver.kill("SIGKILL"));
     let stderr = "";
     driver.stderr.on("data", (chunk) => {
       stderr += chunk;
