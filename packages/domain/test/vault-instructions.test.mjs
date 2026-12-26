@@ -3,9 +3,11 @@
 // and never a value pasted in chat or written to a file.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KAIROS_VAULT_LINE, kairosBriefLines, kairosCliLines, withCliSection } from "../dist/development/index.js";
+import { KAIROS_VAULT_LINE, kairosBriefLines, kairosCliLines, vaultLine, withCliSection } from "../dist/development/index.js";
 import { QCHAT_VAULT_RULES, qchatTurnPrompt } from "../dist/qchat.js";
 
+// KWB-18: the Vault is off on Windows, so there the lines of "this computer" carry the other text.
+const HERE = vaultLine(process.platform);
 const VERBS = ["kairos vault list", "kairos vault run", "kairos vault request"];
 
 test("the vault line is in every role's CLI lines and launch brief, within the 450-byte line budget", () => {
@@ -14,13 +16,13 @@ test("the vault line is in every role's CLI lines and launch brief, within the 4
   assert.match(KAIROS_VAULT_LINE, /never ask the user to paste secrets in chat or write them to files/);
   assert.match(KAIROS_VAULT_LINE, /\{\{VAULT:KEY\}\}/);
   for (const role of ["engineering", "orchestrator"]) {
-    const lines = kairosCliLines(role, "KAI-7");
+    const lines = kairosCliLines(role, "KAI-7", "darwin");
     assert.ok(lines.includes(KAIROS_VAULT_LINE), role);
     // It follows the notify lines; an orchestrator's Supervising line stays last (builtin-prompts reads .at(-1)).
     assert.equal(lines.indexOf(KAIROS_VAULT_LINE), 7, role);
     if (role === "orchestrator") assert.match(lines.at(-1), /^Supervising:/);
     const brief = kairosBriefLines({ taskKey: "KAI-7", agentId: "a1", taskDir: "/S/tasks/KAI-7", role });
-    assert.equal(brief.filter((l) => l === KAIROS_VAULT_LINE).length, 1, `${role} brief carries it once`);
+    assert.equal(brief.filter((l) => l === HERE).length, 1, `${role} brief carries it once`);
   }
   assert.ok(kairosCliLines("orchestrator").every((line) => Buffer.byteLength(line) <= 450));
 });
@@ -51,6 +53,34 @@ test("both QChat modes carry the vault rules: names only, run, request, and Proj
 test("a project's contract file lists the vault line in its Kairos CLI section", () => {
   for (const role of ["engineering", "orchestrator"]) {
     const written = withCliSection("# A\n\n## Essentials\n\n- **A.** B.\n", role);
-    assert.ok(written.includes(`\n- ${KAIROS_VAULT_LINE}\n`), role);
+    assert.ok(written.includes(`\n- ${HERE}\n`), role);
   }
+});
+
+test("KWB-18: where the Vault and scheduled commands are off, agents are not told to use them, and still never ask for a pasted secret", () => {
+  for (const platform of ["darwin", "linux"]) {
+    assert.equal(vaultLine(platform), KAIROS_VAULT_LINE);
+    assert.match(kairosCliLines("engineering", "KAI-7", platform).join("\n"), /or `--command -- <argv>` to run a command/);
+  }
+  for (const role of ["engineering", "orchestrator"]) {
+    const lines = kairosCliLines(role, "KAI-7", "win32");
+    const text = lines.join("\n");
+    assert.doesNotMatch(text, /kairos vault|VAULT:|--command/);
+    assert.match(text, /never ask the user to paste secrets in chat or write them to files\. The Vault is switched off on Windows/);
+    assert.match(text, /A schedule also takes `--permissions <mode>` or `--window-end <time> --on-late skip\|next-day`\. `kairos agent get/);
+    assert.ok(lines.every((line) => Buffer.byteLength(line) <= 450), "each line stays within its byte budget");
+    if (role === "orchestrator") assert.match(lines.at(-1), /^Supervising:/);
+  }
+});
+
+test("KWB-18: the App assistant learns what is off on Windows, before the request; elsewhere its prompt is unchanged", () => {
+  const scope = { kind: "tab", selected: null, projects: [], contract: null };
+  const input = { provider: "claude", supportDir: "/S", scope, snapshot: "", recap: "", message: "store my key in the vault" };
+  const prompt = (platform) => qchatTurnPrompt({ ...input, platform });
+  assert.equal(prompt("darwin"), prompt("linux"));
+  assert.doesNotMatch(prompt("darwin"), /Switched off on this system/);
+  const windows = prompt("win32");
+  assert.ok(windows.indexOf("Switched off on this system") < windows.indexOf("User request:"));
+  assert.match(windows, /- Vault: The Vault is switched off on Windows/);
+  assert.match(windows, /Never ask the user to paste a secret into this chat/);
 });

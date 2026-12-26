@@ -14,7 +14,7 @@ import {
   type TaskPriority,
 } from "../api/tasks.js";
 import {
-  LAUNCH_PROFILE_ORDER, LAUNCH_PROFILES, PROFILE_CAPS, effortChoices, modelChoices, nodePlan,
+  launchProfiles, LAUNCH_PROFILES, PROFILE_CAPS, effortChoices, modelChoices, nodePlan,
   profilePlan, rememberChoices, rememberedChoices, rememberedProfile, rememberProfile, validChoices,
   PERMISSION_HELP, PERMISSION_LABELS, PROVIDER_PERMISSION_MODES, PERMISSION_PROVIDERS, isProviderPermissionMode, permissionProvider,
   type LaunchChoices, type LaunchProfile, type PermissionMode, type PermissionProvider, type ProfilePlan,
@@ -545,7 +545,7 @@ export function AgentLaunchFields(props: { choices: LaunchChoicesState; disabled
       <div className="fq-field">
         <span>Agent</span>
         <div className="fq-segmented" role="radiogroup" aria-label="Provider">
-          {LAUNCH_PROFILE_ORDER.map((p) => (
+          {launchProfiles().map((p) => (
             <button key={p} type="button" role="radio" aria-checked={p === profile} className={p === profile ? "on" : ""} onClick={() => props.choices.choose(p)} disabled={props.disabled}>
               {LAUNCH_PROFILES[p].label}
             </button>

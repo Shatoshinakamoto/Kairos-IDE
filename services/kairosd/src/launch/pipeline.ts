@@ -26,6 +26,7 @@ import { statusCommitResult } from "../ksp/attention.js";
 import type { CommittedStatusObserver } from "../ksp/status-source.js";
 import { idleExitProblem } from "./idle-exit.js";
 import { KspFailure } from "../ksp/handlers.js";
+import { launchSwitchedOff } from "../platform-gate.js";
 import { inputHash, type HostSummary } from "../state.js";
 import { provision, type Cause, type ProvisionOperation, type ProvisionPayload } from "./provision.js";
 import { mintTokens, type RuntimeTokenCache } from "./tokens.js";
@@ -179,6 +180,8 @@ export interface LaunchDeps {
   computerName?(): string;
   /** KAI-191: the Host aliases of the user's ~/.ssh/config, read at each launch; default readAliases of baseEnv HOME. */
   nodeAliases?(): readonly string[];
+  /** KWB-18: the system kairosd runs on, for what this fork switches off there; default process.platform. */
+  platform?: string;
   /** KAI-236: records the contract role a launch runs with (`agent.launch_role`); `told` says its context reached the agent. */
   recordRole?(launched: { agent_id: string; role: string; source: string; read_at: number; told: boolean }): Promise<void>;
 }
@@ -328,6 +331,7 @@ export class LaunchPipeline {
    */
   async create(body: Record<string, unknown>, clientRole = this.#deps.clientRole ?? "desktop", requestHash?: string): Promise<object> {
     validate(body);
+    this.#refuseSwitchedOff({ provider: body["provider"], provider_options: body["provider_options"] });
     // KAI-191: a node must be a Host the user's own ssh config names, so a launch never dials another host.
     const node = (body["provider_options"] as Record<string, unknown>)["node"];
     if (typeof node === "string") {
@@ -373,6 +377,16 @@ export class LaunchPipeline {
     return this.#await(outcome.pending.operation_id, meta, false, legacy, release);
   }
 
+  /**
+   * KWB-18: refuses an agent this fork switches off on this system, before anything is written.
+   * SECURITY: a schedule, a retry and a resume reach the pipeline without a request that names the
+   * provider or the node, so the check at the KSP handlers alone would miss them (CWE-602).
+   */
+  #refuseSwitchedOff(launch: { provider?: unknown; provider_options?: unknown }): void {
+    const error = launchSwitchedOff(launch, this.#deps.platform ?? process.platform);
+    if (error !== null) throw new KspFailure(error);
+  }
+
   /** Why `node` cannot be launched for (no such Host now), or null. */
   #unknownNode(node: string): string | null {
     let aliases: readonly string[];
@@ -404,6 +418,7 @@ export class LaunchPipeline {
         || refreshed.source?.operation_id !== found.source?.operation_id) return fail("E_RESUME_NOT_AVAILABLE", "the runtime changed during its own identity observation");
       found = refreshed;
     }
+    this.#refuseSwitchedOff({ provider: found.agent.provider, provider_options: found.source?.provider_options });
     // Query an attached host only. This is a refusal check, never a host start or a spawn.
     let reports: HostSummary[] | null = null;
     try { reports = await (await this.#deps.host({ start: false })).list(); } catch { /* absent link: recheck after the durable intent, before spawn */ }

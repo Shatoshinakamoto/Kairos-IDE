@@ -13,6 +13,7 @@ import { errorCode, isUnavailable } from "../api/analytics.js";
 import { NodeScreens } from "../nodes/NodeScreens.js";
 import { uuidv7 } from "../uuid.js";
 import { LOCAL_HOST, THIS_HOST, remoteHost } from "@kairos/domain/host";
+import { offHere } from "@kairos/domain/platform-features";
 
 /** KAI-191: one SSH node. `gateway`: reached through the desktop it is listed under; false when it is that desktop. */
 export type NodeLink = { state: "connecting" | "waiting_for_approval" | "connected" | "failed"; note: string | null; hostId: string | null; launchReason: string | null };
@@ -137,6 +138,11 @@ export const TAILSCALE_LABELS: Record<TailscaleState, string> = {
   unavailable: "Tailscale not running",
 };
 
+/** KWB-18: without sync and cluster nodes an agent can only start here, so the Device box has nothing to offer. */
+const onlyThisComputer = (): boolean => offHere("sync") !== null && offHere("nodes") !== null;
+/** The list there. "ready", because the sheet's other parts still work. */
+const ALONE: LaunchDevicesState = { phase: "ready", devices: [THIS_MAC], tailscale: { state: "unavailable", note: null } };
+
 /** The sheet's device read: once on open and on Refresh (never polled), plus the chosen row. `selected` is a chosen node's desktop. */
 export function useLaunchDevices(bridge: KairosBridge, enabled: boolean, projectId: string | null = null): {
   state: LaunchDevicesState; selected: LaunchDevice; select(deviceId: string): void; refresh(): void;
@@ -145,11 +151,12 @@ export function useLaunchDevices(bridge: KairosBridge, enabled: boolean, project
   /** Counts Refresh, so the chosen node's screens are read again with the list. */
   refreshes?: number;
 } {
-  const [state, setState] = useState<LaunchDevicesState>({ phase: "loading", devices: [THIS_MAC], tailscale: null });
+  const [read, setState] = useState<LaunchDevicesState>({ phase: "loading", devices: [THIS_MAC], tailscale: null });
   const [chosen, setChosen] = useState<string | null>(() => rememberedDevice());
   const [nonce, setNonce] = useState(0);
+  const state = onlyThisComputer() ? ALONE : read;
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || onlyThisComputer()) return; // KWB-18: there is no other computer to ask for.
     let live = true;
     const project = projectId === null ? {} : { project_id: projectId };
     bridge.ksp.call("launch.devices", nonce === 0 ? project : { ...project, max_age_ms: 0 }).then((body) => {
@@ -303,7 +310,7 @@ export function LaunchDeviceField(props: {
   const { state, selected } = props.devices;
   const node = props.devices.node ?? null;
   const [now] = useState(() => Date.now());
-  if (state.phase === "hidden") return null;
+  if (state.phase === "hidden" || onlyThisComputer()) return null;
   const headline = state.phase === "loading" ? "Reading Tailscale…" : state.phase === "failed" ? state.note : TAILSCALE_LABELS[state.tailscale.state];
   const tone = state.phase === "ready" && state.tailscale.state === "running" ? "live" : state.phase === "loading" ? "connecting" : "down";
   return (

@@ -2,6 +2,46 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — Features that are unsafe or broken on Windows are refused by the services (KWB-18)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-602, CWE-312, CWE-693, CWE-250, CWE-532, NIST CM-7, SC-28, SC-39, AC-6, AU-3
+- **Severity:** not scored, preparation for the Windows build
+- **Affected:** packages/domain/src/platform-features.ts, services/kairosd/src/platform-gate.ts, daemon.ts, launch/pipeline.ts, qchat/service.ts, and the window
+- **What changed:** one table lists 16 features that are off on Windows, among them the Vault, LaTeX, OpenRouter agents, the Orchestrator chat, phone access, sync and cluster nodes. A check in front of every request refuses them with E_REFUSED and the table's sentence
+- **Why secure now:** the command line and agents do not go through the window, so hiding a feature is not enough. What starts without a request (schedules, retries, resumed agents, Orchestrator turns, stored phone access, sync and node links) checks the same table, also when the data was copied from another computer. The log line names the request type and the feature, never the content
+- **Verification:** node --test services/kairosd/test/platform-gate.test.mjs services/kairosd/test/platform-gate-daemon.test.mjs packages/domain/test/platform-features.test.mjs apps/desktop/test/platform-off.test.mjs (24 pass). Run on Linux with the platform given as win32. macOS and Linux have nothing in the table, which a test checks. Not yet run on Windows
+
+## 2026-12-26 — `kairos node` starts no program on Windows (KWB-18)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-426, CWE-602, NIST CM-7
+- **Severity:** not scored, no known attack
+- **Affected:** packages/remote/src/nodes/ssh.ts, copy.ts, jobs.ts
+- **What changed:** these commands start ssh in the command line's own process, so the services never see them. They are now refused on Windows before a program starts, a folder is made or a setting is stored
+- **Why secure now:** the fixed path /usr/bin/ssh means a folder named usr on the drive under Windows, which other accounts may be able to create. A program placed there would have run with the user's rights
+- **Verification:** node --test packages/remote/test/nodes-ssh.test.mjs apps/cli/test/platform-off.test.mjs (7 pass). Not yet run on Windows
+
+## 2026-12-26 — Agents do not continue by themselves after a restart (KWB-18)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-250, NIST CM-7, AC-6
+- **Severity:** not scored, changed default
+- **Affected:** sessions.resume_after_restart in services/kairosd/src/core-agents/settings.ts, on every system
+- **What changed:** the default is now off. A value that a user set before is kept
+- **Why secure now:** an agent works with all rights of the account and uses up the user's plan. Nobody has to be at the computer when the services start, so continuing is the user's choice. Every automatic path goes through the one check of this setting
+- **Verification:** node --test services/kairosd/test/platform-settings.test.mjs services/kairosd/test/restart-daemon.test.mjs apps/desktop/test/restart-settings.test.mjs (no failures)
+
+## 2026-12-26 — No worktree is deleted without a question where it cannot be brought back (KWB-18)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-636, NIST SI-17
+- **Severity:** not scored, protects the user's files
+- **Affected:** the new setting cleanup.automatic, services/kairosd/src/cleanup/runtime.ts
+- **What changed:** on Windows finished worktrees are deleted at once instead of going to the Trash, and files that Git ignores, such as .env, are lost. The automatic clean-up is therefore off there until the user switches it on, and the text names what is lost
+- **Why secure now:** nothing is deleted unasked by default on Windows. If the settings file cannot be read, nothing is cleaned up automatically on any system (fail closed)
+- **Verification:** node --test services/kairosd/test/platform-settings.test.mjs (4 pass) and the existing cleanup tests (no failures). Not yet run on Windows
+
 ## 2026-12-26 — Logs of a start hold no token and no forged line (KWB-16)
 
 - **Type:** hardening

@@ -2,6 +2,8 @@
 // "Permissions" card), moved from the old Settings sheet. Focus Queue has one bypass switch per
 // provider; Kairos has provider-specific modes (`permissions.claude`, `permissions.codex`,
 // `permissions.kimi`), which kairosd reads at every launch that leaves the mode to Settings.
+import { remoteHostOs } from "@kairos/domain/host";
+import { providerOffReason } from "@kairos/domain/platform-features"; // KWB-18
 import { permissionSetting, type CoreSettings } from "../api/core-agents.js";
 import { isProviderPermissionMode, PERMISSION_HELP, PERMISSION_LABELS, PROVIDER_PERMISSION_MODES, PERMISSION_PROVIDERS, type PermissionProvider } from "../launch-options.js";
 import { SettingCaption, SettingRow, SettingsSection } from "./primitives.js";
@@ -15,7 +17,7 @@ export const PERMISSIONS_CAPTION = "Each provider uses its own permission modes.
 export function AgentPermissionSettings(props: { settings: Partial<CoreSettings> | null; disabled: boolean; change: (changes: Partial<CoreSettings>) => void }) {
   return (
     <SettingsSection title="Permissions" detail={PERMISSIONS_DETAIL}>
-      {PERMISSION_PROVIDERS.map((provider) => {
+      {PERMISSION_PROVIDERS.filter((p) => providerOffReason(p, remoteHostOs()) === null).map((provider) => {
         const value = permissionSetting(props.settings, provider);
         const label = PERMISSION_PROVIDER_LABEL[provider];
         return (

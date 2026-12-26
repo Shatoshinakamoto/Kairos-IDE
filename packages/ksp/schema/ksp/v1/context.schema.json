@@ -594,6 +594,10 @@
           "type": "boolean",
           "$comment": "KAI-317: one daily copy of kairos.db stays beside the live one. Default off. Optional so older daemons' answers stay valid."
         },
+        "cleanup.automatic": {
+          "type": "boolean",
+          "$comment": "KWB-18: kairosd cleans up a finished task's worktrees without being asked (KAI-317). Default on; off on Windows, which has no Trash for them. Optional so older daemons' answers stay valid."
+        },
         "scopes.enabled": {
           "type": "boolean",
           "$comment": "KAI-316: master toggle for Hybrid Dynamic 3-Tier Scopes (per-project scopes.json). Default off. Optional so older daemons' answers stay valid."
@@ -870,7 +874,7 @@
         },
         "sessions.resume_after_restart": {
           "type": "boolean",
-          "$comment": "KAI-159 D1: sessions a Mac restart, logout, or PTY host loss ended resume on their own (default on)."
+          "$comment": "KAI-159 D1: sessions a Mac restart, logout, or PTY host loss ended resume on their own (default on; off in this fork, KWB-18)."
         },
         "sessions.idle_suspend_minutes": {
           "type": [
@@ -1168,6 +1172,9 @@
             "backups.enabled": {
               "type": "boolean"
             },
+            "cleanup.automatic": {
+              "type": "boolean"
+            },
             "scopes.enabled": {
               "type": "boolean"
             },
@@ -1457,7 +1464,7 @@
             },
             "sessions.resume_after_restart": {
               "type": "boolean",
-              "$comment": "KAI-159 D1: sessions a Mac restart, logout, or PTY host loss ended resume on their own (default on)."
+              "$comment": "KAI-159 D1: sessions a Mac restart, logout, or PTY host loss ended resume on their own (default on; off in this fork, KWB-18)."
             },
             "sessions.idle_suspend_minutes": {
               "type": [

@@ -23,7 +23,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
-import { kspError } from "@kairos/ksp/ksp";
+import { kspError, type KspErr } from "@kairos/ksp/ksp";
 import type { AgentView } from "@kairos/domain";
 import {
   autoClearDue, clipped, conversationKey, isDirectProviderLimitReply, nextDefaultTitle, orchestratorScope, parseConversationKey, parseEscalations, QCHAT_ID_PATTERN, QCHAT_LIMITS,
@@ -128,6 +128,8 @@ export interface QChatServiceOptions {
   cooldowns?: ProviderCooldowns;
   /** Off in tests: no auto-clear, recovery, live, or watch timers. */
   timers?: boolean;
+  /** KWB-18: the refusal while the Orchestrator is switched off on this system (platform-gate.ts); absent or null: it is on. */
+  orchestratorOff?: KspErr | null;
   /**
    * KAI-180: each started turn's usage rows, for Token analytics; never blocks or fails a turn.
    * KAI-148: also Copilot's one owned final usage snapshot per turn, IDs stable across restart collection.
@@ -319,6 +321,7 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
   const trace = options.trace ?? (() => {});
   const cooldowns = options.cooldowns ?? new ProviderCooldowns(now);
   const docs = options.docs ?? docLinkCache(support, now);
+  const orchestratorOff = options.orchestratorOff ?? null;
   const store = new QChatStore(support);
   let tabs: QChatTabsFile = store.loadTabs();
   const watchState = store.loadWatch();
@@ -402,8 +405,24 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
     return tabs.tabs.find((t) => t.id === scope.tab_id)?.mode ?? "assistant";
   }
 
+  /**
+   * KWB-18: refuses a chat the Orchestrator would answer while it is switched off here.
+   * SECURITY: its turns run with every permission by default, so this is checked where a turn starts,
+   * not only where the tab is hidden (CWE-602).
+   */
+  function refuseOrchestrator(scope: QChatScope): void {
+    if (orchestratorOff !== null && modeOf(scope) === "orchestrator") failWith(orchestratorOff);
+  }
+
+  /** The tabs a client may see: without the orchestrator tab while it is switched off. */
+  const shownTabs = () => (orchestratorOff === null ? tabs.tabs : assistantTabs());
+
+  /** The active tab; the first App-assistant tab stands in for a switched-off orchestrator tab. */
+  const activeTab = (): string => (shownTabs().some((t) => t.id === tabs.active) ? tabs.active : assistantTabs()[0]!.id);
+
   function orchestratorSettings(s: QChatSettings): QChatOrchestratorSettings {
-    return s.orchestrator ?? { provider: s.provider, model: s.model, effort: s.effort, permission: s.permission, watch: false, quiet: true, color: QCHAT_ORCHESTRATOR_COLOR_DEFAULT };
+    const own = s.orchestrator ?? { provider: s.provider, model: s.model, effort: s.effort, permission: s.permission, watch: false, quiet: true, color: QCHAT_ORCHESTRATOR_COLOR_DEFAULT };
+    return orchestratorOff === null ? own : { ...own, watch: false };
   }
 
   function modeSettings(s: QChatSettings, mode: QChatMode): QChatModeSettings {
@@ -472,7 +491,7 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
     const mode = modeOf(scope);
     const shown = modeSettings(settings, mode);
     const orchestrator = orchestratorSettings(settings);
-    const tabViews = tabs.tabs.map((tab) => {
+    const tabViews = shownTabs().map((tab) => {
       // The orchestrator tab stands for the shown project's Orchestrator.
       const c = conversation(tab.id === QCHAT_ORCHESTRATOR_TAB_ID ? orchestratorScope(project) : { kind: "tab", tab_id: tab.id });
       return {
@@ -498,7 +517,7 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
         assistant: { provider: settings.provider, model: settings.model, effort: settings.effort },
       },
       tabs: tabViews,
-      active_tab_id: tabs.active,
+      active_tab_id: activeTab(),
       orchestrator: {
         watch: orchestrator.watch,
         quiet: orchestrator.quiet,
@@ -949,7 +968,7 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
 
   /** KAI-154: the watcher's turn in the project's Orchestrator: a watch note, then the orchestrator's reply. */
   function startWatchTurn(projectId: string, items: QChatWatchItem[]): boolean {
-    if (closed) return false;
+    if (closed || orchestratorOff !== null) return false;
     const scope = orchestratorScope(projectId);
     const c = conversation(scope);
     if (c.turn !== null) return false;
@@ -1064,8 +1083,9 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
 
     async get(_request, body) {
       const asked: QChatScope | null = body["conversation"] === undefined ? null : await scopeFor(body["conversation"]);
+      if (asked !== null) refuseOrchestrator(asked);
       // Without a conversation, or for a closed tab (another window, the CLI), the active tab answers, and the caller adopts it.
-      const current = (): QChatScope => (asked === null || (asked.kind === "tab" && !tabs.tabs.some((t) => t.id === asked.tab_id)) ? tabScope(tabs.active, body) : asked);
+      const current = (): QChatScope => (asked === null || (asked.kind === "tab" && !tabs.tabs.some((t) => t.id === asked.tab_id)) ? tabScope(activeTab(), body) : asked);
       const wait = typeof body["wait_ms"] === "number" ? body["wait_ms"] : 0;
       if (typeof body["revision"] === "number" && body["revision"] === revision && wait > 0 && !closed) {
         await new Promise<void>((resolve) => {
@@ -1087,6 +1107,7 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
       if (text === "") return invalid("QChat needs a message");
       if ([...text].length > QCHAT_LIMITS.messageChars) return invalid(`a QChat message has at most ${QCHAT_LIMITS.messageChars} characters`);
       requireTab(scope);
+      refuseOrchestrator(scope);
       const fromAll = body["sender"] === "all_orchestrator";
       if (fromAll && scope.kind !== "project") return invalid("the All Orchestrator messages project Orchestrators only (project:<project_id>)");
       let taskProject: string | undefined;
@@ -1159,7 +1180,7 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
     },
 
     async tabCreate(_request, body) {
-      if (replayed(body)) return state(tabScope(tabs.active, body), body);
+      if (replayed(body)) return state(tabScope(activeTab(), body), body);
       if (tabs.tabs.length >= QCHAT_LIMITS.tabs) return invalid(`QChat keeps at most ${QCHAT_LIMITS.tabs} tabs; close one first`);
       let id = shortId();
       while (tabs.tabs.some((t) => t.id === id) || id === "main" || id === QCHAT_ORCHESTRATOR_TAB_ID) id = shortId();
@@ -1172,7 +1193,7 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
 
     async tabClose(_request, body) {
       const id = String(body["tab_id"] ?? "");
-      if (replayed(body)) return state(tabScope(tabs.active, body), body);
+      if (replayed(body)) return state(tabScope(activeTab(), body), body);
       const index = tabs.tabs.findIndex((t) => t.id === id);
       if (index < 0) return notFound(`QChat has no tab ${id.slice(0, 40)}`);
       if (id === QCHAT_ORCHESTRATOR_TAB_ID) return invalid("The orchestrator tab stays open; Clear Chat erases its transcript");
@@ -1196,13 +1217,14 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
         saveTabs();
       }
       bump();
-      return state(tabScope(tabs.active, body), body);
+      return state(tabScope(activeTab(), body), body);
     },
 
     async tabSelect(_request, body) {
       const id = String(body["tab_id"] ?? "");
-      if (replayed(body)) return state(tabScope(tabs.active, body), body);
+      if (replayed(body)) return state(tabScope(activeTab(), body), body);
       if (!tabs.tabs.some((t) => t.id === id)) return notFound(`QChat has no tab ${id.slice(0, 40)}`);
+      refuseOrchestrator({ kind: "tab", tab_id: id });
       if (tabs.active !== id) {
         tabs.active = id;
         saveTabs();

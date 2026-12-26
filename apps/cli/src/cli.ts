@@ -21,6 +21,7 @@ import { formatStatus, sessionStatusKey, type SessionStatusInput } from "./statu
 import { readTaskStatuses } from "./status-read.js";
 import { CLI_VERSION } from "./version.js";
 import { THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
+import { featuresOff, offReason } from "@kairos/domain/platform-features";
 import { WORKSPACE_USAGE, configureRepository, workspaceCommand, workspaceLines, type WorkspaceDeps } from "./workspace.js";
 import { REMOTE_USAGE, remoteCommand, remoteLines } from "./remote.js";
 import { PEER_USAGE, peerCommand, peerLines } from "./peer.js";
@@ -66,6 +67,26 @@ export type RunContext = {
 
 const GLOBAL = { value: ["support", "socket"], boolean: ["json", "help"] } as const;
 const MUTATION = { value: ["command-id", "retries", "timeout-ms"] } as const;
+
+/** The help text about worktrees of finished tasks. `platform`: the system this command line runs on. */
+export function finishedWorktreesHelp(platform: string): string {
+  const kept = `Commits not in main stay on their branch and under refs/kairos/archive/. Uncommitted changes are
+saved there too`;
+  const lost = offReason("worktree_trash", platform);
+  // The original's text for a Mac stays word for word, so that merges stay simple.
+  return lost === null
+    ? `Setting a task to resolved or cancelled, or archiving it, deletes its agents' worktrees at once.
+${kept}, and the folder goes to the Mac Trash. Only integrated branches are deleted.`
+    : `Finished worktrees stay until you run kairos cleanup, or switch cleanup.automatic on.
+${kept}. Only integrated branches are deleted.
+${lost}`;
+}
+
+/** One line per feature that is off on `platform`, or "" where everything is on (KWB-18). */
+export function switchedOffHelp(platform: string): string {
+  const off = featuresOff(platform);
+  return off.length === 0 ? "" : `Not available on this system, whatever is listed above:\n${off.map((row) => `  ${row.reason}`).join("\n")}\n`;
+}
 
 export const USAGE = `kairos ${CLI_VERSION}: the Kairos command line over KSP
 
@@ -184,9 +205,7 @@ Provider launches let kairosd choose the workspace; omitting --agent creates a n
 Workspace remote commands run only when you type them: push sends only the agent's own
 kairos/... branch and never forces; remote-delete needs the repository's opt-in and an
 integrated branch, and deletes with a lease; pr and pr-view use the logged-in gh.
-Setting a task to resolved or cancelled, or archiving it, deletes its agents' worktrees at once.
-Commits not in main stay on their branch and under refs/kairos/archive/. Uncommitted changes are
-saved there too, and the folder goes to the Mac Trash. Only integrated branches are deleted.
+${finishedWorktreesHelp(process.platform)}
 Moving the task back to the queue restores the worktrees whose work was not integrated. A
 worktree with a live session waits until the session ends; an idle agent of a finished task exits
 on its own.
@@ -197,7 +216,7 @@ Peer sync (M21) keeps your ${THIS_HOST_PLURAL} in step over Tailscale. enable tu
 on; join asks a ${THIS_HOST} on the same GitHub account; approve it on that ${THIS_HOST} after both show the
 same six-digit code. revoke removes a ${THIS_HOST} at once; rejoining needs a new approval.
 ${ACROSS_MACS_HELP}
-Scope targets: user is "user", project is a project_id, task is a task key. In an
+${switchedOffHelp(process.platform)}Scope targets: user is "user", project is a project_id, task is a task key. In an
 agent's tool shell (KAIROS_REPORT_TOKEN set) the CLI connects with that token and
 --target defaults to the agent's own project or task; data ensure needs ksp.token.
 A placement receipt with outcome rejected or failed exits 1.
@@ -1443,6 +1462,14 @@ async function taskStatus(argv: string[], ctx: RunContext, env: NodeJS.ProcessEn
   });
 }
 
+/** Where `kairos cleanup` puts a worktree with uncommitted changes. SECURITY: on Windows nothing can be taken back, so the line says what is lost (KWB-18). */
+export function trashLine(platform: string): string {
+  const lost = offReason("worktree_trash", platform);
+  return lost === null
+    ? `trash     to the ${THIS_HOST} Trash (uncommitted changes, saved in the archive ref first)`
+    : `deleted   at once (uncommitted changes, saved in the archive ref first). ${lost}`;
+}
+
 function previewLines(plan: Record<string, unknown>): string[] {
   const items = plan["items"] as Record<string, unknown>[];
   const lines = [`plan        ${String(plan["plan_id"])}`, `hash        ${String(plan["plan_hash"])}`, `expires     ${String(plan["expires_at"])}`];
@@ -1452,7 +1479,7 @@ function previewLines(plan: Record<string, unknown>): string[] {
     lines.push(`  path      ${String(i["path"])}`);
     if (i["branch"]) lines.push(`  branch    ${String(i["branch"])} (${i["merged"] ? `integrated via ${String(i["integrated_via"])}` : "not integrated"}${i["branch_kept"] ? `, kept: ${String(i["branch_kept"])}` : ""})`);
     if (i["archive_ref"]) lines.push(`  archive   ${String(i["archive_ref"])}`);
-    if (i["disposal"] === "trash") lines.push(`  trash     to the ${THIS_HOST} Trash (uncommitted changes, saved in the archive ref first)`);
+    if (i["disposal"] === "trash") lines.push(`  ${trashLine(process.platform)}`);
     else if (i["disposal"] === "remove") lines.push("  removed   at once (no uncommitted changes)");
   }
   return lines;

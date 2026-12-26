@@ -6,6 +6,8 @@
 // This file turns a state into what its row shows.
 
 import { LINUX_CLI_INSTALL } from "@kairos/domain/cli-install";
+import { remoteHostOs } from "@kairos/domain/host";
+import { providerOffReason } from "@kairos/domain/platform-features";
 import { ACCOUNT_CLI as CLI, type AccountProvider, type AccountState, type CopilotCredential, type GeminiCredential } from "@kairos/domain/provider-accounts";
 export { ACCOUNT_LABEL, GITHUB_EXPIRED, accountState, type AccountProvider, type AccountState, type CopilotCredential, type GeminiCredential, type StatusResult } from "@kairos/domain/provider-accounts";
 
@@ -14,6 +16,9 @@ export { ACCOUNT_LABEL, GITHUB_EXPIRED, accountState, type AccountProvider, type
  * accounts only there; Gemini CLI's rules stay below for Code Assist, Vertex AI and API-key accounts.
  */
 export const ACCOUNT_PROVIDERS: readonly AccountProvider[] = ["codex", "claude", "kimi", "copilot", "antigravity", "openrouter", "opencode"];
+
+/** KWB-18: the rows for the computer the services run on. */
+export const accountProviders = (): readonly AccountProvider[] => ACCOUNT_PROVIDERS.filter((p) => providerOffReason(p, remoteHostOs()) === null);
 
 /**
  * KAI-240: GitHub is no agent, so it has its own optional step and never counts toward "sign in to at
@@ -126,7 +131,8 @@ export const POLL_MS = 4_000;
 export const FAILED_RETRIES = 3;
 export function shouldPoll(states: Partial<Record<AccountProvider, AccountState>>, waiting: ReadonlySet<AccountProvider>, failedRetries = 0): boolean {
   if (waiting.size > 0) return true;
-  if (failedRetries < FAILED_RETRIES && ACCOUNT_PROVIDERS.some((p) => states[p]?.kind === "failed")) return true;
-  if (ACCOUNT_PROVIDERS.every((p) => states[p]?.kind === "not-installed")) return false;
-  return !ACCOUNT_PROVIDERS.some((p) => states[p]?.kind === "signed-in" || states[p]?.kind === "unverified");
+  const providers = accountProviders();
+  if (failedRetries < FAILED_RETRIES && providers.some((p) => states[p]?.kind === "failed")) return true;
+  if (providers.every((p) => states[p]?.kind === "not-installed")) return false;
+  return !providers.some((p) => states[p]?.kind === "signed-in" || states[p]?.kind === "unverified");
 }

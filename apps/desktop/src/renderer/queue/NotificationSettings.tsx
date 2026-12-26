@@ -21,6 +21,7 @@ import {
   type NotifyChannel,
   type NotifySettings,
 } from "@kairos/domain/notifications";
+import { offHere } from "@kairos/domain/platform-features";
 
 type Change = (changes: Partial<NotifySettings>) => void;
 
@@ -58,6 +59,10 @@ export function NotificationSettings(props: { device?: string; settings: Record<
   const channelLabel = (channel: NotifyChannel) => (channel === "os" && props.device !== undefined ? props.device : NOTIFY_CHANNEL_LABELS[channel]);
   const off = props.disabled || !s["notify.enabled"];
   const port = s["notify.email.port"];
+  // KWB-18: what the services refuse there has no switch here. A login that is already stored can still be cleared.
+  const channels = NOTIFY_CHANNELS.filter((channel) => channel !== "imessage" || offHere("imessage") === null);
+  const classes = NOTIFY_CLASSES.filter((cls) => cls !== "orchestrator" || offHere("orchestrator_chat") === null);
+  const noPassword = offHere("email_password");
   const autoClearMinutes = s["notify.auto_clear.minutes"];
   const autoClearChoices = NOTICE_AUTO_CLEAR_CHOICES.includes(autoClearMinutes)
     ? NOTICE_AUTO_CLEAR_CHOICES
@@ -69,13 +74,13 @@ export function NotificationSettings(props: { device?: string; settings: Record<
         onChange={(next) => props.change({ "notify.enabled": next })} />
       <table className="general-notify-grid">
         <thead>
-          <tr><th scope="col">Event</th>{NOTIFY_CHANNELS.map((channel) => <th key={channel} scope="col">{channelLabel(channel)}</th>)}</tr>
+          <tr><th scope="col">Event</th>{channels.map((channel) => <th key={channel} scope="col">{channelLabel(channel)}</th>)}</tr>
         </thead>
         <tbody>
-          {NOTIFY_CLASSES.map((cls) => (
+          {classes.map((cls) => (
             <tr key={cls}>
               <th scope="row"><span>{NOTIFY_CLASS_LABELS[cls]}</span><SettingCaption>{NOTIFY_CLASS_HELP[cls]}</SettingCaption></th>
-              {NOTIFY_CHANNELS.map((channel) => {
+              {channels.map((channel) => {
                 const ready = channelConfigured(s, channel);
                 const key = notifyKey(cls, channel);
                 return (
@@ -104,14 +109,16 @@ export function NotificationSettings(props: { device?: string; settings: Record<
             <option value="starttls">STARTTLS (port 587)</option>
           </select>
         </label>
-        <TextSetting label="Login" value={s["notify.email.user"]} placeholder="No login" disabled={props.disabled} onSave={(v) => props.change({ "notify.email.user": v })} />
+        {noPassword !== null && s["notify.email.user"] === null ? null : <TextSetting label="Login" value={s["notify.email.user"]} placeholder="No login" disabled={props.disabled} onSave={(v) => props.change({ "notify.email.user": v })} />}
       </div>
-      <SettingCaption>Kairos reads the SMTP password from {props.device ?? "your Mac"}&apos;s Keychain item &ldquo;{KEYCHAIN_SMTP_SERVICE}&rdquo; for the login above, and never stores it. Add it once in Terminal: <code className="general-code">security add-generic-password -s &quot;{KEYCHAIN_SMTP_SERVICE}&quot; -a {s["notify.email.user"] ?? "LOGIN"} -w</code></SettingCaption>
+      {noPassword !== null ? <SettingCaption>{noPassword}</SettingCaption> : <SettingCaption>Kairos reads the SMTP password from {props.device ?? "your Mac"}&apos;s Keychain item &ldquo;{KEYCHAIN_SMTP_SERVICE}&rdquo; for the login above, and never stores it. Add it once in Terminal: <code className="general-code">security add-generic-password -s &quot;{KEYCHAIN_SMTP_SERVICE}&quot; -a {s["notify.email.user"] ?? "LOGIN"} -w</code></SettingCaption>}
+      {channels.includes("imessage") ? <>
       <h4 className="general-subheading">iMessage</h4>
       <div className="general-notify-fields">
         <TextSetting label="Send iMessages to" value={s["notify.imessage.to"]} placeholder="+1 555 555 0123 or you@icloud.com" inputMode="email" disabled={props.disabled} onSave={(v) => props.change({ "notify.imessage.to": v })} />
       </div>
       <SettingCaption>Sent from {props.device ?? "this Mac"}&apos;s Messages app. macOS asks once whether Kairos may control Messages.</SettingCaption>
+      </> : null}
       <h4 className="general-subheading">Task notices</h4>
       <SettingToggle label="Auto-clear task notices"
         detail="Dismisses kairos notify banners from task cards after the delay below so old notices do not pile up. Agents can override the delay per notice."

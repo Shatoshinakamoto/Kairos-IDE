@@ -24,6 +24,16 @@ export class RemoteError extends Error {
   }
 }
 
+export type NodeErrorKind = "unreachable" | "config" | "refused";
+/** Why something on a cluster node did not happen; `message` is a sentence for the user. */
+export class NodeError extends Error {
+  readonly kind: NodeErrorKind;
+  constructor(kind: NodeErrorKind, message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
 export const isRemoteError = (value: unknown): value is RemoteError => value instanceof RemoteError;
 
 /** At most this much CLI output survives into `details`, after redaction. */

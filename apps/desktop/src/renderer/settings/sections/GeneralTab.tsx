@@ -16,15 +16,18 @@ import { SandboxWarning } from "../../shell/SandboxWarning.js"; // KAI-290
 import { viewPrefs } from "../../shell/view-prefs.js";
 import { TILES_PER_PAGE_CHOICES } from "../../supervise/model.js";
 import { IDLE_SUSPEND_CHOICES, idleDurationText, idleSuspendMinutes, MAX_AGENTS_CHOICES, maxAgentsSetting, resumeAfterRestart, type CoreSettings } from "../../api/core-agents.js";
-import { aboutRows, KAIROSD_LOG_PATH, SETTINGS_FILE_PATH, shortcutGroups } from "../general-model.js";
+import { aboutRows, appVersionLabel, KAIROSD_LOG_PATH, SETTINGS_FILE_PATH, shortcutGroups } from "../general-model.js";
 import type { HostSlots } from "../../load.js";
 import type { SettingsContext } from "../model.js";
 import { OnlyThere } from "../device/OnlyThere.js"; // KAI-306
 import { GroupHeading, Segmented, SettingCaption, SettingRow, SettingsSection, SettingToggle } from "../primitives.js";
+import { AboutFork } from "./AboutFork.js"; // KWB-05
 import { ReportsSettings } from "./ReportsSettings.js";
 import { DataFullNotice } from "../../viewers/DataFullNotice.js";
 import { UpdatesCard } from "../../updates/UpdatesCard.js";
+import { PRODUCT } from "@kairos/domain/fork-identity";
 import { capital, remoteHost } from "@kairos/domain/host";
+import { offHere } from "@kairos/domain/platform-features";
 import { listArchivedProjects, type ArchivedProjectItem } from "../../api/project-lifecycle.js";
 import { ArchivedProjectsList, ArchiveProjectDialog, DeleteProjectDialog } from "./ProjectLifecycleDialogs.js";
 
@@ -70,7 +73,7 @@ function AboutCard(props: { ctx: SettingsContext }) {
     return () => { run.live = false; };
   }, [bridge, checks]);
   return (
-    <SettingsSection title="About Kairos" detail={`The version this ${remoteHost()} runs and the coordinator it talks to.`}>
+    <SettingsSection title={`About ${PRODUCT}`} detail={`The version this ${remoteHost()} runs and the coordinator it talks to.`}>
       <dl className="general-info">
         {aboutRows(status).map((row) => (
           <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>
@@ -79,6 +82,7 @@ function AboutCard(props: { ctx: SettingsContext }) {
       <div className="settings-actions">
         <button type="button" onClick={() => { setStatus(null); setChecks((n) => n + 1); }} title="Ask kairosd again">Check again</button>
       </div>
+      <AboutFork bridge={bridge} version={appVersionLabel()} />
     </SettingsSection>
   );
 }
@@ -273,16 +277,34 @@ function SuperviseCard(props: { ctx: SettingsContext }) {
 
 /**
  * KAI-159 (D1, D4): what happens to the agents when this Mac restarts, logs out, or shuts down.
- * Kairos always closes them safely first; this switch decides whether they come back on their own.
+ * Kairos closes them safely first, except on Windows; this switch decides whether they come back on
+ * their own. In this fork it is off until the user switches it on (KWB-18).
  */
 export function RestartCard(props: { ctx: SettingsContext }) {
   const { ctx } = props;
   return (
     <SettingsSection title={`${capital(remoteHost())} restarts`}
-      detail="Before macOS restarts, logs out, or shuts down, Kairos interrupts each agent, ends its CLI, and closes its terminal, so nothing is cut off mid-write.">
+      detail={offHere("restart_hold") ?? "Before macOS restarts, logs out, or shuts down, Kairos interrupts each agent, ends its CLI, and closes its terminal, so nothing is cut off mid-write."}>
       <SettingToggle label="Resume agents after a restart" checked={resumeAfterRestart(ctx.settings)} disabled={ctx.disabled}
-        detail="On: every agent a restart, logout, or lost terminal host ended comes back by itself, in its own pane and conversation. Work that was running is not replayed. Off: each one waits for you to press Resume."
+        detail="Off, the default: each agent that a restart, logout, or lost terminal host ended waits for you to press Resume. On: every one of them comes back by itself, in its own pane and conversation. Work that was running is not replayed."
         onChange={(next) => ctx.change({ "sessions.resume_after_restart": next })} />
+    </SettingsSection>
+  );
+}
+
+/**
+ * KWB-18: whether a finished task's worktrees are removed without asking (cleanup.automatic). Shown only
+ * where the folder is deleted at once instead of going to the Trash, so the text names what is lost.
+ */
+export function WorktreeCleanupCard(props: { ctx: SettingsContext }) {
+  const { ctx } = props;
+  const lost = offHere("worktree_trash");
+  if (lost === null) return null;
+  return (
+    <SettingsSection title="Finished worktrees" detail={lost}>
+      <SettingToggle label="Remove finished worktrees without asking" checked={ctx.settings?.["cleanup.automatic"] ?? false} disabled={ctx.disabled}
+        detail="Off, the default: a finished task keeps its worktrees until you remove them with kairos cleanup. On: Kairos deletes them when a task is completed, and once a day. Changes that were not committed are saved in the repository's archive first. Files that Git ignores are not."
+        onChange={(next) => ctx.change({ "cleanup.automatic": next })} />
     </SettingsSection>
   );
 }
@@ -375,6 +397,7 @@ export function GeneralTab(props: { ctx: SettingsContext }) {
     return (
       <>
         <RestartCard ctx={ctx} />
+        <WorktreeCleanupCard ctx={ctx} />
       <BackupCard ctx={ctx} />
         <IdleAgentsCard ctx={ctx} />
         {/* Absent from a Kairos older than KAI-178, which would refuse the change. */}
@@ -393,6 +416,7 @@ export function GeneralTab(props: { ctx: SettingsContext }) {
       <ShortcutsCard />
       <SuperviseCard ctx={ctx} />
       <RestartCard ctx={ctx} />
+      <WorktreeCleanupCard ctx={ctx} />
       <BackupCard ctx={ctx} />
       <IdleAgentsCard ctx={ctx} />
       <MaxAgentsCard ctx={ctx} />

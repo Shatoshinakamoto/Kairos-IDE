@@ -193,9 +193,9 @@ else {
   }
 
 
-  // ---- The setting (criterion 1): on by default, and settings.update (kairos settings set) turns it off and on.
+  // ---- The setting (criterion 1): off by default in this fork (KWB-18), and settings.update (kairos settings set) turns it off and on.
   const setting = async () => (await client.request("settings.get", {})).body.settings["sessions.resume_after_restart"];
-  assert.equal(await setting(), true);
+  assert.equal(await setting(), false);
   for (const value of [false, true]) {
     const set = await client.request("settings.update", { command_id: uuidv7(), changes: { "sessions.resume_after_restart": value } });
     assert.equal(set.ok, true, JSON.stringify(set.error));

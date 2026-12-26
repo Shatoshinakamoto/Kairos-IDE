@@ -33,7 +33,7 @@ import {
   type RegistryRow,
   type Role,
 } from "@kairos/ksp/ksp";
-import { LOCAL_HOST, THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
+import { type HostOs, LOCAL_HOST, THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
 import { EventPriorityQueue } from "./priority.js";
 import { tokenMatches } from "../files.js";
 import { KspFailure, type HandlerRegistry, type RemoteGrant, type RequestContext, type RuntimeBinding } from "./handlers.js";
@@ -117,6 +117,8 @@ export type KspServerOptions = {
   trace: (event: string, fields: object) => void;
   /** Validate every send against its schema; a bad response becomes E_INTERNAL (M4 section 4.4, tests and debug builds). */
   strictSends: boolean;
+  /** KWB-18: what the local endpoint's hello names as this computer's system, so clients hide what is off there; default LOCAL_HOST. */
+  hostOs?: HostOs | undefined;
   /** Test hook: delay every handler this long, so request bounds can be exercised deterministically. */
   testRequestDelayMs?: number | undefined;
   /** Test hook: override M4 section 8.1 values the tests must reach quickly. */
@@ -525,7 +527,7 @@ export class KspConnection {
         capabilities: [...this.capabilities],
         limits: { ...SENT_LIMITS },
         host_link: options.hostLink(),
-        host_os: LOCAL_HOST,
+        host_os: options.hostOs ?? LOCAL_HOST,
       },
     });
     options.onHello?.(this);

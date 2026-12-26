@@ -7,6 +7,8 @@ import { OPENCODE_MODEL_CHOICES } from "./opencode-models.js";
 import { GEMINI_MODEL_CHOICES } from "./gemini-models.js";
 import { liveModels, type ModelChoice } from "./model-catalog.js";
 export type { ModelChoice } from "./model-catalog.js";
+import { remoteHostOs } from "@kairos/domain/host";
+import { providerOffReason } from "@kairos/domain/platform-features";
 import { isProviderPermissionMode, type PermissionMode, type PermissionProvider } from "@kairos/domain/agent-permissions";
 export { PERMISSION_MODES, PERMISSION_LABELS, PERMISSION_HELP, PERMISSION_PROVIDERS, PROVIDER_PERMISSION_MODES, isPermissionMode, isProviderPermissionMode, type PermissionMode, type PermissionProvider } from "@kairos/domain/agent-permissions";
 // What Launch sends as session.create's provider_options (M16 section 5; M4
@@ -199,6 +201,9 @@ export const LAUNCH_PROFILES: Record<LaunchProfile, LaunchProfileSpec> = {
  * personal accounts only there. Gemini stays a provider for running agents, schedules and the CLI.
  */
 export const LAUNCH_PROFILE_ORDER: readonly LaunchProfile[] = ["codex", "claude", "kimi", "copilot", "antigravity", "openrouter", "opencode", "shell"];
+/** KWB-18: the providers that can run on the computer the services run on. */
+export const launchProfiles = (): readonly LaunchProfile[] => LAUNCH_PROFILE_ORDER.filter(profileRuns);
+const profileRuns = (profile: LaunchProfile): boolean => providerOffReason(profile, remoteHostOs()) === null;
 const PROFILE_KEY = "kairos.launch.profile";
 
 export function rememberedProfileField(profile: LaunchProfile): string {
@@ -214,7 +219,7 @@ export function rememberedProfile(): LaunchProfile {
   try {
     const value = globalThis.localStorage?.getItem(PROFILE_KEY);
     // A device that last launched Gemini starts at the provider that took its place.
-    return value === "gemini" ? "antigravity" : isLaunchProfile(value) ? value : "codex";
+    return value === "gemini" ? "antigravity" : isLaunchProfile(value) && profileRuns(value) ? value : "codex";
   } catch { return "codex"; }
 }
 export function rememberProfile(profile: LaunchProfile): void {

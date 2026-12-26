@@ -16,6 +16,7 @@ import {
   type AppearanceTerminalSetting, type AppearanceTheme, type AppearanceViewStyle,
 } from "@kairos/domain/appearance-settings";
 import { MAX_AGENTS_CEILING } from "../launch/slots.js";
+import { offReason } from "@kairos/domain/platform-features";
 import { NOTIFY_DEFAULTS, NOTIFY_SETTING_KEYS, notifySettingProblem, type NotifySettings } from "@kairos/domain/notifications";
 import { AUTO_CLEAR_MAX_MINUTES, isQChatColor, isQChatProvider, qchatModelDefaults, QCHAT_ORCHESTRATOR_COLOR_DEFAULT, QCHAT_ORCHESTRATOR_PERMISSION_DEFAULT, QCHAT_PROVIDERS, type QChatMode, type QChatProvider } from "@kairos/domain/qchat";
 import { isPermissionMode, isProviderPermissionMode, PERMISSION_MODES, permissionModes, type PermissionMode } from "@kairos/providers";
@@ -65,6 +66,11 @@ export interface CoreSettings extends NotifySettings {
   "output.structured": boolean;
   /** KAI-317: one daily copy of kairos.db stays beside the live one (backups.ts). Default off: the live database is the only copy. */
   "backups.enabled": boolean;
+  /**
+   * KWB-18: a finished task's worktrees are cleaned up without being asked (KAI-317). Default on, but off
+   * on Windows, where there is no Trash to take a folder back from. See automaticCleanup.
+   */
+  "cleanup.automatic": boolean;
   /** KAI-316: Hybrid Dynamic 3-Tier Scopes master toggle, max tier depth (1..3), and steward mode. */
   "scopes.enabled": boolean;
   "scopes.max_depth": ScopeMaxDepth;
@@ -118,7 +124,10 @@ export interface CoreSettings extends NotifySettings {
   "qchat.orchestrator.color": string | null;
   /** KAI-165: the permission mode the Orchestrator's turns run in; null is QCHAT_ORCHESTRATOR_PERMISSION_DEFAULT (bypass). */
   "qchat.orchestrator.permission": PermissionMode | null;
-  /** KAI-159 D1: sessions a Mac restart, logout, or PTY host loss ended resume on their own. Default on. */
+  /**
+   * KAI-159 D1: sessions a computer restart, logout, or PTY host loss ended resume on their own.
+   * KWB-18: default off in this fork, on every system; a value the user set is kept either way.
+   */
   "sessions.resume_after_restart": boolean;
   /**
    * KAI-166: Settings › Suspend idle agents. An agent that has waited for input this many minutes is
@@ -169,6 +178,7 @@ export const SETTING_DEFAULTS: Readonly<CoreSettings> = {
   "development.steward": true,
   "output.structured": false,
   "backups.enabled": false,
+  "cleanup.automatic": offReason("worktree_trash", process.platform) === null,
   "scopes.enabled": false,
   "scopes.max_depth": MAX_SCOPE_DEPTH,
   "scopes.auto_structure": "propose",
@@ -203,7 +213,8 @@ export const SETTING_DEFAULTS: Readonly<CoreSettings> = {
   "qchat.orchestrator.quiet": true,
   "qchat.orchestrator.color": null,
   "qchat.orchestrator.permission": null,
-  "sessions.resume_after_restart": true,
+  // SECURITY: an agent acts and spends without being asked again, so continuing it is the user's choice (NIST SP 800-53 CM-7).
+  "sessions.resume_after_restart": false,
   "sessions.idle_suspend_minutes": null,
   "sessions.max_agents": null,
   // KAI-161: shared Appearance defaults (match desktop theme/appearance-prefs, background-theme, highlight-color, view-prefs, density-prefs).
@@ -224,7 +235,7 @@ export const SETTING_DEFAULTS: Readonly<CoreSettings> = {
 };
 
 export const SETTING_KEYS = Object.keys(SETTING_DEFAULTS) as (keyof CoreSettings)[];
-const BOOLEAN_KEYS = new Set<keyof CoreSettings>(["capture.enabled", "capture.store_user_prompts", "placement.enabled", "activity.enabled", "development.steward", "output.structured", "backups.enabled", "scopes.enabled", "qchat.orchestrator.watch", "qchat.orchestrator.quiet", "sessions.resume_after_restart"]);
+const BOOLEAN_KEYS = new Set<keyof CoreSettings>(["capture.enabled", "capture.store_user_prompts", "placement.enabled", "activity.enabled", "development.steward", "output.structured", "backups.enabled", "cleanup.automatic", "scopes.enabled", "qchat.orchestrator.watch", "qchat.orchestrator.quiet", "sessions.resume_after_restart"]);
 const CORE_PROVIDER_KEYS = new Set<keyof CoreSettings>(["placement.provider", "extraction.provider", "cleaner.provider"]);
 const QCHAT_PROVIDER_KEYS = new Set<keyof CoreSettings>(["qchat.provider", "qchat.orchestrator.provider"]);
 const PERMISSION_KEYS = new Set<keyof CoreSettings>(["permissions.claude", "permissions.codex", "permissions.kimi", "permissions.copilot", "permissions.gemini", "permissions.antigravity", "permissions.openrouter", "permissions.grok", "permissions.opencode"]);
@@ -348,6 +359,20 @@ export function updateCoreSettings(support: string, patch: Record<string, unknow
     throw error;
   }
   return readCoreSettings(support);
+}
+
+/**
+ * KWB-18: whether kairosd may clean up a finished task's worktrees by itself (`cleanup.automatic`).
+ *
+ * @param support the data folder with settings.json
+ * @param platform the system kairosd runs on
+ * @returns the user's value, else the default: on, but off where a worktree cannot go to the Trash
+ *   SECURITY: false while the file cannot be read, so a broken file never deletes anything (fail closed).
+ */
+export function automaticCleanup(support: string, platform: string = process.platform): boolean {
+  let value: unknown;
+  try { value = readSettingsObject(support)["cleanup.automatic"]; } catch { return false; }
+  return typeof value === "boolean" ? value : offReason("worktree_trash", platform) === null;
 }
 
 /** The task placement agent's provider, model, and effort. */

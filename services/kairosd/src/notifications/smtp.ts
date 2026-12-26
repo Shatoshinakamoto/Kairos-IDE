@@ -9,6 +9,7 @@ import { connect as netConnect } from "node:net";
 import { connect as tlsConnect, type TLSSocket } from "node:tls";
 import type { Duplex } from "node:stream";
 import { KEYCHAIN_SMTP_SERVICE, type NotifySettings } from "@kairos/domain/notifications";
+import { offReason } from "@kairos/domain/platform-features";
 import type { ChannelSender, OutboundMessage } from "./dispatcher.js";
 
 export const SMTP_TIMEOUT_MS = 20_000;
@@ -26,7 +27,7 @@ export interface SmtpOptions {
 
 /** `security find-generic-password` for KEYCHAIN_SMTP_SERVICE under the login. */
 export function keychainPassword(user: string): Promise<string> {
-  if (process.platform !== "darwin") return Promise.reject(new Error(`Email with a password reads it from the macOS Keychain and is not available on ${process.platform === "win32" ? "Windows" : process.platform}`));
+  if (process.platform !== "darwin") return Promise.reject(new Error(offReason("email_password", process.platform) ?? `Email with a password reads it from the macOS Keychain and is not available on ${process.platform}`));
   return new Promise((resolve, reject) => {
     execFile("/usr/bin/security", ["find-generic-password", "-s", KEYCHAIN_SMTP_SERVICE, "-a", user, "-w"], { timeout: 10_000 }, (error, stdout) => {
       if (error !== null) {

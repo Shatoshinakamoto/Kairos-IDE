@@ -2,6 +2,7 @@
 // main branch on top, always, then its tasks. Picking one points the mode at it. It opens only from
 // a click and closes on a pick, Escape, or a click outside.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { offHere } from "@kairos/domain/platform-features";
 import type { ListState } from "../load.js";
 import type { WorkMode } from "../workbench/intents.js";
 import { TaskBadge, type BadgeTask } from "./TaskBadge.js";
@@ -19,7 +20,7 @@ export function ScopeList(props: { id: string; options: readonly ScopeOption[]; 
           // The input keeps focus, so typing and arrows keep working after a press.
           onMouseDown={(event) => event.preventDefault()} onMouseMove={() => { if (i !== props.active) props.onActive(i); }} onClick={() => props.onPick(option)}>
           {option.kind === "project"
-            ? <><span className="scope-key">Project</span><span className="scope-title">{option.name}</span><span className="scope-hint">main branch, worktree, docs, vault</span></>
+            ? <><span className="scope-key">Project</span><span className="scope-title">{option.name}</span><span className="scope-hint">{offHere("vault") === null ? "main branch, worktree, docs, vault" : "main branch, worktree, docs"}</span></>
             : <><span className="scope-key">{option.handle}</span><span className="scope-title">{option.title}</span>{option.closed ? <span className="scope-hint">completed</span> : null}</>}
           {option.id === props.current ? <span className="scope-hint">shown</span> : null}
         </div>

@@ -41,6 +41,8 @@ let remote: HostOs = LOCAL_HOST;
 export function setRemoteHost(value: unknown): void {
   remote = typeof value === "string" && value !== "" ? hostOs(value) : "macos";
 }
+/** The OS of kairosd's host, for what depends on where the services run (platform-features.ts). */
+export const remoteHostOs = (): HostOs => remote;
 /** "Mac", "PC" or "computer" for kairosd's host: the phone's or remote web's host, or this machine in the desktop app. */
 export const remoteHost = (): string => hostNoun(remote);
 /** "Macs", "PCs" or "computers", after kairosd's host. */

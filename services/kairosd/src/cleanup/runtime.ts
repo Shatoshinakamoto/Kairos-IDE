@@ -240,6 +240,8 @@ export interface CleanupOptions {
   refresh?: (repository: { id: string; primary_path: string; common_dir: string; integration_ref: string }) => Promise<unknown>;
   /** KAI-317: moves a folder to the system trash. Unset or refused: the folder is removed, its work being in the archive ref. */
   trash?: (path: string) => Promise<void>;
+  /** KWB-18: whether a finished task's worktrees may go without a person asking (`cleanup.automatic`), read each time. Unset: yes. */
+  automatic?: () => boolean;
 }
 
 /** The Mac Trash through `/usr/bin/trash` (macOS 15+), which needs no Full Disk Access; undefined elsewhere. */
@@ -739,6 +741,8 @@ export class CleanupRuntime {
    */
   async cleanupTask(taskId: string, clientRole: string, uuid: () => string, pattern: RegExp, options: { fetched?: Set<string>; strays?: boolean } = {}): Promise<{ plan_id: string | null; items: ExecuteItem[]; retired: RetiredItem[] }> {
     await this.trimRecordings(taskId);
+    // KWB-18: this is the one path that removes worktrees unasked. cleanup.execute, which a person starts from a preview, stays.
+    if (this.#o.automatic?.() === false) return { plan_id: null, items: [], retired: [] };
     const plan = await this.preview({ task_id: taskId }, { finished: true, fetched: options.fetched ?? new Set() });
     await this.#observeGone(plan.plan_id);
     let out: { plan_id: string | null; items: ExecuteItem[]; retired: RetiredItem[] };
@@ -990,7 +994,7 @@ export class CleanupRuntime {
         this.#o.trace("cleanup.sweep_failed", { task_id: t.task_id, message: (error as Error).message });
       }
     }
-    const strays = await this.sweepStrays();
+    const strays = this.#o.automatic?.() === false ? 0 : await this.sweepStrays();
     const purged = (await this.purgeExpired()).filter((p) => p.outcome === "purged").length;
     await this.trimRecordings();
     return { swept, strays, purged };

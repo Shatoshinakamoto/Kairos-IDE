@@ -16,7 +16,7 @@ import { LockIcon, WarningIcon } from "./icons.js";
 import { DevelopmentReviewBar, useContractSigner } from "../development/viewer-bar.js"; // KAI-110 lane 4
 import { onEditorViewRequest, takeEditorViewRequest } from "./view-requests.js";
 import { baseName } from "./tree-model.js";
-import { fileKindFor, type FileKind, type FileView } from "../viewers/view-registry.js";
+import { fileKindFor, shownViews, type FileKind, type FileView } from "../viewers/view-registry.js";
 import type { FileRead } from "../api/files.js";
 import type { LivePreviewConfig } from "./live-preview.js";
 import { readDiff } from "../review/diff-api.js";
@@ -49,7 +49,7 @@ const PREVIEW_KINDS = new Set(["markdown", "html"]);
 export function previewViewFor(path: string): { kind: FileKind; view: FileView } | null {
   const kind = fileKindFor(path);
   if (kind === null || !PREVIEW_KINDS.has(kind.id)) return null;
-  const view = kind.views.find((v) => v.id !== "source");
+  const view = shownViews(kind).find((v) => v.id !== "source");
   return view === undefined ? null : { kind, view };
 }
 

@@ -22,6 +22,7 @@ import { useViewPrefs, viewPrefs, type QChatSide } from "../shell/view-prefs.js"
 import type { SettingsContext } from "./model.js";
 import { Segmented, SettingCaption, SettingRow, SettingsSection, SettingToggle } from "./primitives.js";
 import { remoteHost } from "@kairos/domain/host";
+import { offHere } from "@kairos/domain/platform-features";
 
 export const QCHAT_SECTION_DETAIL = "Answers in the App assistant's tabs about Kairos, its settings, your tasks, and your documents, and makes the changes you ask for. The menus above its chat change the same choice.";
 export const ORCHESTRATOR_SECTION_DETAIL = "QChat's first tab and every task's chat. It supervises the agents in your open tasks, keeps them working until their work is ready for review, and brings you in only for a decision. The menus above its chat change the same choice.";
@@ -168,6 +169,8 @@ function QChatPosition() {
 export function QChatOrchestratorSection(props: { ctx: SettingsContext }) {
   const { ctx } = props;
   const s = ctx.settings;
+  const off = offHere("orchestrator_chat"); // KWB-18: only the panel's side is left to choose.
+  if (off !== null) return <SettingsSection title="QChat Orchestrator" detail={off}><QChatPosition /></SettingsSection>;
   return (
     <SettingsSection title="QChat Orchestrator" detail={ORCHESTRATOR_SECTION_DETAIL}>
       {ctx.otherDevice === undefined ? <QChatPosition /> : null}
