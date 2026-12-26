@@ -298,6 +298,8 @@ fn web_sandbox_off() -> bool {
 #[expect(clippy::expect_used, reason = "the app cannot start without Tauri; the message goes to the crash report")]
 pub fn run() {
     let launched = Instant::now();
+    // KWB-16: first of all, so that a crash of the app itself leaves a trace on Windows, where no console shows it.
+    lifecycle::desktop_log::record_crashes(lifecycle::support::endpoint().layout.logs);
     let builder = tauri::Builder::default()
         // Registered first, so a second launch exits before it opens anything.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {

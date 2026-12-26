@@ -8,6 +8,10 @@ pub const SUPPORT_FOLDER: &str = "KairosFork";
 pub const UNIX_FOLDER: &str = "kairos-fork";
 /// The start of both Windows pipe names.
 pub const PIPE_PREFIX: &str = "kairos-fork";
+/// Where the source of this program is.
+pub const REPOSITORY: &str = "https://github.com/Shatoshinakamoto/Kairos-IDE";
+/// The original program. For credit only.
+pub const UPSTREAM: &str = "https://github.com/haelyra/Kairos-IDE";
 /// The launchd label and the Windows task name of the coordinator (kairosd).
 pub const COORDINATOR_LABEL: &str = "io.github.shatoshinakamoto.kairos-fork.kairosd";
 /// The coordinator's systemd user unit.

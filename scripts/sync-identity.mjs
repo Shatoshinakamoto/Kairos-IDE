@@ -83,7 +83,7 @@ ${RUNTIME.map((name) => `/** ${NOTES[name]} */\nexport const ${constant(name)} =
 
 function rust() {
   // The desktop app uses fewer of them; an unused constant would be a warning, and warnings fail the lint.
-  const used = ["product", "supportFolder", "unixFolder", "pipePrefix"];
+  const used = ["product", "supportFolder", "unixFolder", "pipePrefix", "repository", "upstream"];
   return `// ${HEADER}
 // The fork's name for the desktop app. Constants only.
 ${used.map((name) => `/// ${NOTES[name]}\npub const ${constant(name)}: &str = ${JSON.stringify(IDENTITY[name])};`).join("\n")}

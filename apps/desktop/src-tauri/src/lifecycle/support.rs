@@ -95,15 +95,41 @@ pub fn resolve_endpoint(os: &str, env: impl Fn(&str) -> Option<OsString>, home: 
 /// folder was overridden; Windows uses a named pipe keyed by `install.id`.
 fn ksp_socket(os: &str, layout: &Layout, env: &impl Fn(&str) -> Option<OsString>, support_overridden: bool) -> PathBuf {
     match os {
-        "windows" => {
-            let install_id = std::fs::read_to_string(&layout.install_id).unwrap_or_default();
-            PathBuf::from(format!(r"\\.\pipe\{PIPE_PREFIX}-ksp-{}", install_id.trim()))
-        }
+        "windows" => ksp_pipe(&install_id(layout)),
         "linux" if !support_overridden => match env("XDG_RUNTIME_DIR").filter(|value| !value.is_empty()) {
             Some(dir) => PathBuf::from(dir).join(UNIX_FOLDER).join("ksp.sock"),
             None => layout.run.join("ksp.sock"),
         },
         _ => layout.run.join("ksp.sock"),
+    }
+}
+
+/// The KSP pipe of the installation `id`, as `kspEndpoint` names it.
+fn ksp_pipe(id: &str) -> PathBuf {
+    PathBuf::from(format!(r"\\.\pipe\{PIPE_PREFIX}-ksp-{id}"))
+}
+
+/// The installation's id, or "" before the services were ever set up.
+/// SECURITY: only the form kairosd writes (32 lowercase hex characters) becomes part of a pipe name,
+/// so a damaged file never points the app at another pipe (CWE-20, NIST SI-10).
+fn install_id(layout: &Layout) -> String {
+    let id = std::fs::read_to_string(&layout.install_id).unwrap_or_default();
+    let id = id.trim();
+    if id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) { id.to_string() } else { String::new() }
+}
+
+impl Endpoint {
+    /// This endpoint with the pipe name it has now (KWB-13). On the very first start the name is
+    /// worked out before `install.id` exists; the set-up helper creates that file. Without this, the
+    /// app asks a pipe without an id until its deadline, while kairosd runs under the full name.
+    /// An endpoint that had its id, a Unix socket and `KAIROS_KSP_SOCKET` stay as they are.
+    #[must_use]
+    pub fn refreshed(&self) -> Self {
+        let mut now = self.clone();
+        if self.socket == ksp_pipe("") {
+            now.socket = ksp_pipe(&install_id(&self.layout));
+        }
+        now
     }
 }
 
@@ -158,6 +184,36 @@ mod tests {
         assert_eq!(endpoint.layout.support, PathBuf::from("/home/u/.local/share/kairos-fork"));
         let pinned = resolve_endpoint("macos", env_of(&[("KAIROS_KSP_SOCKET", "/tmp/k.sock")]), PathBuf::from("/Users/u"));
         assert_eq!(pinned.socket, PathBuf::from("/tmp/k.sock"));
+    }
+
+    #[test]
+    fn the_pipe_name_is_worked_out_again_once_the_install_id_exists() {
+        let support = std::env::temp_dir().join(format!("kairos-install-id-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&support);
+        std::fs::create_dir_all(support.join("run")).unwrap();
+        let at = support.clone().into_os_string();
+        let resolve = || resolve_endpoint("windows", |name| (name == SUPPORT_ENV).then(|| at.clone()), PathBuf::from(r"C:\U"));
+        let before = resolve();
+        assert_eq!(before.socket, PathBuf::from(format!(r"\\.\pipe\{PIPE_PREFIX}-ksp-")), "nothing is set up yet");
+        assert_eq!(before.refreshed(), before);
+        // A damaged or hostile file never becomes part of the name.
+        for bad in ["", "abc", r"..\other-pipe", "0123456789ABCDEF0123456789ABCDEF", &"0".repeat(33), "0123456789abcdef\n0123456789abcde"] {
+            std::fs::write(&before.layout.install_id, bad).unwrap();
+            assert_eq!(before.refreshed(), before, "{bad:?}");
+        }
+        std::fs::write(&before.layout.install_id, "0123456789abcdef0123456789abcdef").unwrap();
+        let after = before.refreshed();
+        assert_eq!(after.socket, PathBuf::from(format!(r"\\.\pipe\{PIPE_PREFIX}-ksp-0123456789abcdef0123456789abcdef")));
+        assert_eq!((&after, &after.refreshed()), (&resolve(), &after), "the same as a new start would pick");
+        std::fs::remove_dir_all(&support).unwrap();
+    }
+
+    #[test]
+    fn a_socket_and_a_pinned_pipe_are_never_renamed() {
+        let socket = resolve_endpoint("linux", env_of(&[("KAIROS_SUPPORT", "/tmp/s")]), PathBuf::from("/home/u"));
+        assert_eq!(socket.refreshed(), socket);
+        let pinned = resolve_endpoint("windows", env_of(&[("KAIROS_SUPPORT", "/tmp/s"), ("KAIROS_KSP_SOCKET", r"\\.\pipe\mine")]), PathBuf::from(r"C:\U"));
+        assert_eq!(pinned.refreshed(), pinned);
     }
 
     #[test]

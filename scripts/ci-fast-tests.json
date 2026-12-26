@@ -30,6 +30,7 @@
         "apps/desktop/test/bridge-tauri.test.mjs": 0.93,
         "apps/desktop/test/bridge-tauri-ksp.test.mjs": 1.93,
         "apps/desktop/test/bridge-create.test.mjs": 1.68,
+        "apps/desktop/test/coordinator-start.test.mjs": 0.4,
         "apps/desktop/test/attach-policy.test.mjs": 1.45,
         "apps/desktop/test/m15-c9-journaled.test.mjs": 5.93,
         "apps/desktop/test/viewers.test.mjs": 2.39,

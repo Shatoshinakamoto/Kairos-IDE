@@ -2,6 +2,36 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — Logs of a start hold no token and no forged line (KWB-16)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-117, CWE-532, CWE-400, CWE-59, CWE-732, NIST AU-3, AU-9
+- **Severity:** not scored, new function
+- **Affected:** apps/desktop/src-tauri/src/lifecycle/desktop_log.rs and daemon.rs, services/kairosd/src/log.ts and main.ts, services/kairos-pty/rust/src/main.rs
+- **What changed:** the window writes desktop.log, and kairosd and the terminal host write the reason of a failed start into their log files
+- **Why secure now:** no code passes a token or the environment to these lines. As a second net, 64 or more hex characters in a row are replaced by [hidden] before a text is cut. Every line is JSON with line breaks and control characters escaped. In desktop.log and kairosd.log the characters that turn the reading direction are escaped as well. Values and files have size limits. kairosd refuses a log folder that is a link or belongs to somebody else. The logs are not encrypted, and any program that runs as the same user can read them
+- **Verification:** cargo test --lib -- external:: lifecycle:: in apps/desktop/src-tauri (90 pass); kairos-pty Rust tests (59 pass); node --test services/kairosd/test/startup-log.test.mjs (6 pass) and services/kairos-pty/test/start-failure.test.mjs (2 pass), which search the logs of real starts for the real tokens. Desktop tests also pass in Wine. Not yet run on Windows
+
+## 2026-12-26 — The install ID is checked before it becomes a pipe name, and a helper cannot block the window (KWB-13)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-20, CWE-400, NIST SI-10, SI-11
+- **Severity:** not scored, no known weakness was fixed
+- **Affected:** apps/desktop/src-tauri/src/lifecycle/support.rs and daemon.rs, apps/desktop/src/renderer/coordinator-start.ts
+- **What changed:** the pipe name is worked out again after the set-up, the helper has a time limit and its output is capped, and the window shows its error
+- **Why secure now:** only 32 lower-case hex characters are accepted as an ID, so a changed file cannot steer the window to a pipe with another form of name. A helper that hangs is ended, and only the first part of its output is kept. Text of other programs is cleaned and cut, and the window shows it as text and not as HTML (CWE-79). This does not stop another program of the same user from serving the pipe, see KWB-29
+- **Verification:** cargo test --lib -- external:: lifecycle:: in apps/desktop/src-tauri (90 pass); node --test apps/desktop/test/coordinator-start.test.mjs (7 pass, with HTML in the reason). Not yet run on Windows
+
+## 2026-12-26 — Opening a page on Windows uses no shell and no arguments
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-78, CWE-88, CWE-158, CWE-601, CWE-939, NIST SI-10
+- **Severity:** not scored, new function on Windows
+- **Affected:** apps/desktop/src-tauri/src/external.rs
+- **What changed:** open_external works on Windows through ShellExecuteW. Before, it tried to run a program that only a Mac has
+- **Why secure now:** the short list of allowed addresses is checked first. It holds the Tailscale pages of the original and, new for the About page, the fork's repository, one commit in it, and the original's repository. Right before the call the address is checked again: only https:// or the screen tunnel on this computer, only visible ASCII, no quote. The field for arguments is always empty, so nothing from the window can become an option or start a program
+- **Verification:** cargo test --lib -- external:: in apps/desktop/src-tauri (passes, with programs, files and commands as hostile input); in Wine the real call gave a stand-in browser exactly one argument. Not yet run on Windows
+
 ## 2026-12-26 — Processes are ended only when they are proven ours
 
 - **Type:** hardening

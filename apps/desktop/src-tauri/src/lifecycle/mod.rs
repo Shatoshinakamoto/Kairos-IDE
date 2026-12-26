@@ -1,6 +1,7 @@
 // The Rust core's daemon lifecycle (M13 sections 5 to 8): where the per-user
 // files live, and how the app finds or starts kairosd without owning it.
 pub mod daemon;
+pub mod desktop_log;
 #[cfg(feature = "probe")]
 pub mod probe;
 pub mod staging;
@@ -30,12 +31,17 @@ fn coordinator_plist() -> std::path::PathBuf {
 
 /// Blocking socket and process work runs off the async runtime's workers.
 async fn blocking(work: impl FnOnce() -> DaemonStatus + Send + 'static) -> DaemonStatus {
-    tauri::async_runtime::spawn_blocking(work).await.unwrap_or_else(|error| DaemonStatus {
-        state: daemon::DaemonState::Failed,
-        remediation: Some(format!("daemon lifecycle task failed: {error}")),
-        hello: None,
-        started_by: None,
-        elapsed_ms: 0,
+    tauri::async_runtime::spawn_blocking(work).await.unwrap_or_else(|error| {
+        // Only a defect gets here (the work panicked), so the log needs the reason and the window a sentence.
+        let text = format!("the start ended early: {error}");
+        desktop_log::record(&support::endpoint().layout.logs, "start.end", serde_json::json!({ "state": "failed", "text": text }));
+        DaemonStatus {
+            state: daemon::DaemonState::Failed,
+            remediation: Some("Something went wrong inside the app while it started the services. Press Retry.".into()),
+            hello: None,
+            started_by: None,
+            elapsed_ms: 0,
+        }
     })
 }
 
