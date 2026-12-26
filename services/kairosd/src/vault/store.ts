@@ -3,11 +3,12 @@
 // API, and the library. Values are ciphertext only; names, kinds, descriptions, counters, pending
 // requests, and the audit log are plain metadata. kairosd is the only writer (M1's singleton lock);
 // a per-project async mutex serializes each read-modify-write, and every write is temp-then-rename.
-// Opens use O_NOFOLLOW and the folder is lstat-checked, so a planted symlink is refused.
+// Opens never follow a link (openNoFollow, on Windows too) and the folder is lstat-checked, so a planted symlink is refused.
 import { randomBytes } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { lstat, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { openNoFollow } from "@kairos/context";
 import type { VaultAuditEntry, VaultEntryKind, VaultProtectionMode, VaultSecretRequest } from "@kairos/domain/vault";
 import { ensurePrivateDir, type KdfParams, type Sealed } from "./crypto.js";
 
@@ -96,7 +97,7 @@ export async function readVault(support: string, projectId: string): Promise<Vau
   }
   let handle;
   try {
-    handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    handle = await openNoFollow(path, fsConstants.O_RDONLY);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return null;

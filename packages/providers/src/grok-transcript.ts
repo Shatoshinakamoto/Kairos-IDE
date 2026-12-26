@@ -9,10 +9,10 @@
 // Seen only on Grok's API-key route. A session its background service runs for a signed-in account may
 // write neither file (docs/evidence/grok-native-integration-plan.md, L1); this reader then finds nothing.
 import { createHash } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, readdirSync, readSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { makeObservation, type Observation } from "@kairos/domain";
+import { makeObservation, openReadNoFollowSync, type Observation } from "@kairos/domain";
 import type { TranscriptContext, TranscriptPrompt, TranscriptReader, TranscriptSource } from "./adapter.js";
 import { gatedValue, statusPolicyFor, type ManifestEntry } from "./manifest.js";
 
@@ -116,7 +116,7 @@ class Tail {
     const records: Record<string, unknown>[] = []; let restarted = false; let fd: number | undefined;
     try {
       // NONBLOCK avoids hanging on a planted FIFO; NOFOLLOW and the descriptor check fence replacement races.
-      fd = openSync(this.#path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      fd = openReadNoFollowSync(this.#path);
       const stat = fstatSync(fd); const named = lstatSync(this.#path);
       if (!stat.isFile() || stat.dev !== named.dev || stat.ino !== named.ino) throw Object.assign(new Error("replaced while opening"), { code: "E_JOURNAL_PATH" });
       const current = `${stat.dev}:${stat.ino}`;

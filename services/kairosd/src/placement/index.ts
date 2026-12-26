@@ -9,9 +9,9 @@
 // repository provisions. This module loads at step 4 with storage.
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { open, realpath, rename, rm } from "node:fs/promises";
+import { realpath, rename, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { checkPath, scopePath } from "@kairos/context";
+import { checkPath, openNoFollow, scopePath } from "@kairos/context";
 import type { CwdRepository, MatchScope, PlacementDecision } from "@kairos/domain";
 import { Git, GitError, gitChildEnvironment } from "@kairos/git";
 import { inputHash, kspError, KSP_LIMITS } from "@kairos/ksp/ksp";
@@ -162,7 +162,7 @@ async function ensureFile(support: string, relative: string): Promise<string> {
   const checked = await checkPath(support, relative);
   if (!checked.ok) return failWith(kspError("E_IO", `${relative}: ${checked.reason}`, { path: relative, reason_code: checked.code }));
   try {
-    const handle = await open(checked.absolute, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    const handle = await openNoFollow(checked.absolute, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
     await handle.close();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -175,7 +175,7 @@ async function writeRecord(support: string, relative: string, record: PlacementR
   const checked = await checkPath(support, relative);
   if (!checked.ok) return failWith(kspError("E_IO", `${relative}: ${checked.reason}`, { path: relative, reason_code: checked.code }));
   const temp = `${checked.absolute}.${process.pid}.${Date.now()}.tmp`;
-  const handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  const handle = await openNoFollow(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
   try {
     await handle.writeFile(`${JSON.stringify(record, null, 2)}\n`, "utf8");
     await handle.sync();

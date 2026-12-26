@@ -20,9 +20,10 @@
 //   `file.read`, `too_large: true` beyond. Binary (NUL in the first 8,000 bytes, or not UTF-8)
 //   answers `binary: true` with both texts null.
 import { constants, type Stats } from "node:fs";
-import { copyFile, lstat, mkdtemp, open, readlink, rm } from "node:fs/promises";
+import { copyFile, lstat, mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { openNoFollow } from "@kairos/context";
 import { GitError, isGitError, type Git } from "@kairos/git";
 import { kspError } from "@kairos/ksp/ksp";
 import { failWith, KspFailure } from "../ksp/handlers.js";
@@ -314,7 +315,7 @@ async function locateWork(root: Pick<ResolvedRoot, "path">, segments: readonly s
 
 /** Reads at most `maxBytes` of a located file, confirming the descriptor is the file that was located. */
 async function readHead(path: string, maxBytes: number, display: string): Promise<{ bytes: Buffer; size: number }> {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const handle = await openNoFollow(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) return invalid(`"${display}" is not a regular file`, { path: display });
@@ -334,7 +335,7 @@ async function readHead(path: string, maxBytes: number, display: string): Promis
 
 /** Streams a file to count its lines, within `budget` bytes. Null when the budget ran out. */
 async function countFileLines(path: string, budget: { left: number }): Promise<{ lines: number; binary: boolean } | null> {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const handle = await openNoFollow(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) return { lines: 0, binary: true };

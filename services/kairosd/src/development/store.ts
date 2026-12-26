@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { assertId } from "@kairos/context";
+import { assertId, openNoFollow } from "@kairos/context";
 import {
   DEVELOPMENT_FILE_NAME,
   defaultDevelopmentProcess,
@@ -95,7 +95,7 @@ export async function checkNotLink(path: string): Promise<boolean> {
 export async function readText(path: string): Promise<string | null> {
   let handle;
   try {
-    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await openNoFollow(path, constants.O_RDONLY);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return null;

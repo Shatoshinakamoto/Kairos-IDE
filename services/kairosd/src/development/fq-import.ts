@@ -22,7 +22,7 @@ import { constants } from "node:fs";
 import { chmod, cp, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { PROJECT_ID_PATTERN } from "@kairos/context";
+import { openNoFollow, PROJECT_ID_PATTERN } from "@kairos/context";
 import {
   CONCEPT_FILE_NAME,
   CONTRACT_ROLES,
@@ -110,7 +110,7 @@ function isKairosSeed(target: string, projectId: string, bytes: Buffer): boolean
 async function readBytes(path: string): Promise<Buffer | null> {
   let handle;
   try {
-    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await openNoFollow(path, constants.O_RDONLY);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return null;

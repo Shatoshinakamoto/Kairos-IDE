@@ -6,6 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, watch, type FSWatcher } from "node:fs";
 import { lstat, open, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { openNoFollow } from "../open-no-follow.js";
 import type { FileIndex, ScopeFacts } from "./file-index.js";
 import { classifyPath, ensureLayout, expectedEntries, renderGenerated, type EnsureResult, type LayoutEntry, type LayoutInput } from "./layout.js";
 import { reconcile, type RescanReport } from "./reconcile.js";
@@ -262,7 +263,7 @@ export class ContextFiles {
     }
     let outcome: GeneratedWrite;
     if (!present) {
-      const handle = await open(absolute, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      const handle = await openNoFollow(absolute, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
       try {
         await handle.writeFile(content, "utf8");
         await handle.sync();

@@ -15,6 +15,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scrypt as scryptCb } fro
 import { constants as fsConstants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { openNoFollow } from "@kairos/context";
 import { IDENTIFIER } from "@kairos/domain/fork-identity";
 
 export const VAULT_KEYCHAIN_SERVICE = `${IDENTIFIER}.vault`;
@@ -157,7 +158,7 @@ export function fileKeyStore(dir: string): KeyStore {
       const path = pathOf(projectId);
       let handle;
       try {
-        handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+        handle = await openNoFollow(path, fsConstants.O_RDONLY);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw error;

@@ -6,8 +6,9 @@
 // blob), then one storage transaction that commits the row and the receipt (section 3). Queries
 // read storage and the blob store. Every refusal names rule IDs and paths, never secret text.
 import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { openNoFollow } from "@kairos/context";
 import type { DevelopmentProcess } from "@kairos/domain/development";
 import { kspError } from "@kairos/ksp/ksp";
 import {
@@ -285,7 +286,7 @@ export function createLibraryService(options: LibraryOptions): LibraryService {
     if (info.isSymbolicLink()) return failWith(kspError("E_PATH_SYMLINK", "path is a symlink; commit the file it points to", { path }));
     if (!info.isFile()) return failWith(kspError("E_SOURCE_REFUSED", "path is not a regular file", { reason: "not_regular_file" }));
     if (info.size > PATH_MAX_BYTES) return invalid(`a file source is at most ${PATH_MAX_BYTES} bytes`, { bytes: info.size });
-    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const handle = await openNoFollow(path, constants.O_RDONLY);
     try {
       return await handle.readFile();
     } finally {

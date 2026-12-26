@@ -10,10 +10,10 @@
 // look like typed ones, so a user record counts only once `tmp/<slug>/logs.json`, Gemini's log of the
 // human's own input, holds the same text for this conversation.
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, readdirSync, readSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { makeObservation, type Observation } from "@kairos/domain";
+import { makeObservation, openReadNoFollowSync, type Observation } from "@kairos/domain";
 import type { TranscriptContext, TranscriptPrompt, TranscriptReader, TranscriptSource } from "./adapter.js";
 import { geminiSessionIdFor } from "./gemini.js";
 import { gatedValue, statusPolicyFor, type ManifestEntry } from "./manifest.js";
@@ -32,7 +32,7 @@ const chatName = (id: string) => new RegExp(`^session-\\d{4}-\\d{2}-\\d{2}T\\d{2
 function readBounded(path: string, max: number): string | null {
   let fd: number | undefined;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    fd = openReadNoFollowSync(path);
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > max) return null;
     const data = Buffer.alloc(stat.size);
@@ -92,7 +92,7 @@ function headerPrefix(fd: number, size: number): Buffer {
 function firstLine(path: string): string {
   let fd: number | undefined;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    fd = openReadNoFollowSync(path);
     const stat = fstatSync(fd);
     return stat.isFile() ? headerPrefix(fd, stat.size).toString("utf8") : "";
   } catch {
@@ -242,7 +242,7 @@ export function createGeminiTranscriptReader(path: string, ctx: TranscriptContex
       logsPath = join(dirname(dirname(real)), "logs.json");
       // NONBLOCK avoids hanging on a planted FIFO; NOFOLLOW and the descriptor checks fence
       // symlink/replacement races. A relocated provider home itself is resolved once above.
-      fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      fd = openReadNoFollowSync(path);
       const stat = fstatSync(fd); const named = lstatSync(path);
       if (!stat.isFile() || stat.dev !== named.dev || stat.ino !== named.ino || realpathSync(path) !== real) throw Object.assign(new Error("transcript replaced while opening"), { code: "E_JOURNAL_PATH" });
       const size = stat.size; const identityNow = `${stat.dev}:${stat.ino}`;

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { plantLink } from "../../../conformance/lib/links.mjs";
 import {
   checkExecCommand,
   createVaultService,
@@ -315,7 +316,7 @@ test("a symlink planted at the vault path is refused", async (t) => {
   const decoy = join(f.root, "decoy.json");
   writeFileSync(decoy, f.file());
   rmSync(path);
-  symlinkSync(decoy, path);
+  plantLink(t, decoy, path); // KWB-08: Windows has no O_NOFOLLOW, so this once followed the link there.
   await assert.rejects(f.service.list(desktop, { project_id: PROJECT }), /symlink/);
   await assert.rejects(setSecret(f.service), /symlink|not a regular file/);
 });

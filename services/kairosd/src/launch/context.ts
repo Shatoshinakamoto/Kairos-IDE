@@ -1,10 +1,12 @@
 // Read the daemon-held context service's scopes, then use the same pure selector as the token harness.
 // Failures propagate to the pipeline's empty-block-and-warning fallback; capture never gates launch.
 import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import {
   assertId,
+  leavesRoot,
+  openNoFollow,
   readScopeFactLines,
   selectHierarchicalLaunchContext,
   selectLaunchContext,
@@ -30,12 +32,15 @@ async function scopeFile(support: string, scope: ScopeFile["scope"], target: str
   const path = join(support, ...parts);
   const file = { scope, target_id: target, path, lines: [] as string[] };
   try {
-    // Check each directory and use O_NOFOLLOW for the leaf. Scope data must not follow symlinks.
+    // Check each directory and open the leaf without following it. Scope data must not follow symlinks: what
+    // is read here goes to an AI provider with the launch.
     for (let i = 0; i < parts.length; i += 1) {
       const dir = await lstat(join(support, ...parts.slice(0, i)));
       if (dir.isSymbolicLink() || !dir.isDirectory()) throw new Error("context scope has an unsafe directory");
     }
-    const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    // SECURITY: the walk above cannot see every junction of Windows (CWE-59).
+    if (await leavesRoot(support, dirname(path))) throw new Error("context scope leads outside the support folder");
+    const handle = await openNoFollow(path, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
       if (!(await handle.stat()).isFile()) throw new Error("context data is not a regular file");
       file.lines = (await handle.readFile("utf8")).split(/\r?\n/);

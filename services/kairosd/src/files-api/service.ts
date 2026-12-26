@@ -16,7 +16,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { constants, type Dirent, type Stats } from "node:fs";
 import { link, lstat, open, readdir, realpath, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { PROJECT_ID_PATTERN as ID_PATTERN } from "@kairos/context";
+import { openNoFollow, PROJECT_ID_PATTERN as ID_PATTERN } from "@kairos/context";
 import { isAppProject } from "@kairos/domain/project-rules";
 import { inputHash, kspError, KSP_LIMITS, type KspErr, type Role } from "@kairos/ksp/ksp";
 import type { Git } from "@kairos/git";
@@ -273,7 +273,7 @@ function ioFailure(error: unknown, what: string): never {
 
 /** Opens a resolved real path for reading and confirms it is still the file resolution found. */
 async function openChecked(path: string, display: string) {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const handle = await openNoFollow(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) return invalid(`"${display}" is not a regular file`, { path: display });

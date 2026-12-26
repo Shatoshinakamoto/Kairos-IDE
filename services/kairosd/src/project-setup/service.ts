@@ -9,8 +9,9 @@
 // Every process runs through `Runner`, so tests stub `gh` and `git` (Focus Queue's ProcessRunning).
 import { execFile } from "node:child_process";
 import { constants as FS, lstatSync, realpathSync } from "node:fs";
-import { access, lstat, mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { openNoFollow } from "@kairos/context";
 import { GITHUB_LOGIN as LOGIN, githubRepositoryName, githubSignInCommand, normalizeRemote, PROJECT_SETUP_MESSAGES, TASK_PREFIX_INPUT } from "@kairos/domain";
 import { Gh, gitChildEnvironment } from "@kairos/git";
 
@@ -482,7 +483,7 @@ export function existingDirectory(path: string): string {
 
 /** Focus Queue's SafeFileRead without following a symlink: at most `limit` bytes, else throws. */
 async function readLimited(path: string, limit: number): Promise<Buffer> {
-  const handle = await open(path, FS.O_RDONLY | FS.O_NOFOLLOW);
+  const handle = await openNoFollow(path, FS.O_RDONLY);
   try {
     const info = await handle.stat();
     if (!info.isFile()) throw new Error("not a regular file");
