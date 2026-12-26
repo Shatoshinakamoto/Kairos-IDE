@@ -479,7 +479,8 @@ test("M4-C9: the 65th connection gets E_LIMIT_CONNECTIONS and a close, in 50 of 
 
 test("M4 section 4.4: a mutation while recovering is E_NOT_READY (retryable) and reads still work", opts, async (t) => {
   const support = tempSupport(t);
-  startReady(t, support, ["--test-hold-recovering-ms", "1500"]).catch(() => {});
+  const started = startReady(t, support, ["--test-hold-recovering-ms", "1500"]);
+  started.catch(() => {}); // awaited at the end
   let c;
   for (;;) {
     try {
@@ -495,7 +496,11 @@ test("M4 section 4.4: a mutation while recovering is E_NOT_READY (retryable) and
     assert.equal(res.error?.code, "E_NOT_READY", type);
     assert.equal(res.error.retryable, true);
   }
-  assert.equal((await c.request("project.list", { cursor: null, limit: 1 })).ok, true);
-  assert.equal((await c.request("session.list", {})).ok, true);
+  // The first read waits for the storage, and a new database makes all its tables then. That takes longer than a
+  // request's usual 5 s on a slow Windows disk; the test asks if a read is answered, not how fast the storage opens.
+  const slow = process.platform === "win32" ? { timeoutMs: 60_000 } : {};
+  assert.equal((await c.request("project.list", { cursor: null, limit: 1 }, slow)).ok, true);
+  assert.equal((await c.request("session.list", {}, slow)).ok, true);
   noViolations(c);
+  await started; // or its loop would look for the removed kairosd until its time limit, long after the test
 });
