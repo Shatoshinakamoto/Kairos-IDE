@@ -407,8 +407,9 @@ mod tests {
     #[test]
     fn mobile_navigation_allows_only_the_app_origin_and_srcdoc_frames() {
         let origins = app_origins(false, None);
-        for allowed in ["tauri://localhost/index.html", "about:srcdoc"] {
-            assert!(mobile_may_navigate(&Url::parse(allowed).unwrap(), &origins), "{allowed} must load");
+        // Windows serves the app under http://tauri.localhost, the others under tauri://localhost.
+        for allowed in [format!("{}/index.html", bundled_origin()), "about:srcdoc".into()] {
+            assert!(mobile_may_navigate(&Url::parse(&allowed).unwrap(), &origins), "{allowed} must load");
         }
         for refused in ["about:blank", "about:srcdoc?x", "https://example.com/", "tauri://localhost.evil.example/", "data:text/html,x"] {
             assert!(!mobile_may_navigate(&Url::parse(refused).unwrap(), &origins), "{refused} must be refused");
