@@ -4,9 +4,10 @@
 // reads them. It names each job's task and agent, and estimates times from past runs: the median of
 // the same job's last runs, else of runs of its kind, else nothing (the client then says so).
 // BuildWatch pushes a schedule.updated event when the set of jobs changes, so the app never polls.
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, watch, type FSWatcher } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, type FSWatcher } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
+import { watchFolder } from "@kairos/context";
 import { UNIX_FOLDER } from "@kairos/domain/fork-identity";
 
 const LOCK = "ci-local.lock";
@@ -226,6 +227,7 @@ export function createBuildSource(o: BuildSourceOptions): BuildSource {
   let dirWatcher: FSWatcher | null = null;
   let queueWatcher: FSWatcher | null = null;
   let closed = false;
+  let started = false;
   const settling = new Set<NodeJS.Timeout>();
 
   const soon = (): void => {
@@ -235,8 +237,12 @@ export function createBuildSource(o: BuildSourceOptions): BuildSource {
   };
   const watched = (path: string, onName: (name: string | null) => void): FSWatcher | null => {
     try {
-      const w = watch(path, { persistent: false }, (_event, name) => onName(name === null ? null : String(name)));
-      w.on("error", () => w.close());
+      // Closed by itself when the folder is deleted (CWE-835, see watch-folder.ts); look() then watches again.
+      const w: FSWatcher = watchFolder(path, { persistent: false }, (_event, name) => onName(name), () => {
+        if (queueWatcher === w) queueWatcher = null;
+        if (dirWatcher === w) dirWatcher = null;
+        soon();
+      });
       const settle = setTimeout(() => { settling.delete(settle); look(); }, WATCH_SETTLE_MS);
       settle.unref();
       settling.add(settle);
@@ -245,14 +251,21 @@ export function createBuildSource(o: BuildSourceOptions): BuildSource {
   };
   const look = (): void => {
     if (closed) return;
-    if (queueWatcher === null && existsSync(join(o.dir, QUEUE))) queueWatcher = watched(join(o.dir, QUEUE), soon);
+    if (o.watch !== false) {
+      // The folder also holds every job's logs: only the lock and the queue matter here.
+      if (started && dirWatcher === null && existsSync(o.dir)) dirWatcher = watched(o.dir, (name) => { if (name === null || name.startsWith(LOCK)) soon(); });
+      const there = existsSync(join(o.dir, QUEUE));
+      if (queueWatcher !== null && !there) { queueWatcher.close(); queueWatcher = null; }
+      if (queueWatcher === null && there) queueWatcher = watched(join(o.dir, QUEUE), soon);
+    }
     const q = queue();
     const next = signature(q);
     const changed = next !== last;
     last = next;
     if (recheck !== null) clearTimeout(recheck);
     recheck = null;
-    if (o.watch !== false && (q.running !== null || q.waiting.length > 0)) {
+    // Also while the folder itself is missing, or nothing would ever notice that it is back.
+    if (o.watch !== false && (q.running !== null || q.waiting.length > 0 || (started && dirWatcher === null))) {
       recheck = setTimeout(look, BUILD_RECHECK_MS);
       recheck.unref();
     }
@@ -271,9 +284,8 @@ export function createBuildSource(o: BuildSourceOptions): BuildSource {
     check: look,
     start() {
       last = signature(queue());
-      if (o.watch === false || !existsSync(o.dir)) return;
-      // The folder also holds every job's logs: only the lock and the queue matter here.
-      dirWatcher = watched(o.dir, (name) => { if (name === null || name.startsWith(LOCK)) soon(); });
+      if (o.watch === false) return;
+      started = true;
       look();
     },
     close() {

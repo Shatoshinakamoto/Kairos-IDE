@@ -1,6 +1,7 @@
 // KAI-246: the heavy-build queue as the Schedule reads it: who runs each job and why, the order,
 // times estimated from past runs, dead jobs left out, the change event, and a drain's place in line.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -141,6 +142,38 @@ test("the watcher reports a job that queues, starts and ends", async (t) => {
   await reaches(2);
   c.free();
   await reaches(3);
+});
+
+test("a queue folder that is deleted and made again is watched again", async (t) => {
+  const c = cache(t);
+  let changes = 0;
+  const source = createBuildSource({ dir: c.dir, owners: async () => NOBODY, changed: () => { changes += 1; }, isAlive: () => true });
+  c.closeWith(() => source.close());
+  source.start();
+  const reaches = async (n) => { for (let i = 0; i < 100 && changes < n; i += 1) await new Promise((r) => setTimeout(r, 50)); assert.equal(changes, n); };
+  c.wait(1, ticket("probe", 10, NOW));
+  await reaches(1);
+  rmSync(join(c.dir, "ci-local.lock.queue"), { recursive: true });
+  source.check();
+  await reaches(2);
+  // Windows can keep the old folder's name taken until the last handle on it is closed, which takes an event.
+  for (let i = 0; ; i += 1) {
+    try { mkdirSync(join(c.dir, "ci-local.lock.queue")); break; }
+    catch (error) { if (i === 100) throw error; await new Promise((r) => setTimeout(r, 50)); }
+  }
+  c.wait(2, ticket("again", 12, NOW));
+  await reaches(3);
+});
+
+// Windows keeps reporting a watched folder that was deleted, and the process then never ends (watch-folder.ts).
+test("a process whose watched queue folder was deleted ends by itself", (t) => {
+  const c = cache(t);
+  const script = `import { rmSync } from "node:fs"; import { createBuildSource } from ${JSON.stringify(new URL("../dist/schedule/builds.js", import.meta.url).href)};
+    createBuildSource({ dir: ${JSON.stringify(c.dir)}, owners: async () => ({ agents: [], tasks: [] }) }).start();
+    setTimeout(() => rmSync(${JSON.stringify(join(c.dir, "ci-local.lock.queue"))}, { recursive: true }), 300);
+    setTimeout(() => {}, 1500);`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 30_000 });
+  assert.deepEqual([run.error, run.status], [undefined, 0], run.stderr);
 });
 
 test("install.status says a queued drain waits, and for what", async (t) => {

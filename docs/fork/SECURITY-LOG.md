@@ -23,6 +23,17 @@ Newest first. This page belongs to an unofficial fork that is not affiliated wit
 - **Limits:** hard links are not covered on any system. For folder links by volume number, the real path of the folders for tasks, projects and scopes is checked. The folder `user` and the private folders directly in the support folder are not; making a link there needs your own rights
 - **Verification:** `node --test packages/context/test/open-no-follow.test.mjs packages/domain/test/open-no-follow.test.mjs` on Linux, also in the way that Windows takes. Wine cannot make links, so the real links are open for the next run on a PC
 
+## 2026-12-26 — A deleted folder no longer keeps a processor core busy (KWB-08)
+
+- **Type:** patch
+- **CVE / CWE / advisory:** none of this program; CWE-835, CWE-400. The behaviour is in libuv, which Node uses (reported in nodejs/node issue 61398)
+- **Severity:** not scored, found by a test run on a real PC, before any release
+- **Affected:** all four places that watch a folder: `services/kairosd/src/schedule/builds.ts`, `services/kairosd/src/ksp/status-drivers.ts`, `services/kairosd/src/sync/files/service.ts`, `packages/context/src/files/service.ts`
+- **What changed:** on Windows, watching a folder that is then deleted reports the folder itself without end and raises no error. The services then used a full core until they ended. All four places now watch through `packages/context/src/watch-folder.ts`, which closes the watcher at the first such report, and each watches again when its folder is back
+- **Why it is secure now:** the loop is ended inside the first report, also when the folder was made again at once. Nothing is read from a folder that is reported as deleted
+- **Verification:** `packages/context/test/watch-folder.test.mjs` with a stand-in for Windows, and on Windows with real folders (not yet run there); two tests in `services/kairosd/test/builds.test.mjs`. All 242 test files of the context package and the services ran on Linux: 3 fail there with and without the change
+- **Still open:** a watched folder that is moved within its drive reports nothing, on Windows as before
+
 ## 2026-12-26 — Paths and names are checked by the rules of Windows (KWB-08)
 
 - **Type:** patch

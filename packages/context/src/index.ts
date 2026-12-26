@@ -1,6 +1,7 @@
 export const packageName = "@kairos/context";
 
 export { isSameFile, leavesRoot, openNoFollow } from "./open-no-follow.js";
+export { watchFolder, type WatchFolderDeps } from "./watch-folder.js";
 export * from "./placement/types.js";
 export * from "./placement/rules.js";
 export * from "./placement/pipeline.js";

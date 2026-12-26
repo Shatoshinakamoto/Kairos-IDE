@@ -10,8 +10,9 @@
 // generation's `head_seq` goes to the sink, which annotates activity only for agents whose best
 // unexpired source is `process`. Neither source ever sets a state on its own authority: the
 // sink ranks their observations like any other.
-import { watch, type FSWatcher } from "node:fs";
+import type { watch, FSWatcher } from "node:fs";
 import { dirname } from "node:path";
+import { watchFolder } from "@kairos/context";
 import type { Observation } from "@kairos/domain";
 import type { ManifestEntry, ProviderAdapter, TranscriptContext, TranscriptReader, TranscriptSource, TranscriptPrompt } from "@kairos/providers";
 import type { GenerationKey } from "./observations.js";
@@ -149,15 +150,15 @@ export class TranscriptDriver {
       const recursive = tail.source.watchRecursive === true && tail.reader !== null && dir === want;
       if (tail.watching === dir && tail.watchingRecursive === recursive) return;
       try {
-        const watcher = (this.#options.watchFn ?? watch)(dir, { persistent: false, ...(recursive ? { recursive: true } : {}) }, () => this.#schedule(tail));
-        watcher.on("error", () => {
-          watcher.close();
+        // Closed by itself when the folder is deleted or the watcher fails. The next read (a hook, or the
+        // fallback timer) watches again. SECURITY: not read at once, so a dead folder cannot make a loop (CWE-835).
+        const watcher: FSWatcher = watchFolder(dir, { persistent: false, ...(recursive ? { recursive: true } : {}) }, () => this.#schedule(tail), () => {
           if (tail.watcher === watcher) {
             tail.watcher = null;
             tail.watching = null;
             tail.watchingRecursive = null;
           }
-        });
+        }, this.#options.watchFn === undefined ? {} : { watch: this.#options.watchFn });
         tail.watcher?.close();
         tail.watcher = watcher;
         tail.watching = dir;
