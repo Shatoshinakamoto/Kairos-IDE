@@ -162,6 +162,9 @@ async function scratchRepository(deps: ProjectWorkspaceDeps, project: ProjectRep
  * Worktrees of a user's repository inherit the trust the user gave that repository. A missing or
  * unreadable config is left alone (Claude's first-run onboarding owns it). Best effort. Claude
  * 2.1.332 matches a worktree to its main repository's entry, so the scratch repository is the key.
+ * On Windows a folder can stand there as `C:\a\b` and as `C:/a/b`. Which one Claude reads is not checked on a PC,
+ * so both are written and both count as an answer the user gave before (KWB-08).
+ * SECURITY: both spellings name the same folder, so nothing more is trusted.
  */
 export function ensureClaudeTrusted(directory: string, env: Record<string, string | undefined>): boolean {
   const configDir = env["CLAUDE_CONFIG_DIR"];
@@ -172,11 +175,12 @@ export function ensureClaudeTrusted(directory: string, env: Record<string, strin
   let path: string;
   try { path = realpathSync(directory); } catch { return false; }
   const projects = (typeof root["projects"] === "object" && root["projects"] !== null ? root["projects"] : {}) as Record<string, Record<string, unknown>>;
+  const spellings = (folder: string): string[] => (process.platform === "win32" ? [folder, folder.replaceAll("\\", "/")] : [folder]);
   for (let candidate = path; ; candidate = dirname(candidate)) {
-    if (projects[candidate]?.["hasTrustDialogAccepted"] === true) return false;
+    if (spellings(candidate).some((key) => projects[key]?.["hasTrustDialogAccepted"] === true)) return false;
     if (dirname(candidate) === candidate) break;
   }
-  projects[path] = { ...(projects[path] ?? {}), hasTrustDialogAccepted: true };
+  for (const key of spellings(path)) projects[key] = { ...(projects[key] ?? {}), hasTrustDialogAccepted: true };
   root["projects"] = projects;
   const temp = join(dirname(config), `.claude.json.kairos.${process.pid}.${Date.now()}`);
   try {

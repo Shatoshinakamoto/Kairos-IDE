@@ -13,7 +13,7 @@ import { codexBinding } from "../dist/launch/codex.js";
 import { kimiBinding } from "../dist/launch/kimi.js";
 import { permissionDefault, readCoreSettings, updateCoreSettings } from "../dist/core-agents/settings.js";
 import { removeFolder } from "../../../conformance/lib/system.mjs";
-import { nodeProgram } from "./fake-program.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 import { createBody, fakeHost, makePipeline, makeRepo, openLaunchStore, scratch, seedRepo } from "./launch-helpers.mjs";
 
 const run = promisify(execFile);
@@ -31,7 +31,7 @@ export async function providerPermissionsSanity(provider, { live = false } = {})
   try {
     const seeded = await seedRepo(store, makeRepo(files.dir));
     const host = fakeHost();
-    const binary = live ? null : nodeProgram(files.dir, provider, `console.log(${JSON.stringify(VERSION[provider])});\n`);
+    const binary = live ? null : fakeProgram(join(files.dir, provider), `console.log(${JSON.stringify(VERSION[provider])});\n`);
     if (!live && provider === "codex") {
       // Its own CODEX_HOME, so the test needs no installed Codex. Not in a temp folder, where the agent could write.
       const root = join(homedir(), "Library", "Caches", "kairos");

@@ -15,7 +15,7 @@ import {
 } from "../dist/usage-limits.js";
 import { startDaemon } from "../dist/daemon.js";
 import { removeFolder } from "../../../conformance/lib/system.mjs";
-import { nodeProgram } from "./fake-program.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 import { socketPath } from "./helpers.mjs";
 
 const CLAUDE_BODY = {
@@ -159,7 +159,8 @@ test("KAI-203: agy runs without a shell's API key, with no terminal, and reports
   const home = mkdtempSync(join(tmpdir(), "kai203-agy-"));
   t.after(() => removeFolder(home));
   assert.equal(await agyRunner({ HOME: home, PATH: "" }, [])(["usage"]), null, "not installed");
-  const agy = (source) => nodeProgram(join(home, ".local", "bin"), "agy", `const { GEMINI_API_KEY: key = "", AGY_ADC_AUTH: adc = "", AGY_CLI_DISABLE_AUTO_UPDATE: update = "", SSH_CONNECTION: ssh = "" } = process.env;\n${source}`);
+  mkdirSync(join(home, ".local", "bin"), { recursive: true });
+  const agy = (source) => fakeProgram(join(home, ".local", "bin", "agy"), `const { GEMINI_API_KEY: key = "", AGY_ADC_AUTH: adc = "", AGY_CLI_DISABLE_AUTO_UPDATE: update = "", SSH_CONNECTION: ssh = "" } = process.env;\n${source}`);
   // It waits for the end of its input, which comes at once: nobody can answer it.
   agy('process.stdin.on("data", (typed) => process.stdout.write(typed)).on("end", () => { console.log(`${process.argv.slice(2).join(" ")} key=${key} adc=${adc} update=${update}`); process.exitCode = 3; });');
   const r = await agyRunner({ HOME: home, PATH: "/usr/bin:/bin", GEMINI_API_KEY: "k", AGY_ADC_AUTH: "true" }, [])(["usage", "--json"]);

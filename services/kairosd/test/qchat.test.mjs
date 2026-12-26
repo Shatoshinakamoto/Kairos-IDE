@@ -20,7 +20,7 @@ import { callGatewayTool } from "../dist/qchat/copilot-gateway.js";
 import { directCommand } from "../dist/windows-command.js";
 import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 import { windowsCommand } from "../../../scripts/cli-runtime.mjs";
-import { nodeProgram } from "./fake-program.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 import { client, socketPath, tempSupport } from "./helpers.mjs";
 import { cmd } from "./remote-helpers.mjs";
 
@@ -209,7 +209,8 @@ async function code(promise) {
     assert.deepEqual(directCommand([raw`C:\rt\bin\kairos.cmd`, "task", text], seams), [raw`K:\node.exe`, raw`C:\rt\apps\cli\dist\main.js`, "task", text]);
     // The real thing, as this system starts it.
     const dir = scratch(t), source = "process.stdout.write(JSON.stringify([process.argv.slice(2), process.env.KAIROS_SUPPORT]));";
-    let kairos = nodeProgram(join(dir, "rt", "bin"), "kairos", source);
+    mkdirSync(join(dir, "rt", "bin"), { recursive: true });
+    let kairos = fakeProgram(join(dir, "rt", "bin", "kairos"), source);
     if (IS_WINDOWS) {
       mkdirSync(join(dir, "rt", "cli"));
       writeFileSync(join(dir, "rt", "cli", "main.cjs"), source);
@@ -1049,7 +1050,7 @@ async function code(promise) {
     const support = tempSupport(t);
     const bin = scratch(t);
     // Reads the prompt from stdin and answers with Claude's JSON envelope, naming the support folder it was given.
-    const fake = nodeProgram(bin, "claude", `let input = "";\nprocess.stdin.on("data", (d) => (input += d));\nprocess.stdin.on("end", () => {\n  const asked = input.includes("<queue-user-message>") ? "prompt ok" : "prompt missing";\n  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: asked + " · " + process.env.KAIROS_SUPPORT + " · " + process.argv.includes("dontAsk") }));\n});\n`);
+    const fake = fakeProgram(join(bin, "claude"), `let input = "";\nprocess.stdin.on("data", (d) => (input += d));\nprocess.stdin.on("end", () => {\n  const asked = input.includes("<queue-user-message>") ? "prompt ok" : "prompt missing";\n  process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: asked + " · " + process.env.KAIROS_SUPPORT + " · " + process.argv.includes("dontAsk") }));\n});\n`);
     const daemon = await startDaemon({ support, supportOverridden: true, version: "test", strictKsp: true, testNoContextWatch: true, echo: () => {}, testReports: { timers: false, resultsRoot: null }, testSchedules: { timers: false },
       testQChat: { timers: false, resolve: (name) => (name === "claude" ? fake : null) } });
     // Stopped here, not in t.after: tempSupport's cleanup removes the folder first, and kairosd traces as it stops.
