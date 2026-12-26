@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -26,6 +26,7 @@ import { FQ_IMPORT_HANDLER_MODULE } from "../dist/development/fq-storage.js";
 import { MACHINE, TEST_MODULE, meta } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { GIT_PATH, makeRepo } from "../../../packages/git/test/helpers.mjs";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 
 const FIXTURE = new URL("./fixtures/fq-support/", import.meta.url);
 const MODULES = [DOMAIN_HANDLER_MODULE, TEST_MODULE, DEVELOPMENT_HANDLER_MODULE, FQ_IMPORT_HANDLER_MODULE];
@@ -58,7 +59,7 @@ async function setup(t) {
   const service = createFqImportService({ support, fqSupport: fq, store, storage, machineId: MACHINE, openRehearsal: open, gitPath: GIT_PATH });
   t.after(async () => {
     await storage.close();
-    rmSync(dir, { recursive: true, force: true });
+    removeFolder(dir);
   });
   const all = (sql, ...params) => storage.query("test.all", { sql, params });
   const run = async (name, args) => (await storage.command(name, args, meta(name, args))).result;
@@ -151,7 +152,7 @@ test("the import stages Focus Queue's process, tasks and documents exactly, and 
   assert.equal(staged.steward.ranAt, "2026-12-01T07:00:00.125Z");
   assert.equal(staged.moduleReviewOrder, "sequential");
   assert.deepEqual(staged.artifactNames, { "technical-design.md": "technical-design-master-plan.md" });
-  assert.equal((statSync(join(support, "projects", id, "development.json")).mode & 0o777), 0o600);
+  if (!IS_WINDOWS) assert.equal((statSync(join(support, "projects", id, "development.json")).mode & 0o777), 0o600); // Windows has no file modes: the support folder's access list keeps other accounts out (windows-acl.ts).
 
   // Tasks: same key, title, summary (cut at 2,000), status (review → qa) and priority.
   const tasks = await all("SELECT key, title, summary, status, priority FROM tasks WHERE project_id = ? ORDER BY key", id);

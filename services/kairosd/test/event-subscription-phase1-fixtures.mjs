@@ -1,6 +1,6 @@
 // Private real-storage/Unix-socket fixtures only. No provider, terminal host or production DB.
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import { registerIdentity, storageIdentitySource } from "../dist/ksp/identity.js
 import { storageIdentity } from "../dist/identity/index.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { openIdentityStore } from "./identity-helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 // A negative control inside the real writer transaction, not a seeded/offline DB mutation.
 export const handlers = {
@@ -72,7 +73,7 @@ export async function eventEndpoint(t, limits = {}) {
     net = createServer((socket) => server.accept(socket));
     await new Promise((resolve, reject) => { net.once("error", reject); net.listen(socketPath, resolve); });
   }
-  t.after(async () => { try { await stop(); } finally { rmSync(support, { recursive: true, force: true }); } });
+  t.after(async () => { try { await stop(); } finally { removeFolder(support); } });
   await start();
   return { get store() { return store; }, get hub() { return hub; }, get pageReads() { return pageReads; },
     async connect(capabilities = ["event.push"], role = "desktop") {

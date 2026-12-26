@@ -117,10 +117,11 @@ export function readHistory(dir: string): PastRun[] {
 }
 
 const TASK_PREFIX = /^([A-Z][A-Z0-9]{1,9}-\d+)\b[\s:]*/;
-const AGENT_WORKTREE = /\/agents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/;
+// A job's folder comes with "\" on Windows.
+const AGENT_WORKTREE = /[\\/]agents[\\/]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[\\/]|$)/;
 const label = (t: BuildTicket): string => t.job ?? (t.commit === undefined ? "Heavy job" : `ci:local ${t.commit.slice(0, 8)}`);
 /** The task a label names ("KAI-236 ios build d634d9f"), else the one its worktree folder names. */
-export const taskKeyOf = (t: BuildTicket): string | null => TASK_PREFIX.exec(label(t))?.[1] ?? /\/\.worktrees\/([a-z][a-z0-9]{1,9}-\d+)\//.exec(t.cwd ?? "")?.[1]?.toUpperCase() ?? null;
+export const taskKeyOf = (t: BuildTicket): string | null => TASK_PREFIX.exec(label(t))?.[1] ?? /[\\/]\.worktrees[\\/]([a-z][a-z0-9]{1,9}-\d+)[\\/]/.exec(t.cwd ?? "")?.[1]?.toUpperCase() ?? null;
 export const agentIdOf = (t: BuildTicket): string | null => AGENT_WORKTREE.exec(t.cwd ?? "")?.[1] ?? null;
 
 export function kindOf(t: BuildTicket): BuildKind {

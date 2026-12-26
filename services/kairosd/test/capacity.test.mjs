@@ -2,7 +2,7 @@
 // and Linux output, the monitor turns tick counters into a CPU fraction and a trend and shares
 // young samples, and one round trip through a strict in-process kairosd reads this machine.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,6 +10,7 @@ import { ksp } from "@kairos/ksp";
 import { CapacityMonitor, cpuFraction, cpuTicks, memoryFraction, parseMeminfo, parseSwapUsage, parseVmStat, registerCapacity } from "../dist/capacity.js";
 import { startDaemon } from "../dist/daemon.js";
 import { socketPath } from "./helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
 Pages free:                                     3113.
@@ -80,7 +81,7 @@ test("capacity.get answers this machine's load through a strict kairosd", { time
   const support = join(dir, "s");
   const daemon = await startDaemon({ support, supportOverridden: true, version: "test", strictKsp: true, testNoContextWatch: true, echo: () => {} });
   const c = await ksp.KspClient.connect(socketPath(support), { strict: true });
-  t.after(async () => { c.close(); daemon.stop(); await daemon.stopped; rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { c.close(); daemon.stop(); await daemon.stopped; removeFolder(dir); });
   const hello = await c.hello({ token: readFileSync(join(support, "run", "ksp.token"), "utf8"), role: "desktop", capabilities: [] });
   assert.equal(hello.ok, true, JSON.stringify(hello.error));
   const response = await c.request("capacity.get", { max_age_ms: 0 });

@@ -3,7 +3,7 @@
 // C1 draft put/get/clear and draft_revision in watch; C2 the browser page and its API; C3 a
 // draft another surface saved; C4 project scope; C5 the frame CSP, token binding, and the bind.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,6 +15,7 @@ import { startDaemon } from "../dist/daemon.js";
 import { client, socketPath } from "./helpers.mjs";
 import { seedIdentityStore } from "./identity-store.mjs";
 import { HEADERS, cmd, fakeAdapter, http as gatewayHttp, ownSupport, pairDevice, remoteSocket, webDir } from "./remote-helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const opts = { timeout: 90_000 };
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -55,7 +56,7 @@ async function boot(t, { tasks = 2 } = {}) {
     desk.close();
     daemon.stop();
     await daemon.stopped;
-    rmSync(dirname(support), { recursive: true, force: true });
+    removeFolder(dirname(support));
   });
   const raw = (type, body, ms) => desk.request(type, body, ms === undefined ? {} : { timeoutMs: ms });
   const call = async (type, body, ms) => {
@@ -236,7 +237,7 @@ test("KAI-119 C2/C5: canvas.browser serves the editor on 127.0.0.1; the API runs
 
 test("KAI-119 C5: tokens are 256-bit, hashed at rest, bound to one canvas and kind, expire, and survive a restart", async (t) => {
   const support = mkdtempSync(join(tmpdir(), "canvas-tokens-"));
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   let now = 1_800_000_000_000;
   const tokens = new CanvasTokens(support, () => now);
   const task = { id: "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708191", key: "CAN-1" };
@@ -260,7 +261,7 @@ test("KAI-119 C5: tokens are 256-bit, hashed at rest, bound to one canvas and ki
 
 test("KAI-119 C5: the browser server binds 127.0.0.1 only and keeps its recorded port", async (t) => {
   const support = mkdtempSync(join(tmpdir(), "canvas-bind-"));
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   const service = { serveFrame: async () => ({ status: 404, headers: {}, body: "" }), browserSession: async () => null };
   const first = new CanvasBrowserServer({ support, service, dispatch: async () => ({ ok: true, body: {} }) });
   const origin = await first.ensure();

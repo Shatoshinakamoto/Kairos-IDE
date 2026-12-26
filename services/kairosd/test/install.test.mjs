@@ -3,7 +3,7 @@
 // records its arguments) stands in for the real scripts, so no launchd job is ever registered.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,6 +12,7 @@ import { uuidv7 } from "@kairos/storage";
 import { InstallMonitor, canonicalRepository, newestDrainLog, owedFrom, runtimeCli } from "../dist/install.js";
 import { startDaemon } from "../dist/daemon.js";
 import { socketPath } from "./helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const OLD = "a".repeat(40);
 
@@ -60,7 +61,7 @@ test("the canonical checkout is the newest installed receipt's repository; the n
     const owed = owedFrom({ target: "f".repeat(40), drain_owed: true, last_drain: null, drain: null }, "/r", "t");
     assert.equal(owed.drain_owed, false);
     assert.match(owed.note, /unknown/);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { removeFolder(dir); }
 });
 
 test("install.status and install.drain round-trip through a strict kairosd", { timeout: 90_000 }, async (t) => {
@@ -70,7 +71,7 @@ test("install.status and install.drain round-trip through a strict kairosd", { t
   const monitor = new InstallMonitor({ support, home: dir, jobRunning: async () => running, cli: "/rt/bin/kairos" });
   const daemon = await startDaemon({ support: join(dir, "kd"), supportOverridden: true, version: "test", strictKsp: true, testNoContextWatch: true, echo: () => {}, testInstall: monitor });
   const c = await ksp.KspClient.connect(socketPath(join(dir, "kd")), { strict: true });
-  t.after(async () => { c.close(); daemon.stop(); await daemon.stopped; rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { c.close(); daemon.stop(); await daemon.stopped; removeFolder(dir); });
   const hello = await c.hello({ token: readFileSync(join(dir, "kd", "run", "ksp.token"), "utf8"), role: "desktop", capabilities: [] });
   assert.equal(hello.ok, true, JSON.stringify(hello.error));
 
@@ -116,5 +117,5 @@ test("install.drain refuses when nothing is owed or the checkout is unknown", { 
     writeFileSync(join(runtime, "manifest.json"), "{}"); writeFileSync(join(runtime, "bin", "kairos"), "");
     assert.equal(runtimeCli(join(runtime, "node_modules/@kairos/kairosd/dist")), join(runtime, "bin", "kairos"));
     assert.equal(runtimeCli(join(dir, "repo", "scripts")), null);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { removeFolder(dir); }
 });

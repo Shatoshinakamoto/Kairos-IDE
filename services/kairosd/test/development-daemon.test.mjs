@@ -10,6 +10,7 @@ import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { openReaderDatabase } from "../../../packages/storage/dist/open.js";
 import { socketPath, startReady, tempSupport } from "./helpers.mjs";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -47,7 +48,7 @@ test("development.get and development.mutate work end to end against kairosd", {
   assert.equal(enabled.process.currentPhase, "planning");
   assert.equal(enabled.receipt.type, "development.mutate");
   assert.equal(enabled.receipt.replayed, false);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) assert.equal(statSync(file).mode & 0o777, 0o600); // Windows has no file modes: the support folder's access list keeps other accounts out (windows-acl.ts).
   assert.equal(JSON.parse(readFileSync(file, "utf8")).enabled, true);
 
   // Replay: the same command_id answers the same result, replayed, and writes nothing more.
@@ -202,13 +203,13 @@ test("integration: the project wizard writes development.json through lane 1's s
   t.after(() => c.close());
   await c.hello({ token, role: "desktop", capabilities: [] });
   const parent = realpathSync(mkdtempSync(join(tmpdir(), "kd-wizard-")));
-  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  t.after(() => removeFolder(parent));
   const draft = { ...DRAFT_DEFAULTS, project_id: uuidv7(), folder_mode: "new", folder_path: parent, new_folder_name: "Wizard app", name: "Wizard app",
     task_prefix: "WIZ", purpose: "Try the process.", enable_development_process: true, planning_guidelines: true };
   const done = await c.request("project.setup", { command_id: uuidv7(), draft });
   assert.equal(done.ok, true, JSON.stringify(done).slice(0, 600));
   const file = join(done.body.project_dir, "development.json");
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) assert.equal(statSync(file).mode & 0o777, 0o600);
   // Lane 1's canonical encoding (sorted keys), not the stand-in's insertion order.
   const text = readFileSync(file, "utf8");
   const keys = Object.keys(JSON.parse(text));

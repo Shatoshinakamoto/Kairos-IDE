@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { discoverModuleFiles, primaryModuleFolder, resolveModuleFile } from "../dist/development/module-files.js";
+import { leavesFolder } from "../dist/development/tools/files.js";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "kd-modfiles-"));
@@ -86,6 +87,17 @@ test("registeredModuleFileResolves: a registered module's file resolves to the r
   assert.equal(await resolve("../m1-core.md"), null);
   assert.equal(await resolve("/etc/hosts"), null);
   assert.equal(await resolve(null), null);
+  // KWB-08: Windows also takes "\\" between folders. Nothing of that name exists on other systems.
+  f.write("# M1: Outside\n", "outside.md", dirname(f.projectDir));
+  assert.equal(await resolve("..\\outside.md"), null);
+  assert.equal(await resolve("modules\\..\\..\\outside.md"), null);
+});
+
+test("a name from the development record that leaves its folder is refused in both ways of writing it", () => {
+  for (const name of ["../x", "modules/../../x", "/etc/hosts", ".."]) for (const platform of ["linux", "darwin", "win32"]) assert.equal(leavesFolder(name, platform), true, `${name} ${platform}`);
+  for (const name of ["..\\x", "modules\\..\\..\\x", "C:\\Users\\x", "\\\\server\\share\\x", "\\x"]) assert.equal(leavesFolder(name, "win32"), true, name);
+  for (const name of ["plan.md", "modules/m1.md", "..plan.md", "a..b/c.md"]) for (const platform of ["linux", "win32"]) assert.equal(leavesFolder(name, platform), false, `${name} ${platform}`);
+  assert.equal(leavesFolder("odd\\..\\name.md", "linux"), false, "on other systems that is one file name");
 });
 
 test("trackModuleFile (discovery): tracked files report the module that tracks them", async (t) => {

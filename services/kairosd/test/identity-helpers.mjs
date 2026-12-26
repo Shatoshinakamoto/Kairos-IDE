@@ -2,13 +2,14 @@
 // opens the real storage workers on a private support directory, with the shipped migrations,
 // @kairos/domain's handler module, and the test module beside it. Nothing here opens SQLite.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { DOMAIN_HANDLER_MODULE } from "@kairos/domain";
 import { openStorage } from "@kairos/storage";
 import { migrationsWithPending } from "./migrations-pending.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 export const TEST_MODULE = new URL("./fixtures/identity-handlers.mjs", import.meta.url).href;
 export const MACHINE = "machine-test";
@@ -59,7 +60,7 @@ export async function openIdentityStore({ migrationsDir, modules = [], supportDi
     /** `keep: true` leaves the support directory, so a reopen with `supportDir` is a coordinator restart. */
     async close({ keep = false } = {}) {
       await storage.close();
-      if (!keep) rmSync(dir, { recursive: true, force: true });
+      if (!keep) removeFolder(dir);
     },
   };
   return store;

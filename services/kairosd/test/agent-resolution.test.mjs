@@ -5,7 +5,7 @@
 // an unchanged value is a receipted no-op, and null reopens. A relaunch or resume that starts a
 // new session generation clears it with one agent.updated event (cause "relaunch").
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -17,6 +17,7 @@ import { registerIdentity, storageIdentitySource } from "../dist/ksp/identity.js
 import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { openIdentityStore, seed, toRunning, trigger } from "./identity-helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const human = { role: "desktop", readonly: false, binding: null };
 const registry = ksp.kspRegistry();
@@ -52,7 +53,7 @@ test("migration 0019 adds open (null) resolution columns to existing agents, ref
   const shipped = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort();
   assert.ok(shipped.includes(MIGRATION), `${MIGRATION} ships in migrations/kairos`);
   const before = mkdtempSync(join(tmpdir(), "kairos-pre-0019-"));
-  t.after(() => rmSync(before, { recursive: true, force: true }));
+  t.after(() => removeFolder(before));
   for (const f of shipped.filter((name) => name < MIGRATION)) copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(before, f));
   const old = await openIdentityStore({ migrationsDir: before, modules: [LAUNCH_HANDLER_MODULE] });
   const { task } = await seed(old);
