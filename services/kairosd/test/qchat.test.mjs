@@ -1065,9 +1065,10 @@ async function code(promise) {
     };
     const projectId = ok(await c.request("project.create", cmd({ name: "QChat wire" }))).project_id;
     const first = ok(await c.request("qchat.get", {}));
-    assert.equal(first.active_tab_id, "orchestrator", "a new QChat opens on the Orchestrator");
-    assert.equal(first.mode, "orchestrator");
-    assert.equal(first.model, "claude-opus-5-5");
+    // KWB-18: the Orchestrator is switched off on Windows, so its tab is not shown and a new QChat opens on the assistant.
+    assert.equal(first.active_tab_id, IS_WINDOWS ? "main" : "orchestrator", "a new QChat opens on the Orchestrator");
+    assert.equal(first.mode, IS_WINDOWS ? "assistant" : "orchestrator");
+    assert.equal(first.model, IS_WINDOWS ? "claude-sonnet-5" : "claude-opus-5-5");
     assert.equal(first.orchestrator.watch, false);
     assert.equal(first.orchestrator.color, "#bf5af2");
     const main = ok(await c.request("qchat.get", { conversation: "tab:main" }));
@@ -1083,7 +1084,7 @@ async function code(promise) {
     }
     assert.equal(state.conversation.messages[1].text, `prompt ok · ${support} · true`);
     const created = ok(await c.request("qchat.tab.create", cmd({})));
-    assert.equal(created.tabs.length, 3);
+    assert.equal(created.tabs.length, IS_WINDOWS ? 2 : 3);
     ok(await c.request("qchat.get", { summary: true }));
     ok(await c.request("qchat.clear", cmd({ conversation: "tab:orchestrator", escalation_id: "esc-none" })));
     ok(await c.request("qchat.tab.select", cmd({ tab_id: "main" })));
@@ -1092,7 +1093,7 @@ async function code(promise) {
     ok(await c.request("qchat.tab.close", cmd({ tab_id: created.active_tab_id })));
     const missing = await c.request("qchat.send", cmd({ conversation: "task:NOPE-1", text: "hi" }));
     assert.equal(missing.ok, false);
-    assert.equal(missing.error.code, "E_NOT_FOUND");
+    assert.equal(missing.error.code, IS_WINDOWS ? "E_REFUSED" : "E_NOT_FOUND"); // A task's chat is the Orchestrator's.
   } finally {
     c?.close();
     daemon.stop();

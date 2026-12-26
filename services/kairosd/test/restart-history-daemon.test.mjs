@@ -7,8 +7,8 @@
 // network. Needs a recording kairos-pty (KAI-159 lane 3); an older KAIROS_PTY_BIN skips.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
@@ -16,7 +16,8 @@ import { uuidv7 } from "@kairos/storage";
 import { openReaderDatabase } from "../../../packages/storage/dist/open.js";
 import { startDaemon } from "../dist/daemon.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
-import { removeFolder } from "../../../conformance/lib/system.mjs";
+import { IS_WINDOWS, processName, removeFolder } from "../../../conformance/lib/system.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { cacheScratch, socketPath } from "./helpers.mjs";
@@ -31,6 +32,8 @@ const recordingHost = (() => {
 const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (error) { if (error.code === "ESRCH") return false; throw error; }
 };
+// Codex runs a hook's command in the system's shell: sh, on Windows PowerShell (codexHookShell in packages/providers).
+const HOOK_SHELL = IS_WINDOWS ? [join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-Command"] : ["/bin/sh", "-c"];
 const inspect = (pid, descriptor) => spawnSync("lsof", ["-a", "-p", String(pid), "-d", descriptor, "-Fn"], { encoding: "utf8" }).stdout;
 async function stopOwned(pid, verify) {
   if (!pid || !alive(pid)) return;
@@ -69,8 +72,11 @@ test("a resumed generation's seeded history never decides its hook health", { ti
     reader?.close();
     client?.close();
     if (daemon) { daemon.stop(); await daemon.stopped; }
-    for (const pid of hosts) await stopOwned(pid, () => assert.ok(inspect(pid, "txt").split("\n").includes(`n${reviewedHost}`), "host executable identity changed; refusing cleanup"));
-    for (const name of existsSync(pidDir) ? spawnSync("/bin/ls", [pidDir], { encoding: "utf8" }).stdout.split("\n").filter(Boolean) : []) {
+    // lsof names the running file. Windows has no lsof; the program's name has to do there.
+    const isHost = (pid) => (IS_WINDOWS ? processName(pid) === basename(reviewedHost, ".exe") : inspect(pid, "txt").split("\n").includes(`n${reviewedHost}`));
+    for (const pid of hosts) await stopOwned(pid, () => assert.ok(isHost(pid), "host executable identity changed; refusing cleanup"));
+    // Windows has no lsof to prove whose process a number is, so nothing is stopped by number there: the end of the host closes its terminals, and that ends the agents.
+    for (const name of !IS_WINDOWS && existsSync(pidDir) ? readdirSync(pidDir) : []) {
       const pid = Number(readFileSync(join(pidDir, name), "utf8"));
       await stopOwned(pid, () => {
         const cwd = inspect(pid, "cwd").split("\n").find((line) => line.startsWith("n"))?.slice(1);
@@ -93,9 +99,7 @@ test("a resumed generation's seeded history never decides its hook health", { ti
   }
   const stages = join(files.dir, "stages.jsonl");
   const conversation = "0193a3c4-0000-7000-8000-0000000000b1";
-  const binary = join(files.dir, "codex-fixture");
-  writeFileSync(binary, `#!${process.execPath}
-import { spawn } from 'node:child_process';
+  const binary = fakeProgram(join(files.dir, "codex-fixture"), `import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { appendFileSync, writeFileSync } from 'node:fs';
 if (process.argv.includes('--version')) { console.log('codex-cli 0.165.0'); process.exit(0); }
@@ -109,7 +113,7 @@ process.on('SIGHUP', () => process.exit(129));
 const table = process.argv.find((arg) => arg.startsWith('hooks={'));
 const command = JSON.parse(table.match(/command=("(?:\\\\.|[^"\\\\])*")/)[1]);
 const hook = async (payload) => {
-  const child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const child = spawn(${JSON.stringify(HOOK_SHELL[0])}, [...${JSON.stringify(HOOK_SHELL.slice(1))}, command], { stdio: ['pipe', 'ignore', 'ignore'] });
   child.stdin.end(JSON.stringify(payload));
   await once(child, 'exit');
 };
@@ -119,7 +123,6 @@ else process.stdout.write('resumed and quiet\\r\\n');
 stage(resumed ? 'gen2_ready' : 'gen1_ready');
 setInterval(() => {}, 1000);
 `);
-  chmodSync(binary, 0o755);
   const codexHome = join(files.dir, "codex-home");
   mkdirSync(codexHome);
   const schema = migrationsWithPending();

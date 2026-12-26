@@ -111,13 +111,17 @@ test("migration 0033 trigger guards allow purge ONLY for guarded project_id", as
 
 test("full archive -> restore (with prefix collision) -> delete lifecycle", async (t) => {
   const support = tempSupport();
-  t.after(() => removeFolder(support));
+  // The database closes first: Windows cannot delete the folder while its files are open.
+  let store;
+  t.after(async () => {
+    await store?.close();
+    removeFolder(support);
+  });
   const externalRepo = mkdtempSync(join(tmpdir(), "kairos-external-repo-"));
   t.after(() => removeFolder(externalRepo));
   writeFileSync(join(externalRepo, "code.ts"), "export const keep = true;\n", "utf8");
 
-  const store = await openIdentityStore({ supportDir: support, modules: [PROJECT_LIFECYCLE_HANDLER_MODULE, SEED_MODULE] });
-  t.after(() => store.close());
+  store = await openIdentityStore({ supportDir: support, modules: [PROJECT_LIFECYCLE_HANDLER_MODULE, SEED_MODULE] });
   const { storage } = store;
 
   const exec = (sql, ...params) => storage.apply("test.exec", { sql, params });

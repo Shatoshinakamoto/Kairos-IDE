@@ -4,7 +4,7 @@
 // scrubbed (scrub.ts) before it is answered. The environment starts clean: never kairosd's own
 // tokens or socket, only PATH, HOME, USER, TMPDIR, TERM, LANG, LC_ALL, SHELL, plus the entries.
 import { spawn } from "node:child_process";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, win32 } from "node:path";
 
 /** Programs whose job is to print or copy their input or environment. */
 export const BLOCKED_PROGRAMS: ReadonlySet<string> = new Set([
@@ -33,7 +33,14 @@ const PREFIX_WORDS = new Set(["sudo", "command", "exec", "builtin", "nohup", "ti
 
 export type ExecCheck = { ok: true } | { ok: false; reason: string };
 
-const baseName = (program: string): string => program.slice(program.lastIndexOf("/") + 1);
+/**
+ * A program's name without its folders. Windows also separates folders with "\", adds an ending and ignores case (KWB-08).
+ * SECURITY: without that, `C:\tools\printenv.exe` passed the guard under a name that is not in the list (CWE-184).
+ */
+const baseName = (program: string): string =>
+  process.platform === "win32"
+    ? win32.basename(program).replace(/\.(?:exe|com|cmd|bat)$/i, "").toLowerCase()
+    : program.slice(program.lastIndexOf("/") + 1);
 
 /** The first program word of each simple command in a shell line. */
 function shellPrograms(script: string): string[] {

@@ -11,16 +11,17 @@
 // (the mid-turn one with the pause's note), and a pause right before a stop resumes at the next start.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { startDaemon } from "../dist/daemon.js";
-import { PAUSE_MID_TURN_NOTE } from "../dist/launch/restart.js";
+import { MID_TURN_NOTE, PAUSE_MID_TURN_NOTE } from "../dist/launch/restart.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
-import { removeFolder } from "../../../conformance/lib/system.mjs";
+import { IS_WINDOWS, processName, removeFolder } from "../../../conformance/lib/system.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { cacheScratch, socketPath } from "./helpers.mjs";
@@ -29,6 +30,8 @@ import { makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
 const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (error) { if (error.code === "ESRCH") return false; throw error; }
 };
+// Codex runs a hook's command in the system's shell: sh, on Windows PowerShell (codexHookShell in packages/providers).
+const HOOK_SHELL = IS_WINDOWS ? [join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-Command"] : ["/bin/sh", "-c"];
 const inspect = (pid, descriptor) => spawnSync("lsof", ["-a", "-p", String(pid), "-d", descriptor, "-Fn"], { encoding: "utf8" }).stdout;
 async function stopOwned(pid, verify, signals = ["SIGTERM", "SIGKILL"]) {
   if (!pid || !alive(pid)) return;
@@ -61,12 +64,15 @@ test("suspend for restart closes every agent safely; a simulated restart resumes
   const pidDir = join(files.dir, "pids");
   mkdirSync(pidDir);
   const reviewedHost = realpathSync(process.env.KAIROS_PTY_BIN);
-  const hostIdentity = (pid) => () => assert.ok(inspect(pid, "txt").split("\n").includes(`n${reviewedHost}`), "host executable identity changed; refusing cleanup");
+  // lsof names the running file. Windows has no lsof; the program's name has to do there.
+  const isHost = (pid) => (IS_WINDOWS ? processName(pid) === basename(reviewedHost, ".exe") : inspect(pid, "txt").split("\n").includes(`n${reviewedHost}`));
+  const hostIdentity = (pid) => () => assert.ok(isHost(pid), "host executable identity changed; refusing cleanup");
   t.after(async () => {
     client?.close();
     if (daemon) { daemon.stop(); await daemon.stopped; }
     for (const pid of hosts) await stopOwned(pid, hostIdentity(pid));
-    for (const name of existsSync(pidDir) ? spawnSync("/bin/ls", [pidDir], { encoding: "utf8" }).stdout.split("\n").filter(Boolean) : []) {
+    // Windows has no lsof to prove whose process a number is, so nothing is stopped by number there: the end of the host closes its terminals, and that ends the agents.
+    for (const name of !IS_WINDOWS && existsSync(pidDir) ? readdirSync(pidDir) : []) {
       const pid = Number(readFileSync(join(pidDir, name), "utf8"));
       await stopOwned(pid, () => {
         const cwd = inspect(pid, "cwd").split("\n").find((line) => line.startsWith("n"))?.slice(1);
@@ -88,12 +94,11 @@ test("suspend for restart closes every agent safely; a simulated restart resumes
     await store.close({ keep: true });
   }
   const stages = join(files.dir, "stages.jsonl");
-  const binary = join(files.dir, "codex-fixture");
   const codexHome = join(files.dir, "codex-home");
   mkdirSync(codexHome);
   // Each fixture names its own conversation in its Stop hook, so kairosd binds it (codex resume <id>).
-  writeFileSync(binary, `#!${process.execPath}
-import { spawn } from 'node:child_process';
+  const script = join(files.dir, "codex-fixture");
+  const binary = fakeProgram(script, `import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -120,7 +125,7 @@ else {
   const table = process.argv.find((arg) => arg.startsWith('hooks={'));
   const command = JSON.parse(table.match(/command=("(?:\\\\.|[^"\\\\])*")/)[1]);
   const hook = async (payload) => {
-    const child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'ignore', 'ignore'] });
+    const child = spawn(${JSON.stringify(HOOK_SHELL[0])}, [...${JSON.stringify(HOOK_SHELL.slice(1))}, command], { stdio: ['pipe', 'ignore', 'ignore'] });
     child.stdin.end(JSON.stringify(payload));
     await once(child, 'exit');
   };
@@ -155,8 +160,7 @@ else {
   }
 }
 `);
-  chmodSync(binary, 0o755);
-  const syntax = spawnSync(process.execPath, ["--check", binary], { encoding: "utf8" });
+  const syntax = spawnSync(process.execPath, ["--check", script], { encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
   const schema = migrationsWithPending();
   t.after(schema.cleanup);
@@ -261,7 +265,8 @@ else {
   assert.ok([...hosts].every((pid) => !first.has(pid)), "a new host was started for the resumes");
   // D5: only the agent that was mid-turn gets the note, once, after its TUI settled.
   const note = await until("the mid-turn note", async () => stageOf("survivor").find((e) => e.stage === "typed"), 60_000);
-  assert.equal(note.typed, "\u001b[200~A Mac restart interrupted your last turn; check what was running (tests, builds, git state) and continue.\u001b[201~\r");
+  assert.match(MID_TURN_NOTE, /^A (Mac|computer|PC) restart interrupted your last turn; check what was running \(tests, builds, git state\) and continue\.$/);
+  assert.equal(note.typed, `\u001b[200~${MID_TURN_NOTE}\u001b[201~\r`);
   assert.equal(stageOf("stubborn").some((e) => e.stage === "typed"), false, "an idle agent gets nothing");
   // A slot frees: the queue's next retry resumes the waiting agent.
   const ended = await client.request("session.terminate", { command_id: uuidv7(), session_id: stubborn.session_id, runtime_epoch: 2, grace_ms: 500 });
@@ -291,7 +296,7 @@ else {
   const quitsNoted = () => stageOf("quits").some((e) => e.stage === "typed" && e.typed.replaceAll("\u001b\u001b[200~/quit\u001b[201~\r", "") !== "");
   const shellAnswer = await client.request("session.create", {
     command_id: uuidv7(), task_id: task.task_id, agent_id: null, repository_id: repository.repository_id, provider: "generic",
-    provider_options: { argv: ["/bin/sh", "-c", "sleep 600"] }, cols: 80, rows: 24,
+    provider_options: { argv: IS_WINDOWS ? [process.env.ComSpec, "/d", "/k"] : ["/bin/sh", "-c", "sleep 600"] }, cols: 80, rows: 24,
   });
   assert.equal(shellAnswer.ok, true, JSON.stringify(shellAnswer.error));
   const shell = { session_id: shellAnswer.body.session_id, runtime_epoch: shellAnswer.body.runtime_epoch };

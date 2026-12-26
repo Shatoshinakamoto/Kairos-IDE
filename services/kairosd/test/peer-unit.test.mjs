@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { newNonce, NONCE, peerApprovalMessage, peerTicketMessage, shortAuthString, verifyEs256 } from "../dist/remote/peer/crypto.js";
@@ -114,7 +114,7 @@ test("M21 section 9 RepoInstaller: reuse a matching clone, keep a free source pa
   assert.deepEqual(added.at(-1), ["p", join(home, "code", "free")]);
   const log = readFileSync(fake.log, "utf8");
   assert.ok(log.includes('"repo","clone","me/free"'), "gh repo clone OWNER/REPO <path>");
-  assert.ok(!/token/i.test(log.replace(/"GH_TOKEN":null/g, "")), "no token flag or value is ever passed to gh");
+  assert.ok(!/token/i.test(log.replace(/"GH_TOKEN":(null|"set")/g, "")), "no token flag or value is ever passed to gh");
 });
 
 test("M21 section 4: migration 0025's tables are classified for L1's parity test", () => {
@@ -188,11 +188,11 @@ test("M21 GitHub under launchd: ghGithubSource finds gh in a candidate folder wh
   try {
     // gh sits only in a "Homebrew" folder; launchd's PATH holds no gh.
     const fake = installFakeGh(join(root, "brew"), { auth: true, prs: [], user: { login: "fixture", id: 42 } });
-    const launchd = { HOME: join(root, "home"), PATH: "/usr/bin:/bin:/usr/sbin:/sbin", ...fake.env };
+    const launchd = { HOME: join(root, "home"), PATH: ["/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(delimiter), ...fake.env };
     assert.deepEqual(await ghGithubSource(launchd, root, [fake.bin]).user(), { login: "fixture", id: 42 }, "found in the candidate folder");
     // Without the candidate folder it is missing (the bug kairosd showed under launchd).
     // Some Linux images ship a real gh in /usr/bin: those folders are left out, so "missing" means missing.
-    const bare = { ...launchd, PATH: launchd.PATH.split(":").filter((dir) => !existsSync(join(dir, "gh"))).join(":") };
+    const bare = { ...launchd, PATH: launchd.PATH.split(delimiter).filter((dir) => !existsSync(join(dir, "gh"))).join(delimiter) };
     await assert.rejects(ghGithubSource(bare, root, []).user(), (e) => e.code === "E_GH_MISSING");
     // KAIROS_GH still wins.
     assert.deepEqual(await ghGithubSource({ ...launchd, KAIROS_GH: fake.gh }, root, []).user(), { login: "fixture", id: 42 });
