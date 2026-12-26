@@ -2,6 +2,26 @@
 
 Newest first. This page belongs to an unofficial fork that is not affiliated with haelyra. It lists what changed for security in the fork only. An entry here is a record, not a certificate: no formal assessment has been made.
 
+## 2026-12-26 — A build cannot name a source it was not made from (KWB-05, review)
+
+- **Type:** hardening
+- **CVE / CWE / advisory:** none; CWE-345, NIST CM-8, SR-3
+- **Severity:** not scored
+- **Affected:** `scripts/page-version.mjs`, `scripts/third-party-notices.mjs`, `apps/desktop/vite.config.ts`
+- **What changed:** a version from the environment must name the commit that is checked out. New source files count as a change. An archive that was unpacked inside another repository gets no commit. The licence script compares the version, the services and the built web page, and refuses unknown content in the services. The notices of LobeHub Icons, Feather, Simple Icons and Rust's compiler_builtins, which were missing, were added
+- **Why it is secure now:** the source link and SOURCE.txt either name the exact source or say that it is unknown. A mixed build is refused before anything is written
+- **Verification:** node --test scripts/test/page-version.test.mjs scripts/test/third-party-notices.test.mjs (20 pass); real run on the Linux services with the Windows Rust target: 348 parts, no missing text. Not yet run on Windows
+
+## 2026-12-26 — A failed copy no longer takes the old version away (KWB-12, review)
+
+- **Type:** patch
+- **CVE / CWE / advisory:** none; CWE-459
+- **Severity:** not scored; a loss of the program copy, never of your data
+- **Affected:** `apps/desktop/src-tauri/src/lifecycle/{staging,staging_windows}.rs`
+- **What changed:** when a damaged copy of the services was moved aside and the new one could not take its place, the damaged one stayed away and the next start deleted it. Now it is moved back. The question for free space also works for data folders with a path of more than 247 characters
+- **Why it is secure now:** a failure leaves every existing version as it was (NIST SI-17)
+- **Verification:** `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib lifecycle::staging`, 39 passed on Linux; 17 deliberate faults, 16 noticed
+
 ## 2026-12-26 — Features that are unsafe or broken on Windows are refused by the services (KWB-18)
 
 - **Type:** hardening
@@ -120,7 +140,7 @@ Newest first. This page belongs to an unofficial fork that is not affiliated wit
 - **Affected:** scripts/third-party-notices.mjs, scripts/licence-texts/, and the installer that calls it
 - **What changed:** a script lists every npm package, Rust crate and other part from what is really in the program, and writes LICENSE.txt, THIRD-PARTY-NOTICES.txt and SOURCE.txt
 - **Why secure now:** a part with no licence, with one outside a short list, or a Rust crate that is not from crates.io stops the build before a file is written. Services built from another commit, or from a changed source that nobody mentioned, are refused. Names are checked before they become a path, links are not followed, control characters are removed from texts, and programs start without a shell
-- **Verification:** node --test scripts/test/third-party-notices.test.mjs (13 pass); real run on the Linux payload with the Windows Rust target: 344 parts, no missing text. Not yet run on Windows
+- **Verification:** node --test scripts/test/third-party-notices.test.mjs (15 pass); real run on the Linux payload with the Windows Rust target: 348 parts, no missing text. Not yet run on Windows
 
 ## 2026-12-26 — Links to the source cannot be steered elsewhere (KWB-05)
 
@@ -150,7 +170,7 @@ Newest first. This page belongs to an unofficial fork that is not affiliated wit
 - **Affected:** `apps/desktop/src-tauri/src/lifecycle/staging.rs`, on all systems
 - **What changed:** before, only a leading `/` and `..` between forward slashes were refused, and `..` was accepted as a version. Now every part of a path is checked against an allow list, which leaves out `\`, `:`, control characters and other alphabets. Device names, trailing dots and spaces, duplicates apart from upper and lower case, sizes that overflow, and lists that are too long are refused too
 - **Why it is secure now:** one bad entry refuses the whole list before anything is written (NIST SI-10). The stored list is the text that was checked, not a second reading (CWE-367)
-- **Verification:** `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib lifecycle::staging`, 37 passed on Linux
+- **Verification:** `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib lifecycle::staging`, 39 passed on Linux
 
 ## 2026-12-26 — Copying and cleaning up do not follow links, and two starts do not disturb each other
 

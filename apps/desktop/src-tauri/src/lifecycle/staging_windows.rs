@@ -15,9 +15,14 @@ unsafe extern "system" {
     fn GetDiskFreeSpaceExW(folder: *const u16, available_to_me: *mut u64, total: *mut c_void, free: *mut c_void) -> i32;
 }
 
+/// GetDiskFreeSpaceExW stops at 260 characters. The standard library avoids that limit only in its own calls.
+const LONG_PATH: usize = 248;
+
 /// Free bytes for this user on the volume holding `dir`, with a disk quota already taken off.
 /// `dir` must exist.
 pub fn free_bytes(dir: &Path) -> io::Result<u64> {
+    // A long name is no reason to refuse a start: a folder further up is on the same drive.
+    let dir = dir.ancestors().find(|folder| folder.as_os_str().len() < LONG_PATH).unwrap_or(dir);
     // An empty last part adds the closing backslash that a folder on a network share needs.
     let mut name: Vec<u16> = dir.join("").as_os_str().encode_wide().collect();
     // SECURITY: Windows would stop reading at a NUL and answer for another folder (CWE-158).

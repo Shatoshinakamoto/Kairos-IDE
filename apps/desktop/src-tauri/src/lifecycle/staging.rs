@@ -370,13 +370,20 @@ fn commit(options: &StageOptions<'_>, staging: &Path, rt: &Path) -> Result<(), S
     // Its own waiting time: Windows refuses to rename a folder while any file in it is open, and right
     // after the copying is when a virus scanner reads them.
     let retry = Retry::new(options);
-    if fs::symlink_metadata(rt).is_ok() {
-        let aside = staging.with_file_name(format!(".staging-{}", staging_id()));
+    let aside = staging.with_file_name(format!(".staging-{}", staging_id()));
+    let replaces = fs::symlink_metadata(rt).is_ok();
+    if replaces {
         retry.run(|| options.hooks.rename(rt, &aside)).map_err(|e| {
             StageError(StageStep::Commit, format!("{} is incomplete and cannot be replaced; a program may still run from it: {e}", rt.display()))
         })?;
     }
-    retry.run(|| options.hooks.rename(staging, rt)).map_err(|e| StageError(StageStep::Commit, e.to_string()))
+    retry.run(|| options.hooks.rename(staging, rt)).map_err(|e| {
+        if replaces {
+            // A failed start changes nothing: a service or an agent may still use files of the old copy.
+            let _ = Retry::new(options).run(|| options.hooks.rename(&aside, rt));
+        }
+        StageError(StageStep::Commit, e.to_string())
+    })
 }
 
 /// True for a folder itself, false for a link or a Windows junction that leads to one.
@@ -731,6 +738,12 @@ mod tests {
 
         fn stage_on(&self, os: &str, hooks: &dyn StageHooks) -> StageResult {
             stage_runtime(&StageOptions { payload_dir: &self.payload, support: &self.support, os, hooks })
+        }
+
+        /// Moves a folder for a test, with the patience that a virus scanner on a real PC asks for.
+        fn move_folder(&self, from: &Path, to: &Path) {
+            let options = StageOptions { payload_dir: &self.payload, support: &self.support, os: HOST, hooks: &NoHooks };
+            Retry::new(&options).run(|| fs::rename(from, to)).unwrap();
         }
     }
 
@@ -1243,6 +1256,21 @@ mod tests {
     }
 
     #[test]
+    fn the_stored_manifest_is_the_text_that_was_checked_not_a_second_reading() {
+        struct Swap(PathBuf);
+        impl StageHooks for Swap {
+            fn after_copy(&self, _staged: &Path, _file: &ManifestFile) -> io::Result<()> {
+                fs::write(&self.0, "changed while copying")
+            }
+        }
+        let case = Case::new("manifest-swap");
+        let manifest = case.payload.join("manifest.json");
+        let checked = fs::read_to_string(&manifest).unwrap();
+        assert!(matches!(case.stage(&Swap(manifest)), StageResult::Staged { .. }));
+        assert_eq!(fs::read_to_string(case.support.join("runtime/0.1.0/manifest.json")).unwrap(), checked);
+    }
+
+    #[test]
     fn links_in_the_payload_are_refused_even_when_the_content_is_right() {
         let case = Case::new("payload-links");
         // The payload folder itself.
@@ -1253,7 +1281,7 @@ mod tests {
         assert!(!case.support.exists());
         // A folder in it.
         let outside = case.root.join("outside");
-        fs::rename(case.payload.join("kairosd"), &outside).unwrap();
+        case.move_folder(&case.payload.join("kairosd"), &outside);
         link_folder(&outside, &case.payload.join("kairosd"));
         let (step, error) = failed(case.stage(&NoHooks));
         assert_eq!((step, error.as_str()), (StageStep::Verify, "kairosd/main.js: kairosd is not a folder of the payload"));
@@ -1296,7 +1324,7 @@ mod tests {
         // Not even a complete copy behind the link is used.
         let real = Case::new("runtime-link-target");
         assert!(matches!(real.stage(&NoHooks), StageResult::Staged { .. }));
-        fs::rename(real.support.join("runtime/0.1.0"), elsewhere.join("0.1.0")).unwrap();
+        case.move_folder(&real.support.join("runtime/0.1.0"), &elsewhere.join("0.1.0"));
         assert_eq!(failed(case.stage(&NoHooks)).0, StageStep::Copy);
     }
 
@@ -1304,14 +1332,14 @@ mod tests {
     fn a_version_that_is_a_link_is_replaced_by_a_real_copy_without_touching_its_target() {
         let case = Case::new("version-link");
         let elsewhere = case.root.join("elsewhere");
-        fs::create_dir_all(&elsewhere).unwrap();
-        fs::copy(case.payload.join("manifest.json"), elsewhere.join("manifest.json")).unwrap();
-        fs::create_dir_all(case.support.join("runtime")).unwrap();
         let rt = case.support.join("runtime/0.1.0");
+        // Even a complete copy behind the link does not count.
+        assert!(matches!(case.stage(&NoHooks), StageResult::Staged { .. }));
+        case.move_folder(&rt, &elsewhere);
         link_folder(&elsewhere, &rt);
         assert!(matches!(case.stage(&NoHooks), StageResult::Staged { .. }));
         assert!(is_real_dir(&rt) && is_complete(&rt));
-        assert!(elsewhere.join("manifest.json").is_file());
+        assert!(is_complete(&elsewhere));
         assert_eq!(fs::read_dir(case.support.join("runtime")).unwrap().count(), 1);
     }
 
@@ -1443,6 +1471,23 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_copy_comes_back_when_the_new_one_cannot_take_its_place() {
+        struct NewOneStuck;
+        impl StageHooks for NewOneStuck {
+            fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+                if from.join("marker").exists() { fs::rename(from, to) } else { Err(io::Error::other("EIO")) }
+            }
+        }
+        let case = Case::new("damaged-comes-back");
+        let rt = case.support.join("runtime/0.1.0");
+        fs::create_dir_all(&rt).unwrap();
+        fs::write(rt.join("marker"), "old").unwrap();
+        assert_eq!(failed(case.stage(&NewOneStuck)), (StageStep::Commit, "EIO".into()));
+        assert_eq!(fs::read_to_string(rt.join("marker")).unwrap(), "old");
+        assert_eq!(fs::read_dir(case.support.join("runtime")).unwrap().count(), 1);
+    }
+
+    #[test]
     fn a_runtime_of_the_script_installer_is_never_judged_or_replaced() {
         let case = Case::new("cli");
         case.write_manifest("cli-abc");
@@ -1481,6 +1526,20 @@ mod tests {
             assert!(free_bytes(&std::env::temp_dir()).unwrap() > 0);
             assert!(free_bytes(&std::env::temp_dir().join("kwb12-no-such-folder")).is_err());
             assert_eq!(free_bytes(Path::new("C:\\\0evil")).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        }
+
+        /// The app learns its own folder from Tauri in the form `\\?\C:\…`, in which Windows takes no `/`.
+        #[test]
+        fn folders_in_the_long_form_work() {
+            let mut case = Case::new("long-form");
+            fs::create_dir_all(&case.support).unwrap();
+            for folder in [&mut case.payload, &mut case.support] {
+                *folder = fs::canonicalize(&*folder).unwrap();
+                assert!(folder.to_string_lossy().starts_with(r"\\?\"), "{folder:?}");
+            }
+            assert!(free_bytes(&case.support).unwrap() > 0);
+            assert!(matches!(case.stage(&NoHooks), StageResult::Staged { .. }));
+            assert!(matches!(case.stage(&NoHooks), StageResult::Present { .. }));
         }
 
         #[test]

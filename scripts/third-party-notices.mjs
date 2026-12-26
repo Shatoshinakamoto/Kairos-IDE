@@ -209,18 +209,21 @@ function npmPart(dir, usedIn, { text = (texts) => texts } = {}) {
   };
 }
 
+/** What the assembled services consist of (assemble-daemon-payload.mjs). All but node and node_modules is ours. */
+const SERVICE_ENTRIES = Object.freeze(["bin", "kairos-pty", "kairos-term", "kairosd", "manifest.json", "node", "node_modules", "package.json"]);
+
 /** Every package in the services' node_modules that is not ours. */
 export function payloadParts(payload, workspaces) {
   const parts = [];
+  // SECURITY: something we cannot name must not ship without a word, neither here nor below.
+  for (const name of readdirSync(payload)) if (!SERVICE_ENTRIES.includes(name)) throw new Error(`the services contain ${oneLine(name)}, which scripts/third-party-notices.mjs does not know`);
   const scan = (folder) => {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      if (entry.name.startsWith(".")) continue;
       const names = entry.isDirectory() && entry.name.startsWith("@") ? readdirSync(join(folder, entry.name)).map((name) => `${entry.name}/${name}`) : [entry.name];
       for (const name of names) {
         // The SQL migrations of this repository sit there without a manifest (assemble-daemon-payload.mjs).
         if (name === "migrations") continue;
         const dir = join(folder, name);
-        // SECURITY: something we cannot name must not ship without a word.
         if (!existsSync(join(dir, "package.json"))) throw new Error(`the services contain node_modules/${oneLine(name)}, which is not a package`);
         if (!workspaces.has(json(join(dir, "package.json")).name)) parts.push(npmPart(dir, "services"));
         if (existsSync(join(dir, "node_modules"))) scan(join(dir, "node_modules"));
@@ -315,7 +318,10 @@ function rustToolchain(repo) {
   return { sysroot: rustc("--print", "sysroot"), version: /^rustc (\S+)/.exec(rustc("--version"))[1] };
 }
 
-/** The parts of the standard library that live in Rust's own repository, under its own licence. */
+/**
+ * The parts of the standard library that live in Rust's own repository. All but compiler_builtins are under
+ * Rust's own licence. That one has another licence and copyrights of its own, which Rust's pages do not name.
+ */
 const RUST_OWN = /^(alloc|compiler_builtins|core|panic_abort|panic_unwind|proc_macro|profiler_builtins|rustc_std_workspace_\w+|std|std_detect|sysroot|test|unwind)$/;
 
 /** The crates that one of Rust's copyright pages describes, by the name of their library file. */
@@ -350,6 +356,11 @@ export function standardLibraryParts({ sysroot, version }, target) {
   const names = new Set(readdirSync(libraries).map((file) => /^lib(\w+)-[0-9a-f]+\.rlib$/.exec(file)?.[1]).filter(Boolean));
   // SECURITY: a changed layout of the toolchain must not lead to an empty list without a word.
   if (!names.has("std")) throw new Error(`Rust's standard library for ${target} is not where this script looks for it`);
+  // Its two texts were copied unchanged on 2026-12-26 from LICENSE.txt and libm/LICENSE.txt in library/compiler-builtins of Rust 1.99.1.
+  if (names.has("compiler_builtins")) parts.push({
+    group: "std", name: "compiler_builtins, with libm", version, licence: "MIT AND Apache-2.0 WITH LLVM-exception", usedIn, authors: ["The Rust Project Developers", "the authors of LLVM's compiler-rt and of musl libc"],
+    source: `https://github.com/rust-lang/rust/tree/${version}/library/compiler-builtins`, texts: ["compiler-builtins.txt", "libm.txt"].map((name) => ({ name, text: ownText(name) })),
+  });
   let page = copyrightPage(join(docs, "COPYRIGHT-library.html"));
   for (const library of [...names].filter((name) => !RUST_OWN.test(name)).sort(order)) {
     // The page for the library misses a few crates of some targets. The page for the whole of Rust has them.
@@ -373,13 +384,15 @@ export function standardLibraryParts({ sysroot, version }, target) {
  *     (System, nsDialogs and others) and the page texts are under the zlib licence, the LZMA unpacker under
  *     CPL-1.0 with an exception for programs that contain it.
  *   - The pages come from "Modern UI 2", its licence is in Docs/Modern UI 2/License.txt of the same file.
- *   - nsis_tauri_utils: LICENSE_MIT and Cargo.toml of its tag nsis_tauri_utils-v0.5.3.
+ *   - nsis_tauri_utils: LICENSE_MIT and Cargo.toml of its tag nsis_tauri_utils-v0.5.3. The crates semver and
+ *     windows-sys are built into it, under the same two licences.
  *   - The installer script started as a copy of the one in Tauri's bundler: License-MIT.md in that crate.
- * The versions must be the ones that the installer build uses. Its test compares them with this list.
+ * The versions must be the ones that the installer build uses (apps/desktop/scripts/windows-tools.mjs). The
+ * test of this file compares them.
  */
 export const INSTALLER_PARTS = Object.freeze([
   { name: "NSIS", version: "3.13", licence: "Zlib, and CPL-1.0 with a special exception for the LZMA unpacker", authors: ["The NSIS contributors"], source: "https://nsis.sourceforge.io/", texts: ["nsis.txt", "nsis-modern-ui.txt"] },
-  { name: "nsis_tauri_utils", version: "0.5.3", licence: "MIT OR Apache-2.0", authors: ["Tauri Programme within the Commons Conservancy"], source: "https://github.com/tauri-apps/nsis-tauri-utils/tree/nsis_tauri_utils-v0.5.3", texts: ["nsis-tauri-utils.txt"] },
+  { name: "nsis_tauri_utils", version: "0.5.3", licence: "MIT OR Apache-2.0", authors: ["Tauri Programme within the Commons Conservancy", "David Tolnay (the crate semver in it)", "Microsoft Corporation (the crate windows-sys in it)"], source: "https://github.com/tauri-apps/nsis-tauri-utils/tree/nsis_tauri_utils-v0.5.3", texts: ["nsis-tauri-utils.txt"] },
   { name: "tauri-bundler, installer script", version: "2.10.6", licence: "MIT OR Apache-2.0", authors: ["Tauri Programme within the Commons Conservancy", "Cargo-Bundle developers"], source: "https://crates.io/crates/tauri-bundler/2.10.6", texts: ["tauri-bundler.txt"] },
 ]);
 
@@ -397,6 +410,12 @@ function otherParts(payload, npm, crates) {
   // build.rs of that crate links Microsoft's WebView2LoaderStatic.lib into the window's program.
   const webview = crates.find((part) => part.name === "webview2-com-sys");
   if (webview) parts.push({ group: "other", name: "Microsoft WebView2 loader", version: `in webview2-com-sys ${webview.version}`, licence: "BSD-3-Clause", usedIn: ["window"], authors: ["Microsoft Corporation"], source: "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47/License", texts: [{ name: "LICENSE.txt", text: ownText("webview2-loader.txt") }] });
+  // packages/domain/src/development/project-map-assets.ts has the marks of four agents as shapes, without saying
+  // where they come from. Compared point by point on 2026-12-26: three are LobeHub's, one is from Simple Icons.
+  parts.push({ group: "other", name: "LobeHub Icons, the marks of Codex, Claude and Kimi", version: "adapted", licence: "MIT", usedIn: ["services", "window"], authors: ["LobeHub"], source: "https://github.com/lobehub/lobe-icons", texts: [{ name: "LICENSE", text: ownText("lobe-icons.txt") }] });
+  parts.push({ group: "other", name: "Simple Icons, the mark of GitHub Copilot", version: "adapted", licence: "CC0-1.0", usedIn: ["services", "window"], authors: ["Simple Icons Collaborators"], source: "https://github.com/simple-icons/simple-icons", texts: [{ name: "CC0", text: "The authors of Simple Icons have dedicated their work to the public domain under CC0 1.0 Universal. See https://creativecommons.org/publicdomain/zero/1.0/legalcode" }] });
+  // GearIcon in apps/desktop/src/renderer/mobile/common.tsx is Feather's "settings" icon with rounded numbers.
+  parts.push({ group: "other", name: "Feather, one gear icon", version: "adapted", licence: "MIT", usedIn: ["window"], authors: ["Cole Bemis"], source: "https://github.com/feathericons/feather", texts: [{ name: "LICENSE", text: ownText("feather.txt") }] });
   // packages/domain/src/canvas-editor.js names it as its origin. About 340 of its lines are still the same.
   parts.push({ group: "other", name: "ECC, the editor of its UI canvas", version: "adapted", licence: "MIT", usedIn: ["window", "services"], authors: ["Affaan Mustafa"], source: "https://github.com/affaan-m/everything-claude-code", texts: [{ name: "LICENSE", text: ownText("ecc.txt") }] });
   return parts;
@@ -523,6 +542,25 @@ export function sourceText({ version, commit, dirty }) {
 }
 
 /**
+ * Stops when the version, the services or the web page in them come from another source than SOURCE.txt will say.
+ * SECURITY: a file that names the wrong source is false for everybody who gets the program (CWE-345, NIST CM-8).
+ */
+function assertOneSource({ payload, version, commit, dirty }) {
+  const short = commit.slice(0, 12);
+  const suffix = version.includes("+") ? version.slice(version.indexOf("+") + 1) : null;
+  if (suffix !== null && ![short, commit, ...(dirty ? [`${short}.dirty`, `${commit}.dirty`] : [])].includes(suffix)) throw new Error("third-party-notices: the version names another commit, or a changed source");
+  // The services say themselves what they were built from.
+  const built = json(join(payload, "manifest.json"));
+  if (built.source_commit !== commit || (built.source_dirty === true && !dirty)) throw new Error("third-party-notices: the services were built from another commit, or from a changed source");
+  // So does the web page, which is built before the services are put together and can be older (scripts/page-version.mjs).
+  const assets = join(payload, "node_modules", "@kairos", "kairosd", "remote-web", "assets");
+  const page = existsSync(assets) ? readdirSync(assets).filter((name) => name.endsWith(".js")).map((name) => readFileSync(join(assets, name), "utf8")).join("\n") : "";
+  const says = new RegExp(`\\+${short}(\\.dirty)?(?![0-9A-Za-z.])`).exec(page);
+  if (says === null) throw new Error("third-party-notices: the web page in the services was not built from this commit; run pnpm run build, then assemble the services again");
+  if ((says[1] !== undefined) !== dirty) throw new Error(`third-party-notices: the web page in the services was built from ${dirty ? "an unchanged source, so it is older than the services" : "a changed source: a file was changed, or a new one is in no commit"}; run pnpm run build, then assemble the services again`);
+}
+
+/**
  * Writes the three licence files into `out`.
  *
  * @param {object} options
@@ -536,7 +574,8 @@ export function sourceText({ version, commit, dirty }) {
  * @param {object} [tools] replaces cargo and rustc in tests
  * @returns {Promise<{ files: string[], components: number, missingTexts: string[] }>} `missingTexts` names the
  *   parts that came without a text; the list then has their licence and authors only.
- * @throws when a part has no licence, or one outside ALLOWED. Nothing is written then.
+ * @throws when a part has no licence, or one outside ALLOWED, and when the version, the services or the web
+ *   page come from another source than `commit` and `dirty` say. Nothing is written then.
  */
 export async function writeLicenses({ out, payload, version, commit, dirty, repo, target = "x86_64-pc-windows-msvc" }, { metadata = cargoMetadata, rust = rustToolchain } = {}) {
   // SECURITY: these values go into an address, a file for people, and cargo's arguments.
@@ -548,9 +587,7 @@ export async function writeLicenses({ out, payload, version, commit, dirty, repo
   const licence = cleanText(readFileSync(join(repo, "LICENSE")));
   if (!/^\s*GNU AFFERO GENERAL PUBLIC LICENSE\s+Version 3\b/.test(licence) || licence.length < 30_000) throw new Error("third-party-notices: LICENSE is not the full AGPL-3.0 text");
 
-  // SECURITY: the services say themselves what they were built from. A SOURCE.txt that names another commit would be false.
-  const built = json(join(payload, "manifest.json"));
-  if ((built.source_commit !== undefined && built.source_commit !== commit) || (built.source_dirty === true && !dirty)) throw new Error("third-party-notices: the services were built from another commit, or from a changed source");
+  assertOneSource({ payload, version, commit, dirty });
 
   const workspaces = workspacePackages(repo);
   const npm = [

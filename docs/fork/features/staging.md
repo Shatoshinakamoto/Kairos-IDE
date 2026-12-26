@@ -28,7 +28,7 @@ flowchart TD
 ```
 
 - **All or nothing.** The copy gets its real name in one step at the very end. When anything goes wrong before that, the unfinished folder is deleted and the versions that were there stay as they are.
-- **A copy counts only when it is complete.** The app looks at every file in the copy's own list and compares its size. If a file is missing or too short, for example after a power cut or a delete that was interrupted, the whole copy is replaced. Before, such a copy was started as it was. The look takes a small part of a second.
+- **A copy counts only when it is complete.** The app looks at every file in the copy's own list and compares its size. If a file is missing or too short, for example after a power cut or a delete that was interrupted, the whole copy is replaced. If the new copy cannot take its place, the old one is put back. Before this change, such a copy was started as it was. The look takes a small part of a second.
 - **One start at a time.** The app holds an empty file, `staging.lock` in the data folder, while it copies. A second start waits up to 3 minutes and then uses the finished copy. Windows, macOS and Linux free the lock when a program ends, also after a crash. So every `.staging-…` folder that is found under the lock is a left-over and can go.
 - **Patience on Windows.** A virus scanner or the search indexer opens new files for a moment, and Windows then refuses to copy, flush or rename them. The app tries again, first after 0.02 seconds, later every 0.5 seconds, and for 10 seconds in all. The final rename has 10 more seconds of its own. Any other error, such as a full disk, stops at once.
 
@@ -88,10 +88,10 @@ None were added. The free space comes from one call of `kernel32.dll`, everythin
 
 ## Limits and known risks
 
-- Not yet run on a real Windows PC. The tests ran on Linux and, built for Windows, in Wine 9. Wine showed locked files, long paths, free space, flushing and the lock. It cannot make a junction, and it renames a folder in which a file is open, so only Windows itself can show those two. The tests for them are there and run in the Windows check on GitHub.
+- Not yet run on a real Windows PC. The tests ran on Linux and, built for Windows, in Wine 9. Wine showed locked files, free space, flushing, the lock and the long form of paths (`\\?\C:\…`) in which the app learns its own folder. Three things only Windows itself can show: Wine cannot make a junction, it renames a folder in which a file is open, and it does not stop at 260 characters in a path. The tests for them are there. The Windows part of `.github/workflows/rust.yml` runs them for a pull request.
 - The time for the first copy on Windows is not measured.
 - A changed file of the same size in a finished copy is not noticed. Hashing about 140 MB at every start would cost more than it brings, because a program that can change the file can change the list too.
-- Two builds with the same version share one folder, and the first one stays. The version holds the commit, so this only happens to builds with changes that are not committed.
+- Two builds with the same version share one folder, and the first one stays. The version holds the commit, so this only happens to builds with changes that are not committed. Commit your changes before you build a second setup, or a PC that has the first one keeps its services.
 - A copy that is incomplete **and** still in use cannot be replaced on Windows. The app says so. Ending the services, or a restart of the PC, helps.
 - A runtime that `scripts/install-cli.mjs` made (`cli-…`) is never judged, replaced or deleted here.
 - `staging.lock` stays in the data folder. It is empty. Deleting it while no copy is running does no harm.
@@ -107,5 +107,6 @@ The window shows what went wrong and offers Retry. The exact text follows after 
 | `… also after waiting 10 seconds for other programs to let go of it` | Another program keeps a file open, or your account may not write there | Retry in a moment. If it stays, see which program uses the folder named in the message |
 | `another start has been copying the services for more than 180 seconds` | A second copy of the app is still at it, or hangs | Close the other one, then Retry |
 | `… is incomplete and cannot be replaced; a program may still run from it` | The services run from a damaged copy | Restart the PC, then start the app |
-| `… bytes, manifest says …`, `sha256 …, manifest says …`, `(os error 2)`, `not a file of the payload`, or `manifest.json …` | The files of the installed app are damaged or missing. A virus scanner may have taken one away | Look into the scanner's list of blocked files, then install the app again |
+| `… bytes, manifest says …`, `sha256 …, manifest says …`, `(os error 2)`, or `not a file of the payload` | The files of the installed app are damaged or missing. A virus scanner may have taken one away | Look into the scanner's list of blocked files, then install the app again |
+| The app is not completely installed, and `"status":"no_payload"` in `logs\desktop.log` | The list `manifest.json` in the program folder is missing, damaged or breaks a rule from above. Nothing is copied then | Install the app again |
 | `… is a link; it must be a folder of its own` | `runtime` in the data folder leads to another place | Replace the link by a normal folder. It is filled again by itself |
