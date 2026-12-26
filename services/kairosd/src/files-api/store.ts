@@ -65,10 +65,11 @@ export const queries = {
       // The primary repository is the project's first one in id order, the order launch preflight
       // reads. UUIDv7 ids sort by creation, so this is the first repository added on this machine.
       // KAI-182: a Kairos scratch repository (KAI-099) sorts after any real one; it only stood in.
+      // KWB-08: the folder is stored with the system's own slashes, which are "\\" on Windows.
       const repository = (db.get(
         `SELECT r.id, r.primary_path, r.integration_ref FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id
           WHERE pr.project_id = ? AND (? IS NULL OR r.machine_id = ?)
-          ORDER BY instr(r.primary_path, '/scratch-workspaces/') > 0, r.id LIMIT 1`,
+          ORDER BY instr(replace(r.primary_path, '\\', '/'), '/scratch-workspaces/') > 0, r.id LIMIT 1`,
         q.project_id, q.machine_id, q.machine_id,
       ) ?? null) as { id: string; primary_path: string; integration_ref: string } | null;
       return { kind: "repository", project, repository };
@@ -87,7 +88,7 @@ export const queries = {
     const repositories = db.all(
       `SELECT pr.project_id, r.primary_path FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id
         WHERE (? IS NULL OR r.machine_id = ?)
-        ORDER BY instr(r.primary_path, '/scratch-workspaces/') > 0, r.id`,
+        ORDER BY instr(replace(r.primary_path, '\\', '/'), '/scratch-workspaces/') > 0, r.id`,
       machineId, machineId,
     ) as AllRootsRow["repositories"];
     return { workspaces, tasks, projects, repositories };
