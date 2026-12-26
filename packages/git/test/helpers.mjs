@@ -24,7 +24,8 @@ export function testGit(overrides = {}) {
 
 export function scratch(prefix = "kairos-git-") {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), prefix));
-  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  // Windows refuses to delete a file for the moment in which another program, such as a virus scanner, looks at it: try again.
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 
 export function git(cwd, ...args) {
@@ -35,6 +36,8 @@ export function git(cwd, ...args) {
 export function makeRepo(parent, name = "repo") {
   const path = join(parent, name);
   execFileSync(GIT_PATH, ["init", "-q", "-b", "main", path]);
+  // Git for Windows is installed with core.autocrlf=true, which writes other line endings than the test committed.
+  git(path, "config", "core.autocrlf", "false");
   writeFileSync(join(path, "README.md"), "fixture\n");
   git(path, "add", "README.md");
   git(path, "commit", "-q", "-m", "init");
