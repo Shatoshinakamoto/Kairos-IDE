@@ -179,7 +179,8 @@ async function boot(t) {
     await daemon.stopped;
     removeFolder(dirname(support));
   });
-  assert.equal((await desk.request("remote.configure", cmd({ enabled: true }))).ok, true);
+  const turned = await desk.request("remote.configure", cmd({ enabled: true }));
+  assert.equal(turned.ok, true, JSON.stringify(turned.error));
   while ((await desk.request("remote.status", {})).body.phase !== "on") await new Promise((r) => setTimeout(r, 25));
   return { desk, port: parts.service.gatewayPort, store: parts.store };
 }

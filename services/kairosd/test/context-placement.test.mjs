@@ -151,7 +151,7 @@ test("data.place writes user, project and task facts (0600), replays by command_
     const before = readFileSync(file(support, c.path), "utf8");
     const command_id = uuidv7();
     const receipt = await place(cli, { command_id, scope: c.scope, target_id: c.target_id, text: `  ${c.text} ` });
-    assert.equal(receipt.outcome, "placed");
+    assert.equal(receipt.outcome, "placed", JSON.stringify(receipt));
     assert.equal(receipt.stage, "project");
     assert.equal(receipt.code, null);
     assert.equal(receipt.added, true);
