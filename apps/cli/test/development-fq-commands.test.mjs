@@ -26,7 +26,8 @@ test("kairos development fq-projects and import-fq stage a Focus Queue process t
   const fq = join(dir, "fq");
   cpSync(FIXTURE, fq, { recursive: true });
   const repo = makeRepo(dir, "alpha-repo");
-  writeFileSync(join(fq, "config.json"), readFileSync(join(fq, "config.json"), "utf8").replaceAll("@REPO@", repo.primary).replaceAll("@FQ@", fq));
+  const inJson = (path) => JSON.stringify(path).slice(1, -1); // a Windows path has backslashes
+  writeFileSync(join(fq, "config.json"), readFileSync(join(fq, "config.json"), "utf8").replaceAll("@REPO@", inJson(repo.primary)).replaceAll("@FQ@", inJson(fq)));
   const previous = process.env.KAIROS_FQ_SUPPORT;
   process.env.KAIROS_FQ_SUPPORT = fq;
   t.after(() => { if (previous === undefined) delete process.env.KAIROS_FQ_SUPPORT; else process.env.KAIROS_FQ_SUPPORT = previous; });
@@ -47,7 +48,7 @@ test("kairos development fq-projects and import-fq stage a Focus Queue process t
   assert.equal(rehearsal.code, EXIT.ok, rehearsal.err);
   assert.match(rehearsal.out, /^development\.import_fq done$/m);
   assert.match(rehearsal.out, /^  mode        rehearsal \(copies; live state untouched\)$/m);
-  assert.match(rehearsal.out, /^  report      .*\/fq-import\/rehearsal-alpha-\d{8}T\d{6}Z\.md$/m);
+  assert.match(rehearsal.out, /^  report      .*[\\/]fq-import[\\/]rehearsal-alpha-\d{8}T\d{6}Z\.md$/m);
 
   const live = await command(support, ["development", "import-fq", "alpha", "--json"]);
   assert.equal(live.code, EXIT.ok, live.err);

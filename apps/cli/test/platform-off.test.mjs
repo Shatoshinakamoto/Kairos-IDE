@@ -1,13 +1,14 @@
 // KWB-18: what the command line itself does on Windows with a feature that is switched off there. Most
 // commands only ask kairosd, which refuses (services/kairosd/test/platform-gate*.test.mjs). `kairos node`
-// starts ssh from this process, so its refusal is tested here, with process.platform set to win32.
+// starts ssh from this process, and `kairos canvas` sends a path that Windows writes differently, so their
+// refusals are tested here, with process.platform set to win32.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { featuresOff } from "@kairos/domain/platform-features";
-import { EXIT, run } from "@kairos/cli";
+import { EXIT, describeError, run } from "@kairos/cli";
 import { finishedWorktreesHelp, removeLine, switchedOffHelp, trashLine } from "../dist/cli.js";
 
 test("kairos node on Windows: each command that would connect says why not, and starts nothing", async (t) => {
@@ -53,6 +54,33 @@ test("kairos node on Windows: each command that would connect says why not, and 
   assert.deepEqual(started, []);
   assert.deepEqual(readdirSync(support), [], "nothing is stored");
   assert.deepEqual(readdirSync(home).sort(), [".ssh", "support"], "no folder for ssh's shared connections is made");
+});
+
+test("kairos canvas on Windows: each command gives the reason, not a complaint about the path", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "kairos-cli-off-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const file = join(home, "page.html");
+  writeFileSync(file, "<!doctype html>");
+  const real = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...real, value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", real));
+  for (const args of [["open", file, "--task", "A-1"], ["await", file, "--task", "A-1"], ["end", file, "--task", "A-1"], ["list"], ["pending"], ["browser", file, "--task", "A-1"]]) {
+    let out = "";
+    let err = "";
+    // No kairosd runs for this support folder: an answer other than "refused" would mean that it was asked.
+    const code = await run(["canvas", ...args, "--support", join(home, "support")], { io: { out: (s) => { out += s; }, err: (s) => { err += s; } }, env: { PATH: process.env.PATH, HOME: home }, cwd: home });
+    assert.equal(code, EXIT.refused, `${args.join(" ")}: ${err}`);
+    assert.match(err, /^kairos canvas: The prototype canvas is switched off on Windows, .+\.\n$/);
+    assert.equal(out, "");
+  }
+});
+
+test("a Windows path that the protocol cannot carry yet is explained, and only there", () => {
+  const refusal = (pointer, keyword = "pattern") => ({ code: "E_SCHEMA", retryable: false, message: "bad request", details: { pointer, keyword } });
+  assert.match(describeError(refusal("/path"), "win32"), /Kairos cannot use a Windows folder or file here yet\. A later version will · at \/path \(pattern\)$/);
+  for (const [error, platform] of [[refusal("/path"), "darwin"], [refusal("/path"), "linux"], [refusal("/slug"), "win32"], [refusal("/relative_path"), "win32"], [refusal("/path", "required"), "win32"]]) {
+    assert.doesNotMatch(describeError(error, platform), /Windows folder/, `${error.details.pointer} ${error.details.keyword} ${platform}`);
+  }
 });
 
 test("the help and the clean-up preview say what is lost on Windows, and stay as they were elsewhere", () => {

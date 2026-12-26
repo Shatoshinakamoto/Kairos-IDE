@@ -15,6 +15,7 @@ import { cacheScratch } from "../../../services/kairosd/test/helpers.mjs";
 import { openIdentityStore } from "../../../services/kairosd/test/identity-helpers.mjs";
 import { migrationsWithPending } from "../../../services/kairosd/test/migrations-pending.mjs";
 import { git, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { kspAddress, prepareAddresses, ptyAddress } from "../../../conformance/lib/system.mjs";
 
 const MAIN = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 const alive = (pid) => {
@@ -41,7 +42,8 @@ test("actual CLI durable terminate receipt, seeded conversation resume and journ
   const native = realpathSync(process.env.KAIROS_PTY_BIN);
   const files = scratch("kairos-cli-lifecycle-");
   const support = cacheScratch("cl-");
-  const endpoint = join(support, "run", "pty.sock");
+  prepareAddresses(support); // The address is needed before kairosd starts; on Windows it holds an id.
+  const endpoint = ptyAddress(support);
   const controlPath = join(support, "proxy-control.json");
   const statsPath = join(support, "proxy.json");
   const providerPids = join(files.dir, "provider-pids.jsonl");
@@ -139,7 +141,7 @@ setInterval(() => {}, 1000);
       echo: (line) => { const row = JSON.parse(line); traces.push({ instance, event: row.event, ...(row.mode === undefined ? {} : { mode: row.mode }) }); if (row.event === "host.start") proxyPid = row.pid; } });
   };
   const connect = async () => {
-    const client = await ksp.KspClient.connect(join(support, "run", "ksp.sock"), { strict: true });
+    const client = await ksp.KspClient.connect(kspAddress(support), { strict: true });
     clients.push(client); allClients.push(client);
     const hello = await client.hello({ token: readFileSync(join(support, "run", "ksp.token"), "utf8"), role: "cli", capabilities: ["terminal.stream"] });
     assert.equal(hello.ok, true); return client;
