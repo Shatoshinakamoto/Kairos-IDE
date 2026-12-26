@@ -534,7 +534,7 @@ export class Git {
     const entry = (await this.worktreeList(repo.commonDir)).find((w) => samePath(w.path, path));
     if (entry === undefined) throw new GitError("E_INVALID_ARGUMENT", "the path is not a registered worktree", { path });
     if (entry.locked) throw new GitError("E_INVALID_ARGUMENT", "the worktree is locked", { path });
-    if (path === repo.primary) throw new GitError("E_INVALID_ARGUMENT", "the primary checkout is never removed", { path });
+    if (samePath(path, repo.primary)) throw new GitError("E_INVALID_ARGUMENT", "the primary checkout is never removed", { path });
     const run = await this.run(["worktree", "remove", "--force", path], { cwd: repo.primary, read: false });
     if (run.code !== 0) throw this.#failed("worktree remove", run);
     const prune = await this.run(["worktree", "prune"], { cwd: repo.primary, read: false });

@@ -5,11 +5,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { chmodSync, readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { CAPTURE_ALLOWLIST, Git, LOCK_BACKOFF, captureLoginEnvironment, gitChildEnvironment, parseEnvZ } from "@kairos/git";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { GIT_PATH, IDENTITY, makeRepo, scratch, testGit } from "./helpers.mjs";
+
+/** PATH as this system writes it. */
+const path = (...dirs) => dirs.join(delimiter);
 
 const fakeShell = (env) => async (_shell, args, timeoutMs) => {
   assert.deepEqual(args, ["-l", "-c", "env -0"]);
@@ -28,12 +32,12 @@ test("M9-C7: the capture keeps only the allowlist and never stores SSH_AUTH_SOCK
 });
 
 test("M9-C7: fill, never override, except PATH; a re-login's new SSH_AUTH_SOCK is used", () => {
-  const own = { PATH: "/usr/bin:/bin:/own/bin", HOME: "/launchd/home", KAIROSD_ONLY: "1" };
-  const stored = { PATH: "/opt/node/bin:/usr/bin", HOME: "/captured/home", LANG: "en_US.UTF-8" };
+  const own = { PATH: path("/usr/bin", "/bin", "/own/bin"), HOME: "/launchd/home", KAIROSD_ONLY: "1" };
+  const stored = { PATH: path("/opt/node/bin", "/usr/bin"), HOME: "/captured/home", LANG: "en_US.UTF-8" };
   const first = gitChildEnvironment(own, stored, "/tmp/sock-1");
   assert.equal(first.HOME, "/launchd/home", "a variable kairosd already has passes unchanged");
   assert.equal(first.LANG, "en_US.UTF-8", "a missing variable is filled");
-  assert.equal(first.PATH, "/opt/node/bin:/usr/bin:/bin:/own/bin", "captured PATH first, then kairosd's missing entries");
+  assert.equal(first.PATH, path("/opt/node/bin", "/usr/bin", "/bin", "/own/bin"), "captured PATH first, then kairosd's missing entries");
   assert.equal(first.KAIROSD_ONLY, "1");
   assert.equal(first.SSH_AUTH_SOCK, "/tmp/sock-1");
   const afterRelogin = gitChildEnvironment(own, stored, "/tmp/sock-2");
@@ -49,9 +53,11 @@ test("M9-C7: a post-checkout hook needing node from the captured PATH fires on 2
   const hook = join(repo.commonDir, "hooks", "post-checkout");
   writeFileSync(hook, `#!/usr/bin/env node\nrequire("node:fs").appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");\n`);
   chmodSync(hook, 0o755);
-  // launchd's minimal environment: no node on PATH.
-  const minimal = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: process.env.HOME ?? "/", ...IDENTITY };
-  const stored = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
+  // launchd's minimal environment, and what Windows gives every program: no node on PATH.
+  const system = process.env.SystemRoot ?? "C:\\Windows";
+  const plain = IS_WINDOWS ? [join(system, "System32"), system] : ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+  const minimal = { PATH: path(...plain), HOME: process.env.HOME ?? "/", ...IDENTITY };
+  const stored = { PATH: path(dirname(process.execPath), ...plain.slice(0, 2)) };
 
   const control = new Git({ gitPath: GIT_PATH, env: gitChildEnvironment(minimal, {}, null) });
   // Without the captured PATH, /usr/bin/env cannot find node: the hook exits 127, and Git
@@ -85,9 +91,11 @@ test("M9-C7: an agent's held index.lock gives E_GIT_LOCKED after the 5 s backoff
 });
 
 test("M9-C7 lint: packages/git runs Git through execFile only, with no shell and no -c", () => {
+  // KAI-193: `gh repo clone` leads its own process group, which only spawn can start. It is gh, not Git, with an argument array.
+  const ghClone = "spawn(this.ghPath, args, {";
   const src = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
   for (const file of readdirSync(src).filter((f) => f.endsWith(".ts"))) {
-    const text = readFileSync(join(src, file), "utf8");
+    const text = readFileSync(join(src, file), "utf8").replace(ghClone, "");
     assert.doesNotMatch(text, /(?<![.\w])(exec|execSync|spawn|spawnSync|execFileSync)\(/, `${file}: only execFile`);
     assert.doesNotMatch(text, /shell:\s*true/, `${file}: no shell`);
     assert.doesNotMatch(text, /\["-c",|"-c"\]/, `${file}: no -c override in a Git argv`);

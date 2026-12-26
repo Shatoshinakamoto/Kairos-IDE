@@ -4,7 +4,7 @@
 // parsed only from `--json`, and stderr is redacted before it can reach a log or an error.
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, win32 } from "node:path";
 import { GitError, redactStderr, STDERR_KEEP_BYTES } from "./errors.js";
 
 export const GH_TIMEOUT_MS = 60_000;
@@ -12,6 +12,8 @@ export const GH_TIMEOUT_MS = 60_000;
 export const GH_CLONE_TIMEOUT_MS = 30 * 60_000;
 /** After SIGTERM, how long a cut clone's processes get before SIGKILL. */
 const CLONE_KILL_GRACE_MS = 3_000;
+// SECURITY: Windows' own program by its full path, never one that PATH names first (CWE-426).
+const TASKKILL = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "taskkill.exe");
 
 /** Variables that keep `gh` non-interactive and its output plain; never a credential. */
 export const GH_QUIET_ENV: Readonly<Record<string, string>> = {
@@ -154,9 +156,15 @@ export class Gh {
       let aborted = false;
       let killer: NodeJS.Timeout | null = null;
       const signalAll = (signal: NodeJS.Signals) => {
+        if (child.pid === undefined) return;
+        if (!group) {
+          // Windows has no process groups and no signals: taskkill ends gh and the `git clone` below it. Only
+          // while gh runs, because Windows gives the number of an ended process to the next one.
+          if (child.exitCode === null && child.signalCode === null) execFile(TASKKILL, ["/PID", String(child.pid), "/T", "/F"], { timeout: CLONE_KILL_GRACE_MS, windowsHide: true }, () => { /* already gone */ });
+          return;
+        }
         try {
-          if (group && child.pid !== undefined) process.kill(-child.pid, signal);
-          else child.kill(signal);
+          process.kill(-child.pid, signal);
         } catch {
           /* already gone */
         }

@@ -1,6 +1,7 @@
 // M9 section 3: the task slug, worktree path, and branch name. The slug is for readability;
 // uniqueness comes from the agent ID.
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { nativePath, samePath } from "./paths.js";
 
 export const SLUG_MAX = 32;
 export const BRANCH_PREFIX = "kairos/";
@@ -61,9 +62,10 @@ export function trashManifestPath(trash: string): string {
 
 /** The slug in a managed worktree path `<primary>/.worktrees/<slug>/agents/<agent-id>`, or null. */
 export function slugOfWorktree(primary: string, path: string): string | null {
-  const prefix = join(primary, WORKTREES_DIR) + "/";
-  if (!path.startsWith(prefix)) return null;
-  const parts = path.slice(prefix.length).split("/");
+  const prefix = nativePath(join(primary, WORKTREES_DIR)) + sep;
+  const full = nativePath(path);
+  if (!samePath(full.slice(0, prefix.length), prefix)) return null;
+  const parts = full.slice(prefix.length).split(sep);
   return parts.length === 3 && parts[1] === "agents" && parts[0] !== "" && parts[0] !== TRASH_DIR ? parts[0]! : null;
 }
 
