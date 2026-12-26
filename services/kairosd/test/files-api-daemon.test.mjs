@@ -21,16 +21,17 @@ test("kairosd serves file.list, file.read, file.stat and file.save on the deskto
   const folder = join(support, "projects", projectId);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
 
-  const saved = await c.request("file.save", { command_id: uuidv7(), root, path: "plan.md", text: "# Plan\n", expected_disk_revision: null });
+  // Not plan.md or prd.md: after a hello kairosd writes a first version of those into every project it knows. On a slow computer that is only now, so this save would find a file (KWB-08).
+  const saved = await c.request("file.save", { command_id: uuidv7(), root, path: "notes.md", text: "# Notes\n", expected_disk_revision: null });
   assert.equal(saved.ok, true, JSON.stringify(saved));
-  assert.equal(readFileSync(join(folder, "plan.md"), "utf8"), "# Plan\n");
-  const read = await c.request("file.read", { root, path: "plan.md" });
-  assert.equal(read.body.text, "# Plan\n");
+  assert.equal(readFileSync(join(folder, "notes.md"), "utf8"), "# Notes\n");
+  const read = await c.request("file.read", { root, path: "notes.md" });
+  assert.equal(read.body.text, "# Notes\n");
   assert.equal(read.body.disk_revision, saved.body.disk_revision);
-  const stat = await c.request("file.stat", { root, paths: ["plan.md", "prd.md"] });
+  const stat = await c.request("file.stat", { root, paths: ["notes.md", "missing.md"] });
   assert.deepEqual(stat.body.entries.map((e) => e.exists), [true, false]);
   const list = await c.request("file.list", { root, path: "" });
-  assert.ok(list.body.entries.some((e) => e.path === "plan.md"));
+  assert.ok(list.body.entries.some((e) => e.path === "notes.md"));
 
   const unknownTask = await c.request("file.list", { root: { kind: "task", task_id: uuidv7() }, path: "" });
   assert.equal(unknownTask.error.code, "E_NOT_FOUND");
