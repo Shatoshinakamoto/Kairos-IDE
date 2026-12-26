@@ -23,6 +23,7 @@ import { createRemoteSource, integrationTargets } from "../dist/workspace/remote
 import { TEST_MODULE, meta } from "./identity-helpers.mjs";
 import { createBody, fakeHost, makePipeline, migrationsWithPending, seedRepo } from "./launch-helpers.mjs";
 import { GIT_PATH, git, makeRepo, scratch, testGit } from "../../../packages/git/test/helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const INSTALL = "install-test";
 const cleanups = [];
@@ -49,7 +50,7 @@ async function openStore() {
     sql: (sql, ...params) => storage.apply("test.sql", { sql, params }),
     close: async () => {
       await storage.close();
-      rmSync(dir, { recursive: true, force: true });
+      removeFolder(dir);
       migrations.cleanup();
     },
   };

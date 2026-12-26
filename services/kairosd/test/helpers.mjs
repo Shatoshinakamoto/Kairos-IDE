@@ -1,11 +1,11 @@
 // Spawns real kairosd processes against a private temporary support root.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { kspAddress, processName } from "../../../conformance/lib/system.mjs";
+import { IS_WINDOWS, kspAddress, processName } from "../../../conformance/lib/system.mjs";
 
 export const MAIN = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 export const client = await import(new URL("../../../conformance/survival/client/ksp-client.mjs", import.meta.url).href);
@@ -123,6 +123,30 @@ export function tempSupport(t) {
   return join(dir, "s");
 }
 
+const HOST_STARTER = fileURLToPath(new URL("./fixtures/start-scripted-host.mjs", import.meta.url));
+/** Windows starts programs, not scripts, so there a scripted host of fixtures/ needs a start command (KWB-08). */
+const startCommand = (script, support) => JSON.stringify([process.execPath, HOST_STARTER, script, support]);
+const isScript = (hostBin) => IS_WINDOWS && hostBin.endsWith(".mjs");
+
+/**
+ * The host options of startDaemon for a test that runs kairosd in its own process with a scripted host of
+ * fixtures/. Windows has no option for it: kairosd reads the start command from the environment while it starts.
+ */
+export function scriptedHost(t, support, script) {
+  if (!isScript(script)) return { hostBin: script };
+  const before = process.env.KAIROS_PTY_START_COMMAND;
+  process.env.KAIROS_PTY_START_COMMAND = startCommand(script, support);
+  t.after(() => { if (before === undefined) delete process.env.KAIROS_PTY_START_COMMAND; else process.env.KAIROS_PTY_START_COMMAND = before; });
+  return {};
+}
+
+/** The process id in a `host.start` trace line. A start command does not know it, so the scripted host's starter left it in a file. */
+export function startedHostPid(support, entry) {
+  if (entry?.event !== "host.start") return undefined;
+  if (entry.pid !== undefined || !IS_WINDOWS) return entry.pid;
+  try { return Number(readFileSync(join(support, "run", "scripted-host.pid"), "utf8")); } catch { return undefined; }
+}
+
 /** Starts kairosd; `exit` resolves with { code, signal, ms } measured from spawn. */
 export function startKairosd(t, support, extra = [], { hostBin, hostLaunchdLabel } = {}) {
   const started = performance.now();
@@ -130,7 +154,8 @@ export function startKairosd(t, support, extra = [], { hostBin, hostLaunchdLabel
   const env = { ...process.env };
   delete env.KAIROS_PTY_BIN;
   delete env.KAIROS_PTY_LAUNCHD_LABEL;
-  if (hostBin) env.KAIROS_PTY_BIN = hostBin;
+  if (hostBin && isScript(hostBin)) env.KAIROS_PTY_START_COMMAND = startCommand(hostBin, support);
+  else if (hostBin) env.KAIROS_PTY_BIN = hostBin;
   if (hostLaunchdLabel) env.KAIROS_PTY_LAUNCHD_LABEL = hostLaunchdLabel;
   env.KAIROS_KSP_STRICT = "1"; // kairosd validates every send against its schema (M4 section 4.4).
   if (process.env.KAIROS_KSP_STRICT === "0") delete env.KAIROS_KSP_STRICT;
@@ -140,7 +165,7 @@ export function startKairosd(t, support, extra = [], { hostBin, hostLaunchdLabel
   let stderr = "";
   child.stderr.on("data", (d) => (stderr += d));
   const exit = new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal, ms: performance.now() - started })));
-  const proc = { child, exit, started, hostBin, stderr: () => stderr, trace: () => stderr.split("\n").filter(Boolean).map((l) => JSON.parse(l)) };
+  const proc = { child, exit, started, support, hostBin, stderr: () => stderr, trace: () => stderr.split("\n").filter(Boolean).map((l) => JSON.parse(l)) };
   cleanupFor(t).procs.push(proc);
   return proc;
 }
@@ -150,7 +175,7 @@ export const socketPath = kspAddress;
 
 export async function startReady(t, support, extra = [], opts = {}) {
   const proc = startKairosd(t, support, extra, opts);
-  const deadline = performance.now() + 15_000;
+  const deadline = performance.now() + (process.platform === "win32" ? 60_000 : 15_000);
   for (;;) {
     try {
       const token = client.readToken(support);

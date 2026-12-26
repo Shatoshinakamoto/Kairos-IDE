@@ -1,7 +1,7 @@
 // Real authenticated KSP + real storage for focused setup tests. This is not a
 // daemon/native-terminal acceptance harness and never seeds project/task rows.
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ import { KspServer } from "../dist/ksp/server.js";
 import { STORAGE_CODES } from "@kairos/storage";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { openIdentityStore } from "./identity-helpers.mjs";
-import { kspAddress, prepareAddresses } from "../../../conformance/lib/system.mjs";
+import { kspAddress, prepareAddresses, removeFolder } from "../../../conformance/lib/system.mjs";
 
 export async function setupEndpoint(t, { runtimeToken = () => null } = {}) {
   const parent = join(homedir(), "Library", "Caches", "kairos"); mkdirSync(parent, { recursive: true });
@@ -25,7 +25,7 @@ export async function setupEndpoint(t, { runtimeToken = () => null } = {}) {
     for (const client of clients) client.close();
     for (const connection of server?.connections ?? []) connection.socket.destroy();
     if (net?.listening) await new Promise((resolve, reject) => net.close((error) => error ? reject(error) : resolve()));
-    await store.close({ keep: true }); rmSync(support, { recursive: true, force: true });
+    await store.close({ keep: true }); removeFolder(support);
   });
   mkdirSync(join(support, "run"), { recursive: true, mode: 0o700 });
   const token = randomBytes(32).toString("hex"); writeFileSync(join(support, "run", "ksp.token"), token, { mode: 0o600 });

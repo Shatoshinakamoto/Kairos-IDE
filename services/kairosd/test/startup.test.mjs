@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { client, socketPath, startKairosd, startReady, tempSupport } from "./helpers.mjs";
 
 test("M1-C10: every traced start follows section 5.1 steps 1 to 10 in order", async (t) => {
@@ -14,7 +15,7 @@ test("M1-C10: every traced start follows section 5.1 steps 1 to 10 in order", as
     const steps = proc.trace().filter((e) => e.event === "startup.step").map((e) => e.step);
     assert.deepEqual(steps, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     proc.child.kill("SIGTERM");
-    assert.equal((await proc.exit).code, 0);
+    assert.equal((await proc.exit).code, IS_WINDOWS ? null : 0); // Windows has no SIGTERM: it ends the process at once, with no exit code of its own.
   }
 });
 
@@ -50,8 +51,10 @@ test("M1 section 5.1: while recovering, hello and reads work and mutations get E
   const attach = () => c.request("session.attach", { session_id: "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708195", runtime_epoch: 1, after_seq: null, view_id: "v" });
   const early = await attach();
   assert.deepEqual([early.error.code, early.error.retryable], ["E_NOT_READY", true]);
-  await new Promise((r) => setTimeout(r, 3_000));
-  assert.equal((await attach()).error.code, "E_SESSION_UNKNOWN", "known to be unknown once they are");
+  // Until recovering ends, however long this computer takes for it: a slow one was still at it after 3 seconds.
+  let late = early;
+  for (const end = performance.now() + 30_000; late.error.code === "E_NOT_READY" && performance.now() < end; late = await attach()) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(late.error.code, "E_SESSION_UNKNOWN", "known to be unknown once they are");
   assert.ok(c.events.some((e) => e.type === "daemon.state" && e.body.state === "ready" && Number.isInteger(e.body.daemon_epoch)));
   // A valid body, so the only thing missing is the host (no KAIROS_PTY_BIN here).
   const create = { command_id: "c-1", argv: ["/bin/cat"], cwd: "/tmp", env: { PATH: "/usr/bin:/bin" }, cols: 80, rows: 24, task_id: "t", agent_id: "a", resume_argv: null };

@@ -14,6 +14,7 @@ import { InstallMonitor } from "../dist/install.js";
 import { agentIdOf, buildsFrom, createBuildSource, estimateOf, jobName, kindOf, NOMINAL_BUILD_MS, readHistory, readQueue, taskKeyOf, titleOf } from "../dist/schedule/builds.js";
 import { createScheduleService } from "../dist/schedule/service.js";
 import { BUILD_QUEUE_ID, SCHEDULE_HANDLER_MODULE } from "../dist/schedule/store.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const NOW = Date.parse("2026-12-16T23:45:00.000Z");
 const MIN = 60_000;
@@ -24,7 +25,7 @@ const NOBODY = { agents: [], tasks: [] };
 
 function cache(t) {
   const dir = mkdtempSync(join(tmpdir(), "kairos-builds-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeFolder(dir));
   mkdirSync(join(dir, "ci-local.lock.queue"));
   return {
     dir,
@@ -41,6 +42,8 @@ test("labels and folders name the job, its kind, task and agent", () => {
   assert.deepEqual([titleOf(ios), kindOf(ios), taskKeyOf(ios)], ["iPhone app build", "ios", "KAI-236"]);
   const tsc = ticket("tsc -b", 1, NOW, { cwd: `/repo/.worktrees/kai-240/agents/${agent}` });
   assert.deepEqual([titleOf(tsc), taskKeyOf(tsc), agentIdOf(tsc)], ["Tsc -b", "KAI-240", agent]);
+  const windows = ticket("tsc -b", 1, NOW, { cwd: `C:\\repo\\.worktrees\\kai-240\\agents\\${agent}` });
+  assert.deepEqual([taskKeyOf(windows), agentIdOf(windows)], ["KAI-240", agent], "a folder as Windows writes it (KWB-08)");
   const drain = ticket("drain: pause agents, stop kairosd and kairos-pty, install-cli", 1, NOW);
   assert.deepEqual([titleOf(drain), kindOf(drain), taskKeyOf(drain)], ["Drain", "drain", null]);
   assert.equal(kindOf(ticket("KAI-240 lane 3: kairos-pty macOS tests", 1, NOW)), "test");
@@ -138,7 +141,7 @@ test("the watcher reports a job that queues, starts and ends", async (t) => {
 
 test("install.status says a queued drain waits, and for what", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "kairos-builds-install-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeFolder(dir));
   const queue = (running, waiting) => async () => buildsFrom({ running, waiting }, [past("ios build", 8)], { agents: [], tasks: [{ id: "t", key: "KAI-236", title: "x", project_id: "p" }] }, NOW);
   const monitor = (running, builds) => new InstallMonitor({ support: dir, home: dir, cli: null, jobRunning: async () => running, builds });
   const ios = ticket("KAI-236 ios build d634d9f", 10, NOW), drain = ticket("drain: x", 11, NOW);
@@ -154,7 +157,7 @@ test("over the protocol: a strict kairosd lists the queue and pushes schedule.up
   const dir = mkdtempSync(join(tmpdir(), "kd-builds-"));
   const daemon = await startDaemon({ support: join(dir, "kd"), supportOverridden: true, version: "test", strictKsp: true, testNoContextWatch: true, echo: () => {}, testBuildsDir: c.dir });
   const client = await ksp.KspClient.connect(socketPath(join(dir, "kd")), { strict: true });
-  t.after(async () => { client.close(); daemon.stop(); await daemon.stopped; rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { client.close(); daemon.stop(); await daemon.stopped; removeFolder(dir); });
   const hello = await client.hello({ token: readFileSync(join(dir, "kd", "run", "ksp.token"), "utf8"), role: "desktop", capabilities: [] });
   assert.equal(hello.ok, true, JSON.stringify(hello.error));
   assert.deepEqual((await client.request("schedule.list", {})).body.builds, []);

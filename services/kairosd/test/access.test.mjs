@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { chmodSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { client, socketPath, startKairosd, startReady, tempSupport } from "./helpers.mjs";
 
 const mode = (path) => lstatSync(path).mode & 0o777;
@@ -14,12 +15,17 @@ test("SC8: the run directory is 0700 and the socket, tokens, and install id are 
   const support = tempSupport(t);
   await startReady(t, support);
   const run = join(support, "run");
-  assert.equal(mode(run), 0o700);
-  assert.equal(lstatSync(run).uid, process.getuid());
-  assert.ok(lstatSync(socketPath(support)).isSocket());
-  assert.equal(mode(socketPath(support)), 0o600);
+  // Windows has no owner ids, modes or socket files. There the support folder's access list keeps other accounts
+  // out (windows-acl.ts, checked in windows-commands.test.mjs), and the endpoint is a named pipe.
+  if (!IS_WINDOWS) {
+    assert.equal(mode(run), 0o700);
+    assert.equal(lstatSync(run).uid, process.getuid());
+    assert.ok(lstatSync(socketPath(support)).isSocket());
+    assert.equal(mode(socketPath(support)), 0o600);
+  }
   for (const name of ["ksp.token", "pty.token", "install.id", "coordinator.epoch", "kairosd.lock"]) {
-    assert.equal(mode(join(run, name)), 0o600, name);
+    assert.ok(lstatSync(join(run, name)).isFile(), name);
+    if (!IS_WINDOWS) assert.equal(mode(join(run, name)), 0o600, name);
   }
   assert.match(readFileSync(join(run, "ksp.token"), "utf8"), /^[0-9a-f]{64}$/);
   assert.match(readFileSync(join(run, "pty.token"), "utf8"), /^[0-9a-f]{64}$/);
@@ -81,22 +87,25 @@ test("M2 section 4.4: a silent client is dropped after the 2 s hello timeout", a
 });
 
 test("M1 section 4.2: an unsafe run directory refuses start with exit 21", async (t) => {
-  const loose = tempSupport(t);
-  mkdirSync(join(loose, "run"), { recursive: true, mode: 0o700 });
-  chmodSync(join(loose, "run"), 0o755);
-  const a = startKairosd(t, loose);
-  assert.equal((await a.exit).code, 21, a.stderr());
+  // Windows has no 0755: a folder there takes its access list from the support folder.
+  if (!IS_WINDOWS) {
+    const loose = tempSupport(t);
+    mkdirSync(join(loose, "run"), { recursive: true, mode: 0o700 });
+    chmodSync(join(loose, "run"), 0o755);
+    const a = startKairosd(t, loose);
+    assert.equal((await a.exit).code, 21, a.stderr());
+  }
 
   const linked = tempSupport(t);
   const elsewhere = join(dirname(linked), "elsewhere");
   mkdirSync(elsewhere, { mode: 0o700 });
   mkdirSync(linked, { mode: 0o700 });
-  symlinkSync(elsewhere, join(linked, "run"));
+  symlinkSync(elsewhere, join(linked, "run"), "junction"); // On Windows the link that needs no administrator rights; other systems ignore the word.
   const b = startKairosd(t, linked);
   assert.equal((await b.exit).code, 21, b.stderr());
 });
 
-test("M1 section 4.2: a token file readable by others refuses start with exit 21", async (t) => {
+test("M1 section 4.2: a token file readable by others refuses start with exit 21", { skip: IS_WINDOWS && "Windows has no file modes; the token takes its access list from the support folder" }, async (t) => {
   const support = tempSupport(t);
   const proc = await startReady(t, support);
   proc.child.kill("SIGTERM");
@@ -109,6 +118,7 @@ test("M1 section 4.2: a token file readable by others refuses start with exit 21
 test("M1 section 4.1: a socket path over 100 bytes refuses start with exit 21", async (t) => {
   const base = tempSupport(t);
   const deep = join(base, "x".repeat(Math.max(1, 101 - Buffer.byteLength(join(base, "run", "ksp.sock")))));
+  if (IS_WINDOWS) return void (await startReady(t, deep)); // A pipe's name does not hold the folder, so a long folder has to work.
   const proc = startKairosd(t, deep);
   assert.equal((await proc.exit).code, 21, proc.stderr());
 });

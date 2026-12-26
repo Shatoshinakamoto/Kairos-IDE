@@ -31,9 +31,11 @@ function realish(path) {
 const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 
 export function assertSafeEndpoint(endpoint, { execPath = process.execPath, tempRoot = tmpdir() } = {}) {
+  // A named pipe is no file, so listening there replaces nothing. Only Windows has them, and only these names are Kairos's.
+  if (process.platform === "win32" && /^\\\\\.\\pipe\\[\w-]*kairos[\w-]*$/i.test(endpoint)) return endpoint;
   const path = realish(endpoint);
-  // The Node install prefix: <prefix>/bin/node, so two levels up.
-  const nodeInstall = dirname(dirname(realish(execPath)));
+  // The Node install prefix: <prefix>/bin/node, so two levels up. Windows: <prefix>\node.exe.
+  const nodeInstall = process.platform === "win32" ? dirname(realish(execPath)) : dirname(dirname(realish(execPath)));
   if (within(path, nodeInstall) || within(path, dirname(realish(execPath)))) {
     throw new Error(`fixture: refusing socket ${endpoint}: it is inside the Node install ${nodeInstall}`);
   }

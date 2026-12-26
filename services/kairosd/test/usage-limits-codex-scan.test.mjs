@@ -3,7 +3,7 @@
 // against 85dc985d (where they fail) and against the fix (where they pass). Synthetic, credential-free
 // rollouts in temporary folders, as in the reviewer's reproduction.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,7 +14,7 @@ const filler = JSON.stringify({ payload: { type: "message", text: "x".repeat(600
 
 function codexHome(t) {
   const home = mkdtempSync(join(tmpdir(), "kai173-scan-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeFolder(home));
   const dir = join(home, "sessions", "2026", "12", "08");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(home, "auth.json"), "{}");
@@ -78,7 +78,18 @@ test("T2 control: within the bound the newest reading is found and answered curr
 // than its absence may hide a newer reading, so the older readable one is not proven current.
 // Real permission bits on a temporary tree (skipped when running as root, which ignores them). Each
 // test restores the mode in `finally`, before the tree's removal hook runs.
+import { execFileSync } from "node:child_process";
 import { chmodSync, readdirSync, statSync } from "node:fs";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
+
+/**
+ * Takes this account's right to list a folder, or gives it back. Windows has no file modes: there an entry in the
+ * folder's access list denies it to everybody, named by its number S-1-1-0, because the name depends on the language.
+ */
+function setListable(path, listable) {
+  if (!IS_WINDOWS) return chmodSync(path, listable ? 0o700 : 0o000);
+  execFileSync(join(process.env.SystemRoot, "System32", "icacls.exe"), listable ? [path, "/remove:d", "*S-1-1-0"] : [path, "/deny", "*S-1-1-0:(RD)"], { stdio: "ignore" });
+}
 
 function u1Tree(t) {
   const { home, dir: known } = codexHome(t);
@@ -94,21 +105,21 @@ const root = process.getuid?.() === 0;
 
 test("U1: an unreadable date folder (readdir EACCES) leaves the older 20 % stale with a fixed note", { skip: root && "root ignores mode bits" }, async (t) => {
   const { home, hidden } = u1Tree(t);
-  chmodSync(hidden, 0o000);
+  setListable(hidden, false);
   let r;
   try {
-    assert.throws(() => readdirSync(hidden), { code: "EACCES" });
+    assert.throws(() => readdirSync(hidden), { code: IS_WINDOWS ? "EPERM" : "EACCES" });
     [r] = await new UsageLimitsMonitor([codexSource({ codexHome: home })], () => U1_NOW).limits();
   } finally {
-    chmodSync(hidden, 0o700);
+    setListable(hidden, true);
   }
   assert.equal(r.windows[0].used_percent, 20);
   assert.equal(r.stale, true, `an unlistable folder was treated as empty: ${JSON.stringify(r)}`);
   assert.equal(typeof r.note, "string");
-  assert.doesNotMatch(r.note, /[/\\]|EACCES|permission/i, "the note names no path or error");
+  assert.doesNotMatch(r.note, /[/\\]|EACCES|EPERM|permission/i, "the note names no path or error");
 });
 
-test("U1: a file whose modification time cannot be read (stat EACCES) leaves the older 20 % stale with a fixed note", { skip: root && "root ignores mode bits" }, async (t) => {
+test("U1: a file whose modification time cannot be read (stat EACCES) leaves the older 20 % stale with a fixed note", { skip: (root && "root ignores mode bits") || (IS_WINDOWS && "Windows tells a file's time to everyone who may list its folder") }, async (t) => {
   const { home, hidden } = u1Tree(t);
   chmodSync(hidden, 0o444); // listable, but its entries cannot be stat'ed
   let r;
@@ -127,16 +138,16 @@ test("U1: a file whose modification time cannot be read (stat EACCES) leaves the
 test("U1: an unreadable sessions folder is not 'Codex has not run yet'", { skip: root && "root ignores mode bits" }, async (t) => {
   const { home } = codexHome(t);
   const sessions = join(home, "sessions");
-  chmodSync(sessions, 0o000);
+  setListable(sessions, false);
   let r;
   try {
     r = await codexSource({ codexHome: home }).read();
   } finally {
-    chmodSync(sessions, 0o700);
+    setListable(sessions, true);
   }
   assert.equal(r.ok, false);
   assert.notEqual(r.note, "Codex has not run yet");
-  assert.doesNotMatch(r.note, /[/\\]|EACCES|permission/i);
+  assert.doesNotMatch(r.note, /[/\\]|EACCES|EPERM|permission/i);
 });
 
 test("U1 control: absent paths hide nothing: a stray file where a date folder belongs and no sessions folder keep the reading current", async (t) => {
@@ -145,7 +156,7 @@ test("U1 control: absent paths hide nothing: a stray file where a date folder be
   const [r] = await new UsageLimitsMonitor([codexSource({ codexHome: home })], () => U1_NOW).limits();
   assert.deepEqual([r.windows[0].used_percent, r.stale, r.note], [80, false, null]);
   const empty = mkdtempSync(join(tmpdir(), "kai173-none-"));
-  t.after(() => rmSync(empty, { recursive: true, force: true }));
+  t.after(() => removeFolder(empty));
   writeFileSync(join(empty, "auth.json"), "{}");
   assert.deepEqual(await codexSource({ codexHome: empty }).read(), { ok: false, note: "Codex has not run yet" });
 });

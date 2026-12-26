@@ -4,12 +4,13 @@
 // stages kairosd exactly as the survival harness does, so the copy under test is a whole build.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ksp } from "@kairos/ksp";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { socketPath, tempSupport } from "./helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -20,7 +21,7 @@ const opts = { timeout: 60_000 };
 
 function stage(t, { release }) {
   const dir = mkdtempSync(join(tmpdir(), "kr-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeFolder(dir));
   const main = stageKairosd(REPO, join(dir, "kairosd"));
   if (release) applyReleaseFlags(join(dir, "kairosd", "dist"));
   return { main, dist: join(dir, "kairosd", "dist") };

@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {delimiter,join} from 'node:path';
 import {modelCommand,parseReply,childEnvironment,callModel} from '../dist/core-agents/model-call.js';
 import {readCoreSettings,updateCoreSettings,placementModel,qchatModel} from '../dist/core-agents/settings.js';
 import {qchatCommand,copilotReply} from '../dist/qchat/command.js';
 import {qchatLiveLines} from '@kairos/domain/qchat';
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 const message = (content, extra={}) => ({type:'assistant.message',id:'m1',data:{messageId:'m1',content,...extra}});
 const result = (exitCode=0) => ({type:'result',exitCode});
 const stream = (...events) => events.map(e=>JSON.stringify(e)).join('\n');
 test('Copilot is optional in placement and both QChat modes; existing defaults stay',t=>{
- const dir=mkdtempSync(join(tmpdir(),'kai148-settings-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const dir=mkdtempSync(join(tmpdir(),'kai148-settings-'));t.after(()=>removeFolder(dir));
  assert.equal(placementModel(readCoreSettings(dir)).provider,'claude');
  const s=updateCoreSettings(dir,{'placement.provider':'copilot','qchat.provider':'copilot','qchat.orchestrator.provider':'copilot','permissions.copilot':'ask'});
  assert.deepEqual(placementModel(s),{provider:'copilot',model:'auto',effort:null});
@@ -60,7 +61,7 @@ test('Copilot contract generation is tool-free and carries authority document co
 
 test('Copilot running QChat turn survives durable store recovery',async t=>{
  const {QChatStore}=await import('../dist/qchat/store.js');
- const dir=mkdtempSync(join(tmpdir(),'kai148-qchat-store-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const dir=mkdtempSync(join(tmpdir(),'kai148-qchat-store-'));t.after(()=>removeFolder(dir));
  const store=new QChatStore(dir);
  const turn={turn_id:'test-copilot',provider:'copilot',started_at:new Date(0).toISOString(),pid:1234,executable:'/bin/copilot',mode:'assistant'};
  store.save("tab-main",{messages:[],last_activity:null,turn});
@@ -78,15 +79,20 @@ test('Copilot core usage takes one final snapshot with serving identity; saved t
 
 test('failed native core calls never put streamed user content into error traces',async t=>{
  const {writeFileSync,chmodSync}=await import('node:fs');const {runModel}=await import('../dist/core-agents/model-call.js');
- const dir=mkdtempSync(join(tmpdir(),'kai148-native-failure-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
- const executable=join(dir,'copilot');writeFileSync(executable,'#!/bin/sh\nprintf \'{"type":"user.message","data":{"content":"CANARY-PRIVATE"}}\\n\'\nexit 1\n');chmodSync(executable,0o700);
- await assert.rejects(runModel([executable],null,{cwd:dir,env:{PATH:'/usr/bin:/bin'},timeoutMs:30000}),error=>!error.message.includes('CANARY-PRIVATE')&&/exited 1/.test(error.message));
+ const dir=mkdtempSync(join(tmpdir(),'kai148-native-failure-'));t.after(()=>removeFolder(dir));
+ // Windows starts no scripts: there the CLI is npm's .cmd file, and Kairos starts the program behind it.
+ const executable=join(dir,IS_WINDOWS?'copilot.cmd':'copilot'),event='{"type":"user.message","data":{"content":"CANARY-PRIVATE"}}';
+ if(IS_WINDOWS){writeFileSync(join(dir,'copilot.js'),`console.log(${JSON.stringify(event)});process.exitCode=1;`);writeFileSync(executable,'@ECHO off\r\nSETLOCAL\r\nSET "_prog=node"\r\n"%_prog%"  "%~dp0\\copilot.js" %*\r\n');}
+ else writeFileSync(executable,`#!/bin/sh\nprintf '${event}\\n'\nexit 1\n`);
+ chmodSync(executable,0o700);
+ await assert.rejects(runModel([executable],null,{cwd:dir,env:IS_WINDOWS?{SystemRoot:process.env.SystemRoot}:{PATH:'/usr/bin:/bin'},timeoutMs:30000}),error=>!error.message.includes('CANARY-PRIVATE')&&/exited 1/.test(error.message));
 });
 
 test('Copilot child discovery includes gh sibling paths even with minimal daemon PATH',async()=>{
  const {copilotEnvironment}=await import('../dist/core-agents/copilot.js');
- const env=copilotEnvironment({PATH:'/usr/bin:/bin',HOME:'/Users/synthetic',COPILOT_GITHUB_TOKEN:'synthetic'},'/opt/homebrew/bin/copilot');
- assert.equal(env.PATH.split(':')[0],'/opt/homebrew/bin');assert.ok(env.PATH.split(':').includes('/Users/synthetic/.local/bin'));assert.equal(env.COPILOT_GITHUB_TOKEN,'synthetic');
+ const [path,home,brew]=IS_WINDOWS?['C:\\Windows\\System32','C:\\Users\\synthetic','C:\\Users\\synthetic\\AppData\\Roaming\\npm']:['/usr/bin:/bin','/Users/synthetic','/opt/homebrew/bin'];
+ const env=copilotEnvironment({PATH:path,HOME:home,COPILOT_GITHUB_TOKEN:'synthetic'},join(brew,'copilot'));
+ assert.equal(env.PATH.split(delimiter)[0],brew);assert.ok(env.PATH.split(delimiter).includes(join(home,'.local','bin')));assert.equal(env.COPILOT_GITHUB_TOKEN,'synthetic');
 });
 test('extraction effort follows placement only when provider AND effective model match',async()=>{
  const {extractionModel}=await import('../dist/core-agents/settings.js');

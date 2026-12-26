@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { startDaemon } from "../dist/daemon.js";
 import { farSocketName, peerOrigin } from "../dist/remote/peer/socket.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { client, socketPath } from "./helpers.mjs";
 import { cmd, fakeAdapter, ownSupport, webDir } from "./remote-helpers.mjs";
 import { engineBackedIdentity } from "./peer-helpers.mjs";
@@ -51,7 +52,7 @@ async function boot(t, hostId, label, githubId = 42) {
     desk.close();
     daemon.stop();
     await daemon.stopped;
-    rmSync(dirname(support), { recursive: true, force: true });
+    removeFolder(dirname(support));
   });
   return {
     support, hostId, identity,

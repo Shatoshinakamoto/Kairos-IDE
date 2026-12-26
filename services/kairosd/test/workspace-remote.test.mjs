@@ -5,9 +5,9 @@
 // delete_remote_branch step and afterLocalRetire) and startup recovery of an interrupted operation.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { DOMAIN_HANDLER_MODULE } from "@kairos/domain";
 import { inputHash } from "@kairos/ksp/ksp";
@@ -16,11 +16,15 @@ import { UUID_V7, openStorage, uuidv7 } from "@kairos/storage";
 import { CLEANUP_HANDLER_MODULE, CleanupRuntime } from "../dist/cleanup/runtime.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { REMOTE_HANDLER_MODULE, createRemoteSource, integrationTargets, prDefaults } from "../dist/workspace/remote.js";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 import { TEST_MODULE } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { createBody, fakeHost, makePipeline, seedRepo } from "./launch-helpers.mjs";
 import { GIT_PATH, IDENTITY, git, makeRepo, scratch, testGit } from "../../../packages/git/test/helpers.mjs";
 import { installFakeGh } from "../../../packages/git/test/fake-gh.mjs";
+
+// Where a login shell finds git and the system's programs. On Windows git has a folder of its own.
+const SYSTEM_PATH = IS_WINDOWS ? [dirname(GIT_PATH), join(process.env.SystemRoot, "System32")] : ["/usr/bin", "/bin"];
 
 let store;
 const cleanups = [];
@@ -42,7 +46,7 @@ before(async () => {
     apply: async (name, args) => (await storage.apply(name, args)).result,
     close: async () => {
       await storage.close();
-      rmSync(dir, { recursive: true, force: true });
+      removeFolder(dir);
       migrations.cleanup();
     },
   };
@@ -70,7 +74,7 @@ async function launched({ gh = { auth: true, prs: [] }, ghOnPath = true } = {}) 
   git(ws.immutable_path, "commit", "-q", "-m", "agent work");
   const tip = git(ws.immutable_path, "rev-parse", "HEAD");
   const fake = installFakeGh(s.dir, gh);
-  const env = { ...process.env, ...IDENTITY, ...fake.env, PATH: `${ghOnPath ? `${fake.bin}:` : ""}/usr/bin:/bin`, KAIROS_GH: "" };
+  const env = { ...process.env, ...IDENTITY, ...fake.env, PATH: [...(ghOnPath ? [fake.bin] : []), ...SYSTEM_PATH].join(delimiter), KAIROS_GH: "" };
   const traces = [];
   const remote = createRemoteSource({ storage: store.storage, installId: "install-test", gitPath: GIT_PATH, env, trace: (event, fields) => traces.push({ event, ...fields }) });
   const call = (type, body = {}, commandId = uuidv7()) => remote.mutate(type, { command_id: commandId, agent_id: res.agent_id, ...body }, "cli");

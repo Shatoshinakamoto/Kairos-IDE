@@ -5,6 +5,7 @@
 // reader). Idempotent: it runs on every answer, replays included, and a finished move is a no-op.
 import { lstat, mkdir, readlink, rename, symlink, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { samePath } from "@kairos/git";
 
 export type FolderOutcome = "moved" | "already" | "linked" | "none" | "conflict" | "failed";
 export interface FolderMove { from: string; to: string; outcome: FolderOutcome; detail?: string }
@@ -21,6 +22,26 @@ async function kind(path: string): Promise<"missing" | "dir" | "link" | "other">
   }
 }
 
+/**
+ * Makes `tasks/<from>` a link to the folder `tasks/<to>`.
+ *
+ * Windows lets only an administrator, or a PC in developer mode, make a symbolic link, and refuses it with
+ * EPERM. Without the link the folder was already renamed, and a running agent lost it. A junction links a folder
+ * for everybody; it holds the full path instead of the name (KWB-08).
+ */
+export async function linkTaskFolder(tasks: string, from: string, to: string, platform: NodeJS.Platform = process.platform, make: typeof symlink = symlink): Promise<void> {
+  try {
+    await make(to, join(tasks, from));
+  } catch (error) {
+    if (platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    await make(join(tasks, to), join(tasks, from), "junction");
+  }
+}
+
+/** Whether a link's target is the folder `tasks/<name>`. A junction's is a full path with "\" at its end. */
+export const leadsTo = (target: string, tasks: string, name: string, platform: NodeJS.Platform = process.platform): boolean =>
+  target === name || target === join(tasks, name) || (platform === "win32" && samePath(target.replace(/[\\/]+$/, ""), join(tasks, name), platform));
+
 async function moveOne(tasks: string, from: string, to: string): Promise<FolderMove> {
   const src = join(tasks, from);
   const dst = join(tasks, to);
@@ -28,24 +49,24 @@ async function moveOne(tasks: string, from: string, to: string): Promise<FolderM
     const [s, d] = [await kind(src), await kind(dst)];
     if (s === "link") {
       const target = await readlink(src);
-      if (target === to || target === dst) return { from, to, outcome: "already" };
+      if (leadsTo(target, tasks, to)) return { from, to, outcome: "already" };
       return { from, to, outcome: "conflict", detail: `tasks/${from} is a link to ${target}` };
     }
     if (s === "dir" && d === "missing") {
       await rename(src, dst);
-      await symlink(to, src);
+      await linkTaskFolder(tasks, from, to);
       return { from, to, outcome: "moved" };
     }
-    if (s === "dir" && d === "link" && [from, src].includes(await readlink(dst))) {
+    if (s === "dir" && d === "link" && leadsTo(await readlink(dst), tasks, from)) {
       // Going back to a former key: tasks/<to> is the link an earlier rekey left to this folder.
       await unlink(dst);
       await rename(src, dst);
-      await symlink(to, src);
+      await linkTaskFolder(tasks, from, to);
       return { from, to, outcome: "moved" };
     }
     if (s === "missing" && d === "dir") {
       // Moved, but the link is gone (or was never made): put it back.
-      await symlink(to, src);
+      await linkTaskFolder(tasks, from, to);
       return { from, to, outcome: "linked" };
     }
     if (s === "missing" && d === "missing") return { from, to, outcome: "none" };

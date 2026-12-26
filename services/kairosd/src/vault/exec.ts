@@ -4,7 +4,7 @@
 // scrubbed (scrub.ts) before it is answered. The environment starts clean: never kairosd's own
 // tokens or socket, only PATH, HOME, USER, TMPDIR, TERM, LANG, LC_ALL, SHELL, plus the entries.
 import { spawn } from "node:child_process";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, win32 } from "node:path";
 
 /** Programs whose job is to print or copy their input or environment. */
 export const BLOCKED_PROGRAMS: ReadonlySet<string> = new Set([
@@ -27,13 +27,21 @@ export const BLOCKED_SHELL_PATTERNS: readonly RegExp[] = [
 const BLOCKED_CODE_PATTERNS: readonly RegExp[] = [/process\.env/, /os\.environ/, /ENV\[/, /\bgetenv\b/, /System\.getenv/, /\$ENV\{/, /Deno\.env/, /Bun\.env/];
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"]);
-const INTERPRETERS = /^(?:node|nodejs|deno|bun|python[0-9.]*|ruby|perl|php|osascript|lua|Rscript|pwsh)$/;
+const INTERPRETERS = /^(?:node|nodejs|deno|bun|python[0-9.]*|ruby|perl|php|osascript|lua|[Rr]script|pwsh|powershell)$/;
+/** PowerShell's own way to the environment, `$env:NAME` or `Get-ChildItem env:`. */
+const POWERSHELL_ENV = /\benv:/i;
 /** Words a shell command may start with before the program it runs. */
 const PREFIX_WORDS = new Set(["sudo", "command", "exec", "builtin", "nohup", "time", "nice", "xargs", "then", "do", "else", "if", "while", "until", "!", "{", "("]);
 
 export type ExecCheck = { ok: true } | { ok: false; reason: string };
 
-const baseName = (program: string): string => program.slice(program.lastIndexOf("/") + 1);
+/**
+ * A program's name without its folder. On Windows also without its ending and in small letters.
+ * SECURITY (CWE-178): there `C:\tools\ENV.EXE` is the refused `env`, which the name after the last "/" did not show (KWB-08).
+ */
+const baseName = (program: string, platform: NodeJS.Platform = process.platform): string => platform === "win32"
+  ? win32.basename(program).replace(/\.(?:exe|cmd|bat|com)$/iu, "").toLowerCase()
+  : program.slice(program.lastIndexOf("/") + 1);
 
 /** The first program word of each simple command in a shell line. */
 function shellPrograms(script: string): string[] {
@@ -57,12 +65,12 @@ function checkShellText(script: string): ExecCheck {
   return { ok: true };
 }
 
-/** Refuses commands that would print injected values directly. */
-export function checkExecCommand(input: { argv?: readonly string[]; shell_command?: string }): ExecCheck {
+/** Refuses commands that would print injected values directly. `platform` is a parameter so that every system tests both rules. */
+export function checkExecCommand(input: { argv?: readonly string[]; shell_command?: string }, platform: NodeJS.Platform = process.platform): ExecCheck {
   if (input.shell_command !== undefined) return checkShellText(input.shell_command);
   const argv = input.argv ?? [];
   if (argv.length === 0) return { ok: false, reason: "argv is empty" };
-  const program = baseName(argv[0]!);
+  const program = baseName(argv[0]!, platform);
   if (BLOCKED_PROGRAMS.has(program)) return { ok: false, reason: `"${program}" prints or copies values and is not allowed in vault.exec` };
   if (SHELLS.has(program)) {
     // sh -c '<script>' (also -lc, -ec, ...): the script is shell text.
@@ -71,8 +79,15 @@ export function checkExecCommand(input: { argv?: readonly string[]; shell_comman
     }
     return { ok: true };
   }
+  // cmd.exe /c <text>: the text is shell text too, and `set` prints every value.
+  if (platform === "win32" && program === "cmd") {
+    const line = argv.slice(1).join(" ");
+    const start = /\/[ckr]/i.exec(line); // cmd also takes `/r`, `/s/c` and `/cset`, with nothing between
+    return start === null ? { ok: true } : checkShellText(line.slice(start.index + 2));
+  }
   if (INTERPRETERS.test(program)) {
     const code = argv.slice(1).join(" ");
+    if ((program === "pwsh" || program === "powershell") && POWERSHELL_ENV.test(code)) return { ok: false, reason: `the command matches the blocked pattern ${String(POWERSHELL_ENV)}` };
     for (const pattern of BLOCKED_CODE_PATTERNS) {
       if (pattern.test(code)) return { ok: false, reason: `the command matches the blocked pattern ${String(pattern)}` };
     }

@@ -8,10 +8,11 @@ import { join } from "node:path";
 import { Git, gitChildEnvironment } from "@kairos/git";
 import { uuidv7 } from "@kairos/storage";
 import { cliDiffGit, parseCommits, REPO_COMMITS_MAX } from "../dist/files-api/index.js";
+import { findProgram, IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { code, filesFixture } from "./files-helpers.mjs";
 
 const T = { timeout: 120_000 };
-const GIT = process.env["KAIROS_GIT"] ?? "/usr/bin/git";
+const GIT = process.env["KAIROS_GIT"] ?? (IS_WINDOWS ? findProgram("git") : "/usr/bin/git");
 const ENV = { ...gitChildEnvironment(process.env, {}, null), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Dev", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "Dev", GIT_COMMITTER_EMAIL: "t@example.invalid" };
 const git = (cwd, ...args) => execFileSync(GIT, args, { cwd, env: ENV, encoding: "utf8" }).trim();
 

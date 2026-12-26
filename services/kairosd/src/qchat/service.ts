@@ -239,11 +239,12 @@ const SESSION_VARIABLES = new Set([
  * KAI-154: the `kairos` CLI a QChat turn runs. An installed kairosd runs `<runtime>/kairosd/main.js`
  * beside `<runtime>/bin/kairos`, the CLI built with it, so the commands a turn's prompt names always
  * match this daemon, even when PATH's CLI is older (a coordinator-only upgrade). Elsewhere (the
- * repository, tests) it is null and the caller falls back to PATH.
+ * repository, tests) it is null and the caller falls back to PATH. On Windows `kairos` is the script for
+ * Git Bash, which Windows cannot start, and `kairos.cmd` beside it names the program (windows-command.ts).
  */
-export function runtimeCli(entry: string | undefined, executable: (path: string) => boolean): string | null {
+export function runtimeCli(entry: string | undefined, executable: (path: string) => boolean, platform: NodeJS.Platform = process.platform): string | null {
   if (entry === undefined || basename(entry) !== "main.js" || basename(dirname(entry)) !== "kairosd") return null;
-  const cli = join(dirname(dirname(entry)), "bin", "kairos");
+  const cli = join(dirname(dirname(entry)), "bin", platform === "win32" ? "kairos.cmd" : "kairos");
   return executable(cli) ? cli : null;
 }
 

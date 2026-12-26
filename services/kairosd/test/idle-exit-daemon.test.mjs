@@ -6,7 +6,7 @@
 // path. A session launched without the option keeps running. No model or network is used.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
@@ -18,6 +18,7 @@ import { openIdentityStore } from "./identity-helpers.mjs";
 import { migrationsWithPending } from "./migrations-pending.mjs";
 import { cacheScratch, socketPath } from "./helpers.mjs";
 import { makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (error) { if (error.code === "ESRCH") return false; throw error; }
@@ -70,7 +71,7 @@ test("idle exit: /quit ends an idle Codex session, the terminate path ends one t
   const repo = makeRepo(files.dir);
   // The packaged hook client and its socket must be outside every agent-writable temp root.
   support = cacheScratch("ie-");
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   const store = await openIdentityStore({ supportDir: support, modules: [LAUNCH_HANDLER_MODULE] });
   let task;
   let repository;

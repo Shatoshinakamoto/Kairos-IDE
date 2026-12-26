@@ -11,8 +11,9 @@ import { createPlacementService } from "../dist/placement/index.js";
 import { COOLDOWN_MS, ProviderCooldowns } from "../dist/core-agents/fallback.js";
 import { createTaskMatcher, MATCH_LEDGER } from "../dist/placement/matcher.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 import { MACHINE, openIdentityStore } from "./identity-helpers.mjs";
-import { makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { GIT_PATH, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
 
 let store;
 let tmp;
@@ -36,7 +37,7 @@ before(async () => {
   store = await openIdentityStore({ modules: [LAUNCH_HANDLER_MODULE] });
   const matcher = createTaskMatcher({ support, env: process.env, cooldowns: new ProviderCooldowns(() => cooldownClock), call: async (request) => { calls.push(request); return reply(request, calls.length); } });
   await matcher.seed();
-  service = createPlacementService(store.storage, { support, gitPath: "/usr/bin/git", env: process.env, matcher });
+  service = createPlacementService(store.storage, { support, gitPath: GIT_PATH, env: process.env, matcher });
   repo = makeRepo(tmp.dir, "shop").primary;
   project = (await store.run("project.create", { name: "Shop" })).project_id;
   const real = realpathSync(repo);
@@ -53,7 +54,7 @@ test("kairosd writes each strategy's default file, owner-only, and keeps an edit
     const file = join(support, "user", "task-matching", `${strategy.id}.md`);
     if (strategy.id === "off") { assert.equal(existsSync(file), false); continue; }
     assert.equal(readFileSync(file, "utf8"), defaultStrategyFile(strategy));
-    assert.equal(lstatSync(file).mode & 0o777, 0o600);
+    if (!IS_WINDOWS) assert.equal(lstatSync(file).mode & 0o777, 0o600); // Windows has no file modes: the folder in the user's profile keeps other accounts out.
   }
   const file = join(support, "user", "task-matching", "strict.md");
   writeFileSync(file, "edited");
@@ -97,7 +98,7 @@ test("Group by feature: two of three answers naming a task as feature join it, w
   assert.deepEqual(entry.tallies[0], { key: "SHO-001", votes: 2, same: 0, confidence: 0.7 });
   assert.equal(entry.answers[0].votes.length, 1, "an unlisted task is dropped");
   assert.doesNotMatch(readFileSync(join(support, MATCH_LEDGER), "utf8"), /shipping/, "the ledger never holds the prompt");
-  assert.equal(lstatSync(join(support, MATCH_LEDGER)).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) assert.equal(lstatSync(join(support, MATCH_LEDGER)).mode & 0o777, 0o600); // Windows has no file modes: the folder in the user's profile keeps other accounts out.
 });
 
 test("Balanced joins only `same`; a feature vote creates a task", async () => {

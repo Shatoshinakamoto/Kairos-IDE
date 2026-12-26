@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { APP_PROJECT_ID } from "@kairos/domain/project-rules";
 import { uuidv7 } from "@kairos/storage";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 import { openIdentityStore } from "./identity-helpers.mjs";
 import {
   buildArchiveBundle,
@@ -37,7 +38,7 @@ test("assertSafeRelPath rejects traversal, absolutes, NUL, and vault paths", () 
 
 test("cold-storage bundle round-trip, tamper rejection, and symlink refusal", async (t) => {
   const support = tempSupport();
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  t.after(() => removeFolder(support));
   const projectId = uuidv7();
   const srcFile = join(support, "sample.md");
   writeFileSync(srcFile, "# Hello Archive\n", "utf8");
@@ -110,13 +111,17 @@ test("migration 0033 trigger guards allow purge ONLY for guarded project_id", as
 
 test("full archive -> restore (with prefix collision) -> delete lifecycle", async (t) => {
   const support = tempSupport();
-  t.after(() => rmSync(support, { recursive: true, force: true }));
+  // The database closes first: Windows cannot delete the folder while its files are open.
+  let store;
+  t.after(async () => {
+    await store?.close();
+    removeFolder(support);
+  });
   const externalRepo = mkdtempSync(join(tmpdir(), "kairos-external-repo-"));
-  t.after(() => rmSync(externalRepo, { recursive: true, force: true }));
+  t.after(() => removeFolder(externalRepo));
   writeFileSync(join(externalRepo, "code.ts"), "export const keep = true;\n", "utf8");
 
-  const store = await openIdentityStore({ supportDir: support, modules: [PROJECT_LIFECYCLE_HANDLER_MODULE, SEED_MODULE] });
-  t.after(() => store.close());
+  store = await openIdentityStore({ supportDir: support, modules: [PROJECT_LIFECYCLE_HANDLER_MODULE, SEED_MODULE] });
   const { storage } = store;
 
   const exec = (sql, ...params) => storage.apply("test.exec", { sql, params });

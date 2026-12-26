@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { ksp } from "@kairos/ksp";
 import { uuidv7 } from "@kairos/storage";
 import { socketPath, startReady, tempSupport } from "./helpers.mjs";
+import { IS_WINDOWS } from "../../../conformance/lib/system.mjs";
 
 const PLAN = `# Demo development plan
 
@@ -67,7 +68,7 @@ test("development tool methods work end to end against kairosd", { timeout: 90_0
   assert.deepEqual([map.tasks, map.ghosts, map.edges, map.written], [3, 1, 2, true]);
   assert.equal(map.receipt.type, "development.map");
   const html = readFileSync(map.path, "utf8");
-  assert.equal(statSync(map.path).mode & 0o777, 0o600);
+  if (!IS_WINDOWS) assert.equal(statSync(map.path).mode & 0o777, 0o600); // Windows has no file modes: the support folder's access list keeps other accounts out (windows-acl.ts).
   assert.ok(html.startsWith("<!doctype html>"));
   assert.ok(html.includes("<title>Map demo project map</title>"));
   assert.ok(html.includes('<meta name="generator" content="Kairos project map">'));

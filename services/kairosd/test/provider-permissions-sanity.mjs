@@ -3,7 +3,7 @@
 // starting a model turn or changing the user's provider configuration.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -12,6 +12,8 @@ import { claudeBinding } from "../dist/launch/claude.js";
 import { codexBinding } from "../dist/launch/codex.js";
 import { kimiBinding } from "../dist/launch/kimi.js";
 import { permissionDefault, readCoreSettings, updateCoreSettings } from "../dist/core-agents/settings.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
+import { fakeProgram } from "./fake-cli.mjs";
 import { createBody, fakeHost, makePipeline, makeRepo, openLaunchStore, scratch, seedRepo } from "./launch-helpers.mjs";
 
 const run = promisify(execFile);
@@ -29,11 +31,7 @@ export async function providerPermissionsSanity(provider, { live = false } = {})
   try {
     const seeded = await seedRepo(store, makeRepo(files.dir));
     const host = fakeHost();
-    const binary = join(files.dir, provider);
-    if (!live) {
-      writeFileSync(binary, `#!/bin/sh\nprintf '%s\n' '${VERSION[provider]}'\n`);
-      chmodSync(binary, 0o700);
-    }
+    const binary = live ? null : fakeProgram(join(files.dir, provider), `console.log(${JSON.stringify(VERSION[provider])});\n`);
     if (!live && provider === "codex") {
       // Its own CODEX_HOME, so the test needs no installed Codex. Not in a temp folder, where the agent could write.
       const root = join(homedir(), "Library", "Caches", "kairos");
@@ -76,6 +74,6 @@ export async function providerPermissionsSanity(provider, { live = false } = {})
   } finally {
     await store.close();
     files.cleanup();
-    if (codexHome !== null) rmSync(codexHome, { recursive: true, force: true });
+    if (codexHome !== null) removeFolder(codexHome);
   }
 }

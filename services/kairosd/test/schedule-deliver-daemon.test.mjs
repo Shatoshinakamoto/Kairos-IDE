@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startDaemon } from "../dist/daemon.js";
 import { bracketedPaste } from "../dist/schedule/deliver.js";
-import { client, socketPath, tempSupport, trackHost } from "./helpers.mjs";
+import { client, scriptedHost, socketPath, startedHostPid, tempSupport, trackHost } from "./helpers.mjs";
 import { openTerminal as openPhoneTerminal } from "../../../apps/remote-web/dist-node/terminal.js";
 import { TerminalViews } from "../../../apps/desktop/dist/renderer/bridge/terminal.js";
 
@@ -50,8 +50,8 @@ async function boot(t) {
   trackHost(t, host);
   let deliver = null;
   daemon = await startDaemon({
-    support, supportOverridden: true, version: "test", hostBin: TAIL_HOST, strictKsp: true, testNoContextWatch: true,
-    echo: (line) => { const e = JSON.parse(line); if (e.event === "host.start") host.pid = e.pid; },
+    support, supportOverridden: true, version: "test", ...scriptedHost(t, support, TAIL_HOST), strictKsp: true, testNoContextWatch: true,
+    echo: (line) => { const e = JSON.parse(line); if (e.event === "host.start") host.pid = startedHostPid(support, e); },
     testReports: { timers: false, resultsRoot: null }, testSchedules: { timers: false },
     testDeliverPrompt: (fn) => { deliver = fn; },
   });

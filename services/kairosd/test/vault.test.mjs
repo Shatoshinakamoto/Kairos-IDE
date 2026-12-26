@@ -21,6 +21,7 @@ import {
   trimPartialTail,
   vaultPath,
 } from "../dist/vault/index.js";
+import { IS_WINDOWS, removeFolder } from "../../../conformance/lib/system.mjs";
 
 const PROJECT = "0193a6f0-7c1e-7001-9b3c-4d5e6f700001";
 const OTHER = "0193a6f0-7c1e-7001-9b3c-4d5e6f700002";
@@ -37,7 +38,7 @@ const cmd = () => randomUUID();
 
 function fixture(t, extra = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "kv-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeFolder(root));
   const support = join(root, "support");
   const workspace = join(root, "worktree");
   const repo = join(root, "repo");
@@ -98,8 +99,11 @@ test("values are AES-256-GCM ciphertext at rest in <support>/vault (0700/0600); 
   assert.equal(set.status.protection, "standard");
   assert.equal(set.status.locked, false);
   const path = vaultPath(f.support, PROJECT);
-  assert.equal(statSync(path).mode & 0o777, 0o600);
-  assert.equal(statSync(join(f.support, "vault")).mode & 0o777, 0o700);
+  // Windows has no file modes. The folder is in the user's profile there, and the whole Vault is switched off (KWB-18).
+  if (!IS_WINDOWS) {
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    assert.equal(statSync(join(f.support, "vault")).mode & 0o777, 0o700);
+  }
   const raw = f.file();
   for (const form of secretVariants(SECRET)) assert.ok(!raw.includes(form), `the vault file holds no ${form} form of the value`);
   const parsed = JSON.parse(raw);
@@ -301,11 +305,14 @@ test("the Keychain store writes through `security -i` on stdin and reads back; n
 
 test("the file key store is 0600 under a 0700 folder", async (t) => {
   const dir = join(realpathSync(mkdtempSync(join(tmpdir(), "kk-"))), "keys");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeFolder(dir));
   const store = fileKeyStore(dir);
   await store.put(PROJECT, Buffer.alloc(32, 1));
-  assert.equal(statSync(join(dir, `${PROJECT}.key`)).mode & 0o777, 0o600);
-  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  // Windows has no file modes. A key in a plain file is the reason why the Vault is switched off there (KWB-18).
+  if (!IS_WINDOWS) {
+    assert.equal(statSync(join(dir, `${PROJECT}.key`)).mode & 0o777, 0o600);
+    assert.equal(statSync(dir).mode & 0o777, 0o700);
+  }
   assert.deepEqual(await store.get(PROJECT), Buffer.alloc(32, 1));
 });
 
@@ -458,31 +465,36 @@ test("exec: dump commands are refused and audited as exec_denied", async (t) => 
   const [audit] = (await f.service.audit(desktop, { project_id: PROJECT, limit: 1 })).entries;
   assert.equal(audit.action, "exec_denied");
   assert.match(audit.denied_reason, /^exec_blocked/);
+  // A Windows path names the same program: folders end with "\\", and the program may carry its ending.
+  if (IS_WINDOWS) for (const program of ["C:\\tools\\printenv.exe", "C:/tools/ENV.EXE", "echo.cmd"]) assert.equal(checkExecCommand({ argv: [program, "API_TOKEN"] }).ok, false, program);
   assert.deepEqual(checkExecCommand({ argv: ["npm", "run", "deploy"] }), { ok: true });
   assert.deepEqual(checkExecCommand({ shell_command: "npm test && git push" }), { ok: true });
 });
 
+/** Prints the folder it runs in, like `pwd`, which Windows does not have. */
+const PWD = [process.execPath, "-p", "process.cwd()"];
+
 test("exec: an agent's cwd must stay inside its workspace or the project repository", async (t) => {
   const f = fixture(t);
   await setSecret(f.service);
-  const inside = await f.service.exec(hook, { argv: ["pwd"], cwd: join(f.workspace, "pkg") });
+  const inside = await f.service.exec(hook, { argv: PWD, cwd: join(f.workspace, "pkg") });
   assert.equal(inside.stdout.trim(), join(f.workspace, "pkg"));
-  assert.equal((await f.service.exec(hook, { argv: ["pwd"], cwd: f.repo })).stdout.trim(), f.repo);
-  assert.equal((await refusal(f.service.exec(hook, { argv: ["pwd"], cwd: join(f.root, "outside") }))).code, "E_PATH_TRAVERSAL");
-  assert.equal((await refusal(f.service.exec(hook, { argv: ["pwd"], cwd: join(f.workspace, "..", "outside") }))).code, "E_PATH_TRAVERSAL");
+  assert.equal((await f.service.exec(hook, { argv: PWD, cwd: f.repo })).stdout.trim(), f.repo);
+  assert.equal((await refusal(f.service.exec(hook, { argv: PWD, cwd: join(f.root, "outside") }))).code, "E_PATH_TRAVERSAL");
+  assert.equal((await refusal(f.service.exec(hook, { argv: PWD, cwd: join(f.workspace, "..", "outside") }))).code, "E_PATH_TRAVERSAL");
   symlinkSync(join(f.root, "outside"), join(f.workspace, "escape"));
-  assert.equal((await refusal(f.service.exec(hook, { argv: ["pwd"], cwd: join(f.workspace, "escape") }))).code, "E_PATH_TRAVERSAL", "a symlink out of the workspace is resolved first");
-  assert.equal((await refusal(f.service.exec(hook, { argv: ["pwd"], cwd: "relative/path" }))).code, "E_INVALID_ARGUMENT");
-  assert.equal((await refusal(f.service.exec(hook, { argv: ["pwd"], cwd: join(f.workspace, "missing") }))).code, "E_NOT_FOUND");
+  assert.equal((await refusal(f.service.exec(hook, { argv: PWD, cwd: join(f.workspace, "escape") }))).code, "E_PATH_TRAVERSAL", "a symlink out of the workspace is resolved first");
+  assert.equal((await refusal(f.service.exec(hook, { argv: PWD, cwd: "relative/path" }))).code, "E_INVALID_ARGUMENT");
+  assert.equal((await refusal(f.service.exec(hook, { argv: PWD, cwd: join(f.workspace, "missing") }))).code, "E_NOT_FOUND");
   // The user may run anywhere.
-  assert.equal((await f.service.exec(cli, { project_id: PROJECT, argv: ["pwd"], cwd: join(f.root, "outside") })).stdout.trim(), join(f.root, "outside"));
+  assert.equal((await f.service.exec(cli, { project_id: PROJECT, argv: PWD, cwd: join(f.root, "outside") })).stdout.trim(), join(f.root, "outside"));
 });
 
 test("exec: a timeout kills the command and reports timed_out", async (t) => {
   const f = fixture(t);
   await setSecret(f.service);
   const started = Date.now();
-  const result = await f.service.exec(cli, { project_id: PROJECT, argv: ["sleep", "30"], timeout_ms: 1_000 });
+  const result = await f.service.exec(cli, { project_id: PROJECT, argv: [process.execPath, "-e", "setTimeout(() => {}, 30_000)"], timeout_ms: 1_000 });
   assert.equal(result.timed_out, true);
   assert.ok(Date.now() - started < 10_000);
 });

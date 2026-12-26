@@ -18,6 +18,7 @@ import {
   type DevelopmentModule,
   type DevelopmentModuleFileInfo,
 } from "@kairos/domain/development";
+import { leavesFolder } from "./tools/files.js";
 
 export type ModuleFolder = { path: string; location: "repository" | "project" };
 
@@ -117,7 +118,7 @@ export async function discoverModuleFiles(projectDir: string, repositoryPath: st
  */
 export async function resolveModuleFile(file: string | null | undefined, projectDir: string, repositoryPath: string | null | undefined): Promise<string | null> {
   const trimmed = file?.trim() ?? "";
-  if (trimmed === "" || isAbsolute(trimmed) || trimmed.split("/").includes("..")) return null;
+  if (trimmed === "" || leavesFolder(trimmed)) return null; // SECURITY: "..\" leaves the folder on Windows, too (CWE-22).
   const name = basename(trimmed);
   const candidates: string[] = [];
   const repository = repositoryRoot(repositoryPath);

@@ -4,7 +4,7 @@
 // clock. Hosts talk over in-memory PeerHandle pairs that JSON-copy every body, as a wire would.
 // The template database is made once by the real storage workers (all shipped migrations).
 import { createHash, randomUUID } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOMAIN_HANDLER_MODULE } from "@kairos/domain";
@@ -13,6 +13,7 @@ import { SyncEngineImpl } from "../dist/sync/engine.js";
 import { memoryKeyStore } from "../dist/sync/host-key.js";
 import { captureSpecs } from "../dist/sync/registry.js";
 import { SYNC_HANDLER_MODULE } from "../dist/sync/store.js";
+import { removeFolder } from "../../../conformance/lib/system.mjs";
 
 export const ALL = "00000000-0000-7000-8000-000000000000";
 
@@ -160,7 +161,7 @@ export class TestHost {
   async close({ keep = false } = {}) {
     await this.engine.stop();
     if (this.db.open) this.db.close();
-    if (!keep) rmSync(this.root, { recursive: true, force: true });
+    if (!keep) removeFolder(this.root);
   }
 }
 
