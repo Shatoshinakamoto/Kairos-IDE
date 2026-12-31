@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { repoVersion } from "../../../scripts/version.mjs";
-import { parse, tauriBuildEnv } from "../scripts/package-mac.mjs";
+import { buildConfig, parse, tauriBuildEnv } from "../scripts/package-mac.mjs";
 
 test("the tauri build environment carries the release version to the renderer build", () => {
   const env = tauriBuildEnv({ version: "0.0.41", targetDir: "/t", base: { PATH: "/bin", VITE_KAIROS_APP_VERSION: "stale" } });
@@ -23,4 +23,21 @@ test("a typed version counts only for a drill; the Git tags give every other bui
   assert.equal(parse([]).version, version);
   assert.equal(parse(["--version", "0.0.161"]).version, version);
   assert.equal(parse(["--drill", "--version", "0.3.1"]).version, "0.3.1");
+});
+
+test("without a real identity the overlay leaves signing to tauri.conf.json (KAI-357)", () => {
+  const plain = buildConfig({ version: "1.2.3" });
+  assert.equal("macOS" in plain.bundle, false);
+  for (const signingIdentity of [null, "-", "none"]) {
+    assert.deepEqual(buildConfig({ version: "1.2.3", signingIdentity }), plain, `identity ${signingIdentity}`);
+  }
+});
+
+test("a real identity signs the app with the hardened runtime and changes nothing else (KAI-357)", () => {
+  const signingIdentity = "Developer ID Application: Example (TEAMID)";
+  const plain = buildConfig({ version: "1.2.3" });
+  assert.deepEqual(buildConfig({ version: "1.2.3", signingIdentity }), {
+    ...plain,
+    bundle: { ...plain.bundle, macOS: { signingIdentity, hardenedRuntime: true } },
+  });
 });

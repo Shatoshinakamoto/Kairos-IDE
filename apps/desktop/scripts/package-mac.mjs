@@ -23,7 +23,8 @@
 // The version comes from the Git tags (scripts/version.mjs). Only a drill may type one: install scripts
 // saved before KAI-290 still pass their own next 0.0.x, which sorts below what is installed.
 // Usage: node apps/desktop/scripts/package-mac.mjs [--out <dir>] [--drill [--version <v>]] [--features <list>] [--host <file>]
-// The signing identity comes from KAIROS_MAC_IDENTITY ("-", ad hoc, by default).
+// The signing identity comes from KAIROS_MAC_IDENTITY ("-", ad hoc, by default). It signs the payload
+// (assemble-daemon-payload.mjs) and, through buildConfig, the app.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -38,12 +39,20 @@ const desktopDir = fileURLToPath(new URL("..", import.meta.url));
 const repoRoot = join(desktopDir, "..", "..");
 export const TARGET_DIR = process.env.CARGO_TARGET_DIR ?? join(homedir(), "Library", "Caches", "kairos", "cargo-target-tauri");
 
-/** The `tauri build --config` overlay: payload resources, version, and the drill-only updater settings. */
-export function buildConfig({ version, drill = false, pubkey = null }) {
+/**
+ * The `tauri build --config` overlay: payload resources, version, a real signing identity, and the
+ * drill-only updater settings. Without a real identity (null, "-", or "none") it has no macOS block,
+ * so the app keeps the ad hoc signingIdentity of tauri.conf.json.
+ */
+export function buildConfig({ version, drill = false, pubkey = null, signingIdentity = null }) {
   const config = {
     version,
     bundle: { targets: ["app", "dmg"], resources: { "../build/daemon/": "daemon/", ...LICENSES_RESOURCE }, createUpdaterArtifacts: drill },
   };
+  if (signingIdentity && signingIdentity !== "-" && signingIdentity !== "none") {
+    // Notarization needs the hardened runtime. It is Tauri's default; stated here so a release never depends on that.
+    config.bundle.macOS = { signingIdentity, hardenedRuntime: true };
+  }
   if (drill) {
     if (!pubkey) throw new Error("a drill build needs the drill public key");
     // The feed URL comes from KAIROS_UPDATE_URL at run time (update_drill.rs).
@@ -110,7 +119,7 @@ async function tauri({ version, out, drill, features, host }) {
   const configDir = join(tmpdir(), `kairos-package-${process.pid}`);
   mkdirSync(configDir, { recursive: true });
   const configFile = join(configDir, "tauri.package.json");
-  writeFileSync(configFile, JSON.stringify(buildConfig({ version, drill, pubkey: keys?.publicKey() })));
+  writeFileSync(configFile, JSON.stringify(buildConfig({ version, drill, pubkey: keys?.publicKey(), signingIdentity: process.env.KAIROS_MAC_IDENTITY ?? null })));
   const bundleDir = join(TARGET_DIR, "release", "bundle");
   rmSync(bundleDir, { recursive: true, force: true });
   const env = tauriBuildEnv({ version: manifest.version, targetDir: TARGET_DIR, signingEnv: keys ? keys.signingEnv() : {} });
