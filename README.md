@@ -5,7 +5,7 @@
 Around that, Kairos gives you side-by-side agent terminals, a canvas for UI prototypes, and orchestrators that run other agents for you. It works with Claude Code, Codex, GitHub Copilot, Gemini, Antigravity and Kimi, using the sign-ins you already have. Your projects, tasks and context are stored on your own computer.
 
 > [!WARNING]
-> **Kairos is alpha software.** It is developed and used every day on one Mac. Installing it on another Mac has not been tested, and the Windows and Linux integrations have only been tried by a few people. Expect bugs, and keep your work committed. There are no signed downloads: you build it from source.
+> **Kairos v0.1.0 is a Public Alpha.** It is developed and used every day on one Mac. Several people run it on Windows 11 x64. Linux is experimental, and a fresh install on another Mac is untested. Expect bugs, and keep your work committed. There is no signed macOS download and no automatic updates yet: on macOS and Windows, you build Kairos from source.
 
 ## The context engine
 
@@ -34,12 +34,14 @@ Automatic capture is still being tuned, so check what it saves.
 
 | Platform | State |
 |---|---|
-| macOS 15 or later, Apple silicon | Works on the development Mac. A fresh install is untested |
+| macOS 15 or later, Apple silicon | Primary development platform. Build from source. A fresh install on another Mac is untested |
 | macOS on Intel | Untested |
-| Linux | Untested. An install script exists; it has only run in test containers. The desktop app has opened on one Ubuntu 24.04 computer, in development mode |
-| Windows | Experimental. Contributors have installed the services, command and desktop app, and run agents, on Windows 11 x64 |
-| iPhone app | Works on the development iPhone. You build it with Xcode |
-| Android | No native app yet. The web app should work in Chrome, but is untested |
+| Linux x64: Ubuntu 24.04 or later, Debian 13 or later | Experimental. A `.deb` (primary) and an `.AppImage` (best effort) are built and started in CI, or build from source. A clean desktop install is untested |
+| Windows 11 x64 | Verified working by multiple users, who installed it from source with `scripts/install.ps1`. The maintainer tests on macOS |
+| iPhone | The web app works over Tailscale. The native app is a debug build that you make with Xcode; it works on the development iPhone |
+| Android | The web app over Tailscale should work in Chrome, but is untested. No native app yet |
+
+**Next for macOS:** a signed and notarized DMG, and a personal Homebrew tap (`haelyra/homebrew-kairos`), follow once Apple approves the Developer ID. Automatic updates come later. Until then, update by pulling the code and running the script again.
 
 ## Install
 
@@ -61,17 +63,17 @@ open ~/Applications/Kairos.app
 
 A short walkthrough helps you connect an agent, create a project and start your first task.
 
-### Linux (untested)
+### Linux (experimental)
 
-For Ubuntu 24.04 and Debian 13 or newer. On older ones such as Debian 12, and on Fedora, Rocky Linux and RHEL, the same script installs the background services and the `kairos` command, without the desktop app.
+For Ubuntu 24.04 or newer and Debian 13 or newer, on x64. On older ones such as Debian 12, and on Fedora, Rocky Linux and RHEL, the same script installs the background services and the `kairos` command, without the desktop app.
 
 ```sh
 scripts/install.sh
 ```
 
-Then open Kairos from your applications menu. To install only the background services and the `kairos` command, add `--skip-app`. To run the app from source, follow [Desktop app on Linux](docs/install.md#desktop-app-on-linux-experimental).
+Then open Kairos from your applications menu. To install only the background services and the `kairos` command, add `--skip-app`. If the [releases page](https://github.com/haelyra/Kairos-IDE/releases) has a `.deb`, you can [install that instead](docs/install.md#linux-experimental). To run the app in development mode, follow [Desktop app on Linux](docs/install.md#desktop-app-on-linux-experimental).
 
-### Windows 11 (experimental)
+### Windows 11 x64
 
 In PowerShell:
 
@@ -79,7 +81,7 @@ In PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-This installs the background services, the `kairos` command and the desktop app, which you open from the Start menu or the desktop shortcut. Contributors have run it on Windows 11 x64.
+This installs the background services, the `kairos` command and the desktop app, which you open from the Start menu or the desktop shortcut. Multiple users have verified it on Windows 11 x64; the maintainer tests on macOS.
 
 The [install guide](docs/install.md) has the requirements for each system, updating, uninstalling and common problems.
 
