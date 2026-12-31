@@ -35,6 +35,8 @@ export const SUPPLEMENTS = [
   { repository: "https://github.com/h4llow3En/mac-notification-sys", license: "MIT", file: "mac-notification-sys-MIT.txt" },
   { repository: "https://github.com/tauri-apps/plugins-workspace", license: "MIT", file: "tauri-plugins-MIT.txt" },
   { repository: "https://github.com/servo/stylo", license: "MPL-2.0", file: "MPL-2.0.txt" },
+  { repository: "https://github.com/OpenByteDev/dlopen2", license: "MIT", file: "dlopen2-MIT.txt" },
+  { repository: "https://crates.io/crates/libappindicator-sys", license: "MIT", file: "libappindicator-MIT.txt" },
 ];
 
 const LICENSE_NAME = /^(licen[cs]e|copying|notice|unlicense|copyright)/i;
