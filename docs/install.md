@@ -1,13 +1,15 @@
 # Install Kairos
 
-**Kairos is alpha software.** It runs every day on the development Mac. Nobody has yet installed it on another computer, so please [report](#failure-reports) anything that does not match.
+**Kairos v0.1.0 is a Public Alpha.** It runs every day on the development Mac, and multiple users have it working on Windows 11 x64. Please [report](#failure-reports) anything that does not match.
+
+There is no signed macOS download and no automatic updates in v0.1.0. On macOS you build from source. A signed and notarized DMG, and a personal Homebrew tap (`haelyra/homebrew-kairos`), follow once Apple approves the Developer ID.
 
 | System | Can you install it today? |
 |---|---|
-| macOS 15 or later, Apple silicon | From source. A fresh install on another Mac is untested |
+| macOS 15 or later, Apple silicon | Yes, from source. This is the primary development platform. A fresh install on another Mac is untested |
 | macOS on Intel | Untested |
-| Linux (Ubuntu, Debian, Fedora) | Untested. The script exists, and has only run in Ubuntu 24.04 arm64 containers. The desktop app needs Ubuntu 24.04, Debian 13 or newer; elsewhere you get the [services only](#linux-untested) |
-| Windows 11 | Experimental. Contributors have installed the services, command and desktop app on x64 computers; the maintainer has not |
+| Linux x64 (Ubuntu 24.04 or newer, Debian 13 or newer) | Experimental, from source or a [CI-built package](#linux-experimental). A clean desktop install is untested. On older versions and on Fedora you get the services only |
+| Windows 11 x64 | Yes, from source. Multiple users have verified the services, command and desktop app; the maintainer tests on macOS |
 
 ## What you need
 
@@ -43,11 +45,22 @@ cd Kairos-IDE
 scripts/install.sh
 ```
 
-### Linux (untested)
+### Linux (experimental)
 
 ```sh
 scripts/install.sh
 ```
+
+The script has only run in Ubuntu 24.04 arm64 containers, not on a clean desktop.
+
+**Or use a package.** Release CI builds two x64 packages on Ubuntu 24.04 and starts each one there: a `.deb`, which is the primary package, and an `.AppImage`, which is best effort. They appear on the [releases page](https://github.com/haelyra/Kairos-IDE/releases) once the maintainer publishes them. Download the `.deb` and `SHA256SUMS`, then:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install ./<package>.deb
+```
+
+The packages are not signed, and the web view's own sandbox is off in both.
 
 The desktop app needs glibc 2.39 or newer, and WebKitGTK 4.1 from your system's package manager. The script checks both before it builds anything. Without them, as on Debian 12, it installs the background services and the `kairos` command, and says in one sentence why the app was left out. Fedora, Rocky Linux and RHEL also get only those, because there is no app package for them yet.
 
@@ -87,7 +100,7 @@ On Linux, the remote access buttons still open the Tailscale Mac pages, and the 
 
 Under Wayland with NVIDIA's driver (for example Hyprland on Omarchy), WebKitGTK's DMABUF renderer stops the app at its first frame with `Error 71 (Protocol error) dispatching to Wayland display`. There, the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` for itself before it opens a window. Set the variable yourself to choose otherwise; the app then leaves it as it is.
 
-### Windows 11 (experimental)
+### Windows 11 x64
 
 In PowerShell:
 
@@ -95,7 +108,7 @@ In PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-This installs the background services, the `kairos` command and the desktop app, which goes in `%LOCALAPPDATA%\Programs\Kairos`, the Start menu and the desktop. If Kairos is open, the install closes it first. Contributors have run it on Windows 11 x64; it is not tested regularly.
+This installs the background services, the `kairos` command and the desktop app, which goes in `%LOCALAPPDATA%\Programs\Kairos`, the Start menu and the desktop. If Kairos is open, the install closes it first. Multiple users have verified it on Windows 11 x64. The maintainer tests on macOS, so Windows is not tested regularly.
 
 ### What the script does
 
@@ -125,7 +138,7 @@ The script puts it in `~/.local/bin`. If your shell does not find it, add that f
 
 ## Update
 
-Let your agents finish, close their terminals and quit Kairos. Then, in the `Kairos-IDE` folder:
+Kairos does not update itself yet. Let your agents finish, close their terminals and quit Kairos. Then, in the `Kairos-IDE` folder:
 
 ```sh
 git pull
