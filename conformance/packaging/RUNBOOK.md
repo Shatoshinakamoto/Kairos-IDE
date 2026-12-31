@@ -14,7 +14,7 @@
 | Payload assembler | `apps/desktop/scripts/assemble-daemon-payload.mjs --payload real` | The real CLI and service runtime (`scripts/cli-runtime.mjs` `stageRuntime`), hoisted into one `node_modules/` with no symlink, plus `kairos-services`; signs Mach-O inside out; writes `manifest.json` with `source_commit` |
 | Unit installer | `scripts/kairos-services.mjs` (ships as `<rt>/bin/kairos-services.js`) | `ensure`, `activate`, `status`, `remove [--drain]`, `gc` over the LaunchAgents of `scripts/service-units.mjs`, the same plists `scripts/install-cli.mjs` writes |
 | Tauri config | `apps/desktop/src-tauri/tauri.conf.json` | Product, identifier, window, CSP, `bundle` (ad hoc identity, macOS 15.0) |
-| Build overlay | `package-mac.mjs` `buildConfig` | `bundle.resources` (`../build/daemon/` to `daemon/`), version, and with `--drill` the updater settings |
+| Build overlay | `package-mac.mjs` `buildConfig` | `bundle.resources` (`../build/daemon/` to `daemon/`), version, `bundle.macOS` when `KAIROS_MAC_IDENTITY` is a real identity, and with `--drill` the updater settings |
 | Drill key | `conformance/packaging/drill-key.mjs` | The drill-only update-signing key pair in the login Keychain |
 | Node entitlements | `apps/desktop/build-resources/entitlements.node.plist` | `allow-jit` only (M13 §4 rule 3) |
 | Checks | `conformance/packaging/*.mjs` | Probe, size, signature, update, and uninstall drills |
@@ -33,13 +33,15 @@ A default build has no updater plugin, no updater permission, and no insecure-tr
 
 ### Identity switch
 
-The assembler and Tauri both read the identity: `KAIROS_MAC_IDENTITY` for the payload and `bundle.macOS.signingIdentity` (`-`, ad hoc) for the app.
+`KAIROS_MAC_IDENTITY` is the only switch for a `package-mac.mjs` build. The payload assembler signs the payload with it, and `buildConfig` passes a real identity to Tauri as `bundle.macOS.signingIdentity` with `hardenedRuntime: true`. Leave `tauri.conf.json` at `-`: other `tauri` and `cargo` builds use it, and so does the app when the variable is unset, `-`, or `none`.
 
-| Value | Meaning | Hardened runtime |
+The hardened runtime column is about the payload. The overlay sets no `hardenedRuntime` for an ad hoc app, so the app executable keeps Tauri's default (on); it loads no addon, so library validation does not affect it.
+
+| Value | Meaning | Hardened runtime (payload) |
 |---|---|---|
 | `-` (default) | Ad hoc. Runs on this Mac only; Gatekeeper rejects it on any other. | **Off.** Library validation rejects ad hoc addons (`different Team IDs`, agent log 2026-11-10). |
-| `Developer ID Application: <Name> (<TEAMID>)` or its SHA-1 | Release signing (5.4). Set it in both places. | On, with `--timestamp` |
-| `none` | Payload binaries keep their shipped signatures | Off |
+| `Developer ID Application: <Name> (<TEAMID>)` or its SHA-1 | Release signing (5.4), payload and app. | On, with `--timestamp` |
+| `none` | Payload binaries keep their shipped signatures; the app is still signed ad hoc | Unchanged |
 
 ### Entitlements and why
 
@@ -76,8 +78,10 @@ Every heavy step runs through `pnpm run heavy`, one at a time, with its expected
    ```sh
    CARGO_TARGET_DIR=$HOME/Library/Caches/kairos/cargo-target-tauri \
    pnpm run heavy --label "release mac <version>" -- \
-     node apps/desktop/scripts/package-mac.mjs --version <version> [--features probe] [--drill]
+     node apps/desktop/scripts/package-mac.mjs [--features probe]
    ```
+
+   The version comes from the Git tags (`scripts/version.mjs`), so tag the release commit `v<version>` first. `--version` works only with `--drill`; any other build ignores it and prints a note. For a signed release, also set `KAIROS_MAC_IDENTITY="Developer ID Application: <Name> (<TEAMID>)"` on this command: it configures both the payload assembler and Tauri's `signingIdentity` ([Identity switch](#identity-switch)).
 
    The assembler builds the Rust host with `cargo build --release --locked -p kairos-pty` unless `--host <file>` names one built from the same Rust sources. `tauri build` runs `beforeBuildCommand` (the renderer), compiles the Rust core in release, and signs the app with `signingIdentity`. `CI=true` makes the DMG script skip its Finder AppleScript. `--drill` adds `createUpdaterArtifacts`, so Tauri writes `Kairos.app.tar.gz` and its minisign `.sig` with the Keychain drill key.
 3. **Payload check (inventory risk 7).** `package-mac.mjs` compares every file in `Kairos.app/Contents/Resources/daemon/` with `manifest.json` (bytes, SHA-256, mode, and no extra file) and fails the build on any difference. The result is `bundledPayload` in `build-record.json`.
