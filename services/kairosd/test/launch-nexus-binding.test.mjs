@@ -4,8 +4,8 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { NEXUS_CONTEXT_FILE, isRefusal } from "@kairos/providers";
-import { nexusAdapter, nexusBinding, parseNexusVersion } from "../dist/launch/nexus.js";
+import { NEXUS_CONTEXT_FILE, isRefusal, resolveLaunch, storedArgv } from "@kairos/providers";
+import { nexusAdapter, nexusBinding, parseNexusVersion, resolveNexusSecretRef } from "../dist/launch/nexus.js";
 import { installHint, providerProgram } from "../dist/launch/resolve-binary.js";
 
 const SESSION_ID = "0193a0c0-0000-7000-8000-0000000000aa";
@@ -183,4 +183,152 @@ test("live POSIX shim probe executes --version without shell", { skip: process.p
   const prepared = await binding.prepare({ session_id: SESSION_ID, runtime_epoch: 1, cwd: CWD, options: { binary: bin } });
   assert.equal(prepared.version, "0.1.0");
   assert.equal(prepared.entry.provider, "nexus");
+});
+
+test("resolveNexusSecretRef resolves env and injected broker refs and fails closed on bad refs or non-HTTPS remote endpoints", async () => {
+  const binary = process.platform === "win32" ? "C:\\Nexus\\bin\\nexus-runtime.exe" : "/opt/nexus/bin/nexus-runtime";
+  const secretValue = "nx-super-secret-value-9f8e7d";
+  const makeContext = (endpoint, allowInsecureHttp = false) => ({
+    provider: "nexus",
+    env_name: "NEXUS_API_KEY",
+    allow_insecure_http: allowInsecureHttp,
+    base_env: {},
+    spec: {
+      argv: [{ literal: binary }],
+      cwd: CWD,
+      env: { NEXUS_ENDPOINT: { literal: endpoint }, NEXUS_API_KEY: { secret_ref: "vault:nexus-remote" } },
+      files: [],
+      expects: { identity: [SESSION_ID], status: ["process"] },
+      runtime: { provider: "nexus", version: "0.1.0", hooks: "none", hook_problems: [] },
+      notices: [],
+    },
+  });
+
+  // env:<VAR> resolution (including Windows case-insensitive lookup).
+  assert.equal(
+    resolveNexusSecretRef("env:NEXUS_REMOTE_API_KEY", makeContext("https://peer.example.test/v1"), {
+      env: { nexus_remote_api_key: secretValue },
+      platform: "win32",
+    }),
+    secretValue,
+  );
+  // Loopback HTTP allows secret_ref without HTTPS opt-in.
+  assert.equal(
+    resolveNexusSecretRef("env:NEXUS_LOCAL_KEY", makeContext("http://127.0.0.1:8080/v1"), {
+      env: { NEXUS_LOCAL_KEY: secretValue },
+      platform: "linux",
+    }),
+    secretValue,
+  );
+  // Missing env var fails closed.
+  assert.throws(
+    () => resolveNexusSecretRef("env:MISSING_KEY", makeContext("https://peer.example.test/v1"), { env: {} }),
+    /is not set in environment/,
+  );
+  // allowEnvSecrets: false blocks env fallback.
+  assert.throws(
+    () => resolveNexusSecretRef("env:NEXUS_LOCAL_KEY", makeContext("http://127.0.0.1:8080/v1"), {
+      env: { NEXUS_LOCAL_KEY: secretValue },
+      allowEnvSecrets: false,
+    }),
+    /requires a configured secret broker/,
+  );
+  // Empty / CR-LF / NUL secrets fail closed without echoing the value.
+  for (const badSecret of ["", "bad\nsecret", "bad\rsecret", "bad\0secret"]) {
+    assert.throws(
+      () => resolveNexusSecretRef("env:BAD_KEY", makeContext("https://peer.example.test/v1"), { env: { BAD_KEY: badSecret } }),
+      (err) => /empty or invalid value/.test(err.message) && (badSecret === "" || !err.message.includes(badSecret)),
+    );
+  }
+  // vault: and keychain: require an injected broker.
+  assert.throws(
+    () => resolveNexusSecretRef("vault:nexus-remote", makeContext("https://peer.example.test/v1"), { env: {} }),
+    /requires a configured secret broker/,
+  );
+  assert.throws(
+    () => resolveNexusSecretRef("vault:nexus-remote", makeContext("https://peer.example.test/v1"), { env: {}, secretBroker: () => undefined }),
+    /was not found in the secret broker/,
+  );
+  assert.equal(
+    resolveNexusSecretRef("vault:nexus-remote", makeContext("https://peer.example.test/v1"), { env: {}, secretBroker: (ref) => (ref === "vault:nexus-remote" ? secretValue : undefined) }),
+    secretValue,
+  );
+  assert.equal(
+    resolveNexusSecretRef("keychain:nexus-peer", makeContext("https://peer.example.test/v1"), { env: {}, secretBroker: (ref) => (ref === "keychain:nexus-peer" ? secretValue : undefined) }),
+    secretValue,
+  );
+  // Invalid / raw secret strings fail closed without echoing input.
+  for (const badRef of ["sk-raw-secret-123", "Bearer token", "vault:../escape", ""]) {
+    assert.throws(
+      () => resolveNexusSecretRef(badRef, makeContext("https://peer.example.test/v1"), { env: {} }),
+      (err) => /Invalid NEXUS secret_ref format/.test(err.message) && (badRef === "" || !err.message.includes(badRef)),
+    );
+  }
+  // Remote non-loopback HTTP fails closed BEFORE calling the broker.
+  let brokerCalled = false;
+  assert.throws(
+    () => resolveNexusSecretRef("vault:nexus-remote", makeContext("http://192.168.1.50:8080/v1", false), {
+      env: {},
+      secretBroker: () => { brokerCalled = true; return secretValue; },
+    }),
+    /HTTPS/,
+  );
+  assert.equal(brokerCalled, false);
+  // Explicit allow_insecure_http opt-in permits remote HTTP with broker.
+  assert.equal(
+    resolveNexusSecretRef("vault:nexus-remote", makeContext("http://192.168.1.50:8080/v1", true), {
+      env: {},
+      secretBroker: () => secretValue,
+    }),
+    secretValue,
+  );
+  // Non-literal NEXUS_ENDPOINT fails closed.
+  assert.throws(
+    () => resolveNexusSecretRef("env:NEXUS_LOCAL_KEY", {
+      ...makeContext("https://peer.example.test/v1"),
+      spec: {
+        ...makeContext("https://peer.example.test/v1").spec,
+        env: { NEXUS_ENDPOINT: { secret_ref: "env:ENDPOINT_URL" } },
+      },
+    }, { env: { NEXUS_LOCAL_KEY: secretValue } }),
+    /must be a literal URL/,
+  );
+
+  // End-to-end binding + resolveLaunch keeps secret solely in launch.env.NEXUS_API_KEY.
+  const binding = nexusBinding({
+    env: { NEXUS_REMOTE_API_KEY: secretValue, PATH: "" },
+    resolveBinary: () => binary,
+    runProbe: async () => ({ code: 0, stdout: "nexus-runtime 0.1.0\n", stderr: "", timedOut: false }),
+  });
+  const prepared = await binding.prepare({
+    session_id: SESSION_ID,
+    runtime_epoch: 1,
+    cwd: CWD,
+    options: {
+      endpoint: "http://192.168.1.50:8080/v1",
+      api_key_secret_ref: "env:NEXUS_REMOTE_API_KEY",
+      allow_insecure_http: true,
+    },
+  });
+  assert.equal(prepared.request.allow_insecure_http, true);
+  const spec = binding.adapter.launchSpec({ session_id: SESSION_ID, runtime_epoch: 1, cwd: CWD, ...prepared.request }, prepared.entry);
+  assert.equal(isRefusal(spec), false);
+  assert.deepEqual(spec.env.NEXUS_API_KEY, { secret_ref: "env:NEXUS_REMOTE_API_KEY" });
+  const resolvedSecret = binding.resolveSecret("env:NEXUS_REMOTE_API_KEY", {
+    provider: "nexus",
+    env_name: "NEXUS_API_KEY",
+    spec,
+    base_env: { NEXUS_REMOTE_API_KEY: secretValue },
+    allow_insecure_http: true,
+  });
+  const launch = resolveLaunch(spec, prepared.entry, { NEXUS_REMOTE_API_KEY: secretValue, PATH: "" }, {
+    hookToken: "a".repeat(64),
+    reportToken: "b".repeat(64),
+    secret: () => resolvedSecret,
+  });
+  assert.equal(launch.env.NEXUS_API_KEY, secretValue);
+  assert.equal("NEXUS_REMOTE_API_KEY" in launch.env, false);
+  assert.equal(launch.argv.some((a) => a.includes(secretValue)), false);
+  assert.equal(storedArgv(spec).some((a) => a.includes(secretValue)), false);
+  assert.equal(spec.approval_preview.lines.some((l) => l.includes(secretValue)), false);
 });

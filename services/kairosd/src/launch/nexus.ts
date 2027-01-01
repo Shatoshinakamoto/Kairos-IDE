@@ -5,6 +5,7 @@
 // (process status only, Rule 1 / Rule 2).
 import {
   NEXUS_BINARY_NAMES,
+  NEXUS_DEFAULT_ENDPOINT,
   NEXUS_MAX_EXCLUSIVE_VERSION,
   NEXUS_MIN_VERSION,
   NEXUS_PROVIDER_ID,
@@ -12,9 +13,11 @@ import {
   buildNexusLaunchSpec,
   buildNexusResumeLaunch,
   isReviewedNexusVersion,
+  isValidNexusSecretRef,
   reportEnvironment,
   resolveNexusBinaryPath,
   unknownEntry,
+  validateNexusEndpoint,
   type LaunchRequest,
   type LaunchSpec,
   type ManifestEntry,
@@ -26,7 +29,7 @@ import {
   type ResumeRequest,
 } from "@kairos/providers";
 import { probeRun } from "./codex.js";
-import type { ProviderBinding } from "./pipeline.js";
+import type { ProviderBinding, SecretBroker, SecretResolveContext } from "./pipeline.js";
 import { installHint } from "./resolve-binary.js";
 
 const NEXUS_VERSION_RE = /^(?:nexus-(?:runtime|router)\s+)?v?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)(?:\s+\([0-9a-f]+\))?\s*$/i;
@@ -103,14 +106,94 @@ export const nexusAdapter: ProviderAdapter = {
 };
 
 export interface NexusBindingOptions {
-  /** Daemon environment (PATH/Path, HOME/USERPROFILE) used for binary lookup and version probe. */
+  /** Daemon environment (PATH/Path, HOME/USERPROFILE, and explicit `env:<VAR>` secret refs). */
   env: Record<string, string | undefined>;
   /** Target platform override (defaults to process.platform). */
   platform?: NodeJS.Platform;
+  /** Optional injected secret broker for `vault:*` / `keychain:*` (or overriding `env:*`). */
+  secretBroker?: SecretBroker;
+  /** Set false to disallow `env:<VAR>` fallback lookup and require an injected broker. */
+  allowEnvSecrets?: boolean;
   /** Optional binary resolver override for tests. */
   resolveBinary?: (given: unknown) => string | null;
   /** Optional probe runner override for tests. */
   runProbe?: ProbeContext["run"];
+}
+
+export interface NexusSecretResolveOptions {
+  env: Readonly<Record<string, string | undefined>>;
+  platform?: NodeJS.Platform | undefined;
+  secretBroker?: SecretBroker | undefined;
+  allowEnvSecrets?: boolean | undefined;
+}
+
+function readSecretFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  varName: string,
+  platform: NodeJS.Platform,
+): string | undefined {
+  if (platform !== "win32") return env[varName];
+  const target = varName.toLowerCase();
+  for (const [k, v] of Object.entries(env)) {
+    if (k.toLowerCase() === target) return v;
+  }
+  return undefined;
+}
+
+function assertUsableSecret(value: string, ref: string): string {
+  if (value.length === 0 || /[\0\r\n]/.test(value)) {
+    throw new Error(`NEXUS secret_ref ${ref} resolved to an empty or invalid value`);
+  }
+  return value;
+}
+
+/**
+ * Fail-closed spawn-time resolver for NEXUS `secret_ref` env entries.
+ * Validates ref syntax and endpoint transport (HTTPS required for remote non-loopback
+ * unless `allow_insecure_http` is explicitly true) before touching any broker or env var.
+ */
+export function resolveNexusSecretRef(
+  ref: string,
+  context: SecretResolveContext,
+  options: NexusSecretResolveOptions,
+): string {
+  if (!isValidNexusSecretRef(ref)) {
+    // Do not echo the rejected value in case a raw secret was pasted instead of a ref.
+    throw new Error("Invalid NEXUS secret_ref format (expected env:<NAME>, vault:<KEY>, or keychain:<KEY>)");
+  }
+
+  const endpointValue = context.spec.env["NEXUS_ENDPOINT"];
+  if (endpointValue !== undefined && !("literal" in endpointValue)) {
+    throw new Error("NEXUS_ENDPOINT must be a literal URL before resolving secret_ref");
+  }
+  const endpoint = endpointValue === undefined ? NEXUS_DEFAULT_ENDPOINT : endpointValue.literal;
+  const endpointProblem = validateNexusEndpoint(endpoint, ref, {
+    allowInsecureRemoteHttp: context.allow_insecure_http === true,
+  });
+  if (endpointProblem !== null) {
+    throw new Error(endpointProblem);
+  }
+
+  const broker = options.secretBroker ?? context.broker;
+  if (broker !== undefined) {
+    const resolved = broker(ref, context);
+    if (typeof resolved === "string") return assertUsableSecret(resolved, ref);
+  }
+
+  if (ref.startsWith("env:") && options.allowEnvSecrets !== false) {
+    const platform = options.platform ?? process.platform;
+    const raw = readSecretFromEnv(options.env, ref.slice(4), platform);
+    if (raw === undefined) {
+      throw new Error(`NEXUS secret_ref ${ref} is not set in environment`);
+    }
+    return assertUsableSecret(raw, ref);
+  }
+
+  throw new Error(
+    broker !== undefined
+      ? `NEXUS secret_ref ${ref} was not found in the secret broker`
+      : `NEXUS secret_ref ${ref} requires a configured secret broker`,
+  );
 }
 
 function buildProbeEnv(env: Record<string, string | undefined>): Record<string, string> {
@@ -162,6 +245,9 @@ export function nexusBinding(options: NexusBindingOptions): ProviderBinding {
         const value = opts[key];
         if (typeof value === "string") request[key] = value;
       }
+      if (typeof opts["allow_insecure_http"] === "boolean") {
+        request["allow_insecure_http"] = opts["allow_insecure_http"];
+      }
       if (typeof opts["model_summary"] === "string" || opts["model_summary"] === null) {
         request["model_summary"] = opts["model_summary"];
       }
@@ -175,5 +261,12 @@ export function nexusBinding(options: NexusBindingOptions): ProviderBinding {
         request,
       };
     },
+    resolveSecret: (ref, context) =>
+      resolveNexusSecretRef(ref, context, {
+        env: options.env,
+        platform,
+        secretBroker: options.secretBroker,
+        allowEnvSecrets: options.allowEnvSecrets,
+      }),
   };
 }

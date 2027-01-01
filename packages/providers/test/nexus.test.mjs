@@ -11,6 +11,7 @@ import {
   formatNexusApprovalPreview,
   isLoopbackEndpoint,
   isReviewedNexusVersion,
+  isValidNexusSecretRef,
   mapNexusPermissionMode,
   mapNexusWaitBoardStatus,
   resolveNexusBinaryPath,
@@ -33,15 +34,50 @@ test("closed version range accepts 0.1.x and refuses unreviewed versions", () =>
   assert.equal(refused.code, "E_LAUNCH_UNSUPPORTED");
 });
 
-test("loopback and auth validation", () => {
+test("loopback, HTTPS transport, and secret_ref validation", () => {
   assert.equal(isLoopbackEndpoint("http://127.0.0.1:8080/v1"), true);
   assert.equal(isLoopbackEndpoint("http://localhost:8080/v1"), true);
   assert.equal(isLoopbackEndpoint("http://[::1]:8080/v1"), true);
   assert.equal(isLoopbackEndpoint("http://192.168.1.50:8080/v1"), false);
 
+  assert.equal(isValidNexusSecretRef("env:NEXUS_REMOTE_KEY"), true);
+  assert.equal(isValidNexusSecretRef("vault:nexus-key"), true);
+  assert.equal(isValidNexusSecretRef("keychain:nexus.peer-1"), true);
+  for (const badRef of ["", "sk-raw-secret", "Bearer abc", "vault:../escape", "env:BAD-NAME", "env:A\nB", "http://example.com"]) {
+    assert.equal(isValidNexusSecretRef(badRef), false, badRef);
+    const err = validateNexusEndpoint("https://192.168.1.50:8080/v1", badRef);
+    assert.ok(err !== null, badRef);
+    if (badRef.length > 0) assert.equal(err.includes(badRef), false, `error must not echo ${badRef}`);
+  }
+
   assert.equal(validateNexusEndpoint("http://127.0.0.1:8080/v1"), null);
   assert.ok(validateNexusEndpoint("http://192.168.1.50:8080/v1") !== null);
-  assert.equal(validateNexusEndpoint("http://192.168.1.50:8080/v1", "vault:nexus-key"), null);
+  assert.match(validateNexusEndpoint("http://192.168.1.50:8080/v1", "vault:nexus-key"), /HTTPS/);
+  assert.equal(validateNexusEndpoint("http://192.168.1.50:8080/v1", "vault:nexus-key", { allowInsecureRemoteHttp: true }), null);
+  assert.equal(validateNexusEndpoint("https://192.168.1.50:8080/v1", "vault:nexus-key"), null);
+  assert.equal(validateNexusEndpoint("https://192.168.1.50:8080/v1", "env:NEXUS_REMOTE_KEY"), null);
+  assert.match(validateNexusEndpoint("https://user:pass@192.168.1.50:8080/v1", "vault:nexus-key"), /embed credentials/);
+
+  const remoteHttpRefused = buildNexusLaunchSpec({
+    session_id: "sess-remote-http",
+    runtime_epoch: 1,
+    version: "0.1.0",
+    endpoint: "http://192.168.1.50:8080/v1",
+    api_key_secret_ref: "env:NEXUS_REMOTE_KEY",
+  });
+  assert.equal(remoteHttpRefused.refused, true);
+  assert.equal(remoteHttpRefused.code, "E_INVALID_ARGUMENT");
+
+  const remoteHttpOptIn = buildNexusLaunchSpec({
+    session_id: "sess-remote-http-ok",
+    runtime_epoch: 1,
+    version: "0.1.0",
+    endpoint: "http://192.168.1.50:8080/v1",
+    api_key_secret_ref: "env:NEXUS_REMOTE_KEY",
+    allow_insecure_http: true,
+  });
+  assert.equal("refused" in remoteHttpOptIn, false);
+  assert.deepEqual(remoteHttpOptIn.env.NEXUS_API_KEY, { secret_ref: "env:NEXUS_REMOTE_KEY" });
 });
 
 test("dash-prefixed prompt safety places `--` before prompt", () => {

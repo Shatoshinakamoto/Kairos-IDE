@@ -63,6 +63,20 @@ export interface HostPort {
   maxSessions?: number;
 }
 
+/** Spawn-time context passed to a secret broker; never logged, stored, or put in receipts. */
+export interface SecretResolveContext {
+  provider: string;
+  env_name: string;
+  spec: LaunchSpec;
+  base_env: Readonly<Record<string, string | undefined>>;
+  allow_insecure_http: boolean;
+  /** Pipeline-level broker passed through so binding guards (e.g. HTTPS check) still execute first. */
+  broker?: SecretBroker | undefined;
+}
+
+/** Resolves a `secret_ref` solely at spawn time; return null/undefined when absent. */
+export type SecretBroker = (ref: string, context: SecretResolveContext) => string | null | undefined;
+
 /** One adapter plus what kairosd resolved for it this launch (probe, binary, Codex inputs). */
 export interface ProviderBinding {
   adapter: ProviderAdapter;
@@ -75,6 +89,8 @@ export interface ProviderBinding {
     /** KAI-105: the provider's data folder the agent uses (Claude: `~/.claude`), for the transcript driver. */
     provider_home?: string;
   }>;
+  /** Optional spawn-time secret_ref resolver (values never enter specs, logs, or receipts). */
+  resolveSecret?: SecretBroker;
 }
 
 /** M2: a hooks-enabled launch's first PTY output decides its hook health (KAI-036 handoff). */
@@ -164,6 +180,8 @@ export interface LaunchDeps {
   runtimesDir: string;
   /** The environment the agent's fresh environment keeps INHERITED_ENV from. */
   baseEnv: Record<string, string | undefined>;
+  /** Optional spawn-time secret broker for `secret_ref` env entries (never persisted or logged). */
+  secretBroker?: SecretBroker;
   events?: LaunchEvents;
   trace(event: string, fields: object): void;
   clientRole?: string;
@@ -809,20 +827,51 @@ export class LaunchPipeline {
     this.#emit(view.parent.id, { argv: stored.argv, cwd, cols: payload.cols, rows: payload.rows });
 
     let res: HostResponse;
+    const resolvedSecrets: string[] = [];
     try {
       this.#writeRuntimeFiles(session.runtime_id, spec, context);
+      const allowInsecureHttp = options["allow_insecure_http"] === true;
+      const resolver = binding.resolveSecret ?? this.#deps.secretBroker;
+      const resolvedByRef = new Map<string, string>();
+      for (const [envName, envValue] of Object.entries(spec.env)) {
+        if (!("secret_ref" in envValue)) continue;
+        const ref = envValue.secret_ref;
+        if (resolvedByRef.has(ref)) continue;
+        if (resolver === undefined) throw new Error(`secret ${ref} has no broker yet`);
+        const resolved = resolver(ref, {
+          provider: agent.provider,
+          env_name: envName,
+          spec,
+          base_env: this.#deps.baseEnv,
+          allow_insecure_http: allowInsecureHttp,
+          ...(binding.resolveSecret !== undefined && this.#deps.secretBroker !== undefined
+            ? { broker: this.#deps.secretBroker }
+            : {}),
+        });
+        if (typeof resolved !== "string" || resolved.length === 0 || /[\0\r\n]/.test(resolved)) {
+          throw new Error(`secret_ref for ${envName} resolved to a missing or invalid value`);
+        }
+        resolvedSecrets.push(resolved);
+        resolvedByRef.set(ref, resolved);
+      }
       const launch = resolveLaunch(spec, prepared.entry, this.#deps.baseEnv, {
         hookToken: tokens.hook,
         reportToken: tokens.report,
         secret: (ref) => {
-          throw new Error(`secret ${ref} has no broker yet`);
+          const value = resolvedByRef.get(ref);
+          if (value === undefined) throw new Error(`secret ${ref} has no broker yet`);
+          return value;
         },
       });
       res = await host.spawn({ ...key, cols: payload.cols, rows: payload.rows, argv: launch.argv, cwd: launch.cwd, env: launch.env, lease_gen: 1, model: terminalModelSpec() });
       faultPoint("J3"); // After pty.spawn returns, before launch.finish commits.
     } catch (error) {
-      // Nothing reached the host: a local failure after the applying commit.
-      return this.#finish(view, payload, { outcome: "failed", trigger: "host_failed", cause: { code: "E_SPAWN_FAILED", message: (error as Error).message }, remediation: REMEDIATION.spawn });
+      // Nothing reached the host: a local failure after the applying commit. Scrub any plaintext secrets/tokens.
+      let message = (error as Error).message;
+      for (const secret of [...resolvedSecrets, tokens.hook, tokens.report]) {
+        if (secret !== "") message = message.split(secret).join("[REDACTED]");
+      }
+      return this.#finish(view, payload, { outcome: "failed", trigger: "host_failed", cause: { code: "E_SPAWN_FAILED", message }, remediation: REMEDIATION.spawn });
     }
     if (res.ok) return this.#finish(view, payload, { ...this.#fromHostState(res.body["state"], payload.resumed === true ? res.body["exit"] : undefined), warnings });
     if (isTransportLoss(res.error)) {

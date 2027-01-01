@@ -8,7 +8,7 @@ Target: `nexus-runtime` / `nexus-router` OpenAI-compatible local & P2P provider 
 
 Integrate NEXUS (`nexus-runtime` / `nexus-router`) as an OpenAI-compatible local/P2P provider in `@kairos/providers` and `@kairos/kairosd`:
 - Closed version range (`>=0.1.0 <0.2.0`); unreviewed or unreadable versions are refused with `E_LAUNCH_UNSUPPORTED` (never silently defaulting to `0.1.0`).
-- Loopback/auth check: local endpoints must bind loopback (`127.0.0.1`, `localhost`, `[::1]`) unless an explicit `secret_ref` bearer token is configured.
+- Loopback/auth check: local endpoints must bind loopback (`127.0.0.1`, `localhost`, `[::1]`) unless an explicit valid `secret_ref` (`env:<NAME>`, `vault:<KEY>`, or `keychain:<KEY>`) is configured; non-loopback endpoints require `https://` unless `allow_insecure_http: true` is explicitly set, embedded URL credentials are rejected, and secrets never enter `argv`, logs, traces, stored launch metadata, or receipts.
 - Dash-prefixed prompt safety: prompts starting with `-` or `--` are never passed as bare CLI flags (`--` separator).
 - Conversation resume (`buildNexusResumeLaunch`): resumes by validated `provider_session_id` without replaying initial `prompt` or `start_args`.
 - Whole-arrival long-context payload (`buildNexusLongContextPayload`): delivers `> 64 KiB` instructions intact via owner-only `nexus-instructions.md` (`0600`) with SHA-256 digest and zero truncation (verified with a 120 KiB payload in `@kairos/providers` and a 70 KiB+ payload through `nexusBinding`).
@@ -27,7 +27,7 @@ Integrate NEXUS (`nexus-runtime` / `nexus-router`) as an OpenAI-compatible local
 
 ### 2. `@kairos/providers` Pure Adapter (`packages/providers/src/nexus.ts`)
 - [x] Closed version range `>=0.1.0 <0.2.0` (`isReviewedNexusVersion`).
-- [x] Loopback/auth validation (`isLoopbackEndpoint`, `validateNexusEndpoint`).
+- [x] Loopback/auth validation (`isLoopbackEndpoint`, `isValidNexusSecretRef`, `validateNexusEndpoint` enforcing HTTPS-by-default on remote non-loopback endpoints unless `allow_insecure_http: true` and rejecting embedded URL credentials and malformed/raw refs without echoing them).
 - [x] Dash-prefixed prompt safety (`--` separator before prompt words).
 - [x] Strict flag allowlist & permission-mode mapping (`mapNexusPermissionMode`, refusing `bypass`, `acceptEdits`, `dontAsk`, forbidden flags, and unreviewed flags).
 - [x] `NTI-69` raw-action-first approval preview (`sanitizeApprovalText`, `formatNexusApprovalPreview`: full untruncated argv first, ANSI/control/bidi stripped, model-written summary last and labelled untrusted).
@@ -44,11 +44,14 @@ Integrate NEXUS (`nexus-runtime` / `nexus-router`) as an OpenAI-compatible local
 - [x] Wire `nexus: nexusBinding({ env })` into `services/kairosd/src/launch/runtime.ts`.
 - [x] Add `nexus` install hint and `PROGRAM` mapping (`nexus-runtime`) to `services/kairosd/src/launch/resolve-binary.ts`.
 - [x] Add unit tests in `services/kairosd/test/launch-nexus-binding.test.mjs` mirroring `launch-kimi-binding.test.mjs`.
+- [x] Add fail-closed spawn-time `secret_ref` broker resolution (`resolveNexusSecretRef` in `services/kairosd/src/launch/nexus.ts`, `SecretBroker`/`resolveSecret`/`secretBroker` wiring in `services/kairosd/src/launch/pipeline.ts` and `services/kairosd/src/launch/runtime.ts`): supports explicit `env:<NAME>` lookup and injected `SecretBroker` (`vault:<KEY>`, `keychain:<KEY>`, or `env:<NAME>` override), enforces HTTPS-by-default for non-loopback endpoints BEFORE invoking any broker or reading env vars, rejects empty/CR/LF/NUL values and malformed refs without echoing them, preserves `stored.env_names` only, and redacts resolved secrets/tokens from spawn error receipts.
+- [x] Add cross-platform pipeline tests in `services/kairosd/test/launch-nexus-secret-broker.test.mjs` and extend `services/kairosd/test/launch-nexus-binding.test.mjs` for `secret_ref` resolution and HTTPS enforcement.
 - [x] Verify `packages/providers/test/manifest.test.mjs` stays green with 0 regressions.
 
 ### 4. Remaining Live / Owner-Account / UI Items
-- [ ] Ship verified `packages/providers/manifest/nexus-*.json` entry after live hook/transcript verification (and update `manifest.test.mjs` expected list in the same change).
-- [ ] Implement/verify `secret_ref` broker resolution in `services/kairosd/src/launch/pipeline.ts` for non-loopback authenticated NEXUS endpoints (currently throws `secret ${ref} has no broker yet`).
+- [ ] Ship verified `packages/providers/manifest/nexus-*.json` entry after live hook/transcript/PTY verification (and update `manifest.test.mjs` expected list and `launch/nexus.ts` / `runtime.ts` selection in the same change). No placeholder manifest was added because all 18 shipped entries in `packages/providers/manifest/` are reviewed `os: "macos"` entries gated by `manifest.test.mjs`'s exact allowlist, `runtime.ts` adoption queries `os: "macos"`, `nexusAdapter.probe` intentionally returns `unknownEntry` (process-only status, Rule 1 / Rule 2), and no repo fixture covers live `nexus-runtime`/`nexus-router` hooks, transcripts, or PTY wire behavior.
+- [x] Implement/verify fail-closed `secret_ref` environment (`env:<NAME>`) and injected `SecretBroker` resolution in `services/kairosd/src/launch/nexus.ts`, `services/kairosd/src/launch/pipeline.ts`, and `services/kairosd/src/launch/runtime.ts` (loopback HTTP allowed; remote non-loopback requires HTTPS unless `allow_insecure_http: true`; zero secret leaks to `argv`, stored metadata, traces, or receipts).
+- [ ] Wire an async per-project `VaultService` / OS-keychain secret broker into `services/kairosd/src/daemon.ts` so `vault:<KEY>` / `keychain:<KEY>` resolve automatically in daemon launches without an injected `SecretBroker` (currently fail closed).
 - [ ] Run live owner-account daemon `session create` / `session resume` E2E against installed `nexus-runtime.exe` PTY (and live POSIX shim probe on macOS/Linux).
 - [ ] Run phone-width (`apps/remote-web`) and desktop UI live QA for NEXUS provider selection, `NTI-69` approval preview rendering, and `WaitBoard` non-interrupting status badges.
 
@@ -58,11 +61,13 @@ Integrate NEXUS (`nexus-runtime` / `nexus-router`) as an OpenAI-compatible local
 |---|---|---|---|
 | Providers TypeScript build | `pnpm exec tsc -b packages/providers` | Exit 0 | Pass (`TSC_PROVIDERS=0`) |
 | Daemon TypeScript build | `pnpm exec tsc -b services/kairosd` | Exit 0 | Pass (`TSC_KAIROSD=0`) |
-| Provider unit tests | `node --test packages/providers/test/nexus.test.mjs` | 10/10 pass | Pass (`10/10`, `0` fail, `224.82 ms`) |
-| Daemon launch binding unit tests | `node --test services/kairosd/test/launch-nexus-binding.test.mjs` | Pass on Windows (POSIX shim test skipped) | Pass (`5/5` pass, `1` skip, `0` fail, `215.53 ms`) |
-| Manifest regression suite | `node --test packages/providers/test/manifest.test.mjs` | 4/4 pass, 0 regressions | Pass (`4/4`, `0` fail, `280.70 ms`) |
-| Resolve-binary sanity check | `node --test services/kairosd/test/resolve-binary.test.mjs` | Hint + Windows tests pass | Partial on Windows (`2` pass, `3` pre-existing POSIX extensionless-binary tests fail on Windows) |
+| Provider unit tests | `node --test packages/providers/test/nexus.test.mjs` | 10/10 pass | Pass (`10/10`, `0` fail, `145.38 ms`) |
+| Daemon launch binding unit tests | `node --test services/kairosd/test/launch-nexus-binding.test.mjs` | Pass on Windows (POSIX shim test skipped) | Pass (`6/6` pass, `1` skip, `0` fail, `152.03 ms`) |
+| Daemon secret_ref pipeline tests | `node --test services/kairosd/test/launch-nexus-secret-broker.test.mjs` | 2/2 pass | Pass (`2/2`, `0` fail, `205.56 ms`) |
+| Manifest regression suite | `node --test packages/providers/test/manifest.test.mjs` | 4/4 pass, 0 regressions | Pass (`4/4`, `0` fail, `167.75 ms`) |
+| Resolve-binary sanity check | `node --test services/kairosd/test/resolve-binary.test.mjs` | Hint + Windows tests pass | Prior run: Partial on Windows (`2` pass, `3` pre-existing POSIX extensionless-binary tests fail on Windows) |
 
 ### Unit-test Coverage Highlights
-- `packages/providers/test/nexus.test.mjs` (10/10): closed version range, loopback & auth, dash-prefixed prompt `--`, forbidden/unreviewed flags, strict permission modes, `NTI-69` approval ordering, resume without prompt/`start_args` replay, 120 KiB whole-arrival payload, cross-platform `PATH` lookup, and `WaitBoard` status + `<= 900 s` / `<= 16` caps.
-- `services/kairosd/test/launch-nexus-binding.test.mjs` (5/5 pass, 1 POSIX skip): `parseNexusVersion`, `prepare` + `unknownEntry` process-only + `launchSpec` report env + 70 KiB file payload + `NTI-69` preview + dash prompt, fail-closed unreviewed/failed/timed-out/missing versions, `resumeSpec` without replay + `secret_ref` + `normalizeHook` rejected, missing/non-string binary + `providerProgram`/`installHint`, and POSIX `--version` shim probe (skipped on Windows).
+- `packages/providers/test/nexus.test.mjs` (10/10): closed version range, loopback + HTTPS-by-default remote transport + URL credential rejection + `isValidNexusSecretRef` + `allow_insecure_http`, dash-prefixed prompt `--`, forbidden/unreviewed flags, strict permission modes, `NTI-69` approval ordering, resume without prompt/`start_args` replay, 120 KiB whole-arrival payload, cross-platform `PATH` lookup, and `WaitBoard` status + `<= 900 s` / `<= 16` caps.
+- `services/kairosd/test/launch-nexus-binding.test.mjs` (6/6 pass, 1 POSIX skip): `parseNexusVersion`, `prepare` + `unknownEntry` process-only + `launchSpec` report env + 70 KiB file payload + `NTI-69` preview + dash prompt, fail-closed unreviewed/failed/timed-out/missing versions, `resumeSpec` without replay + `secret_ref` + `normalizeHook` rejected, missing/non-string binary + `providerProgram`/`installHint`, POSIX `--version` shim probe (skipped on Windows), and `resolveNexusSecretRef` (`env:<NAME>` incl. Windows case-insensitivity, loopback HTTP allowed, `allowEnvSecrets: false`, empty/CR/LF/NUL rejection, `vault:`/`keychain:` broker lookup & fail-closed, malformed/raw ref rejection without echo, remote HTTP refused before broker call, `allow_insecure_http: true` opt-in, non-literal `NEXUS_ENDPOINT`, and `resolveLaunch` zero-leak check).
+- `services/kairosd/test/launch-nexus-secret-broker.test.mjs` (2/2 pass): cross-platform `LaunchPipeline.create` test (in-memory `LaunchStorage`, folder workspace, no `/usr/bin/which` dependency) covering fail-closed missing broker, pipeline-level `secretBroker` flowing through `nexusBinding` guards, `env:<NAME>` resolution stripping source var from child env, HTTPS-by-default refusal before broker invocation, explicit `allow_insecure_http: true` opt-in, zero secrets in `argv`/stored metadata/traces/emitted events/receipts, and `[REDACTED]` scrubbing on spawn errors.

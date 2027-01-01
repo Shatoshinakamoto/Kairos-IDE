@@ -36,6 +36,8 @@ const SAFE_SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
 const NON_NEGATIVE_NUM_RE = /^\d+(?:\.\d+)?$/;
 const PLAIN_FILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const ENV_SECRET_REF_RE = /^env:([A-Za-z_][A-Za-z0-9_]{0,127})$/;
+const BROKER_SECRET_REF_RE = /^(?:vault|keychain):([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/;
 const WINDOWS_SHELL_EXT_RE = /\.(?:bat|cmd|ps1|vbs|vbe|js|jse|wsf|wsh|msc|sh)$/i;
 const ANSI_ESCAPE_RE = /\u001b(?:\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g;
 const CONTROL_AND_BIDI_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
@@ -69,6 +71,7 @@ export interface NexusLaunchRequest extends Omit<LaunchRequest, "cwd" | "start_a
   cwd?: string | undefined;
   endpoint?: string | undefined;
   api_key_secret_ref?: string | undefined;
+  allow_insecure_http?: boolean | undefined;
   model?: string | undefined;
   prompt?: string | undefined;
   instructions?: string | undefined;
@@ -319,15 +322,38 @@ export function isLoopbackEndpoint(endpoint: string): boolean {
   }
 }
 
-/** Validate endpoint + auth: non-loopback endpoints require an explicit secret_ref. */
-export function validateNexusEndpoint(endpoint: string, apiKeySecretRef?: string): string | null {
+/** Strictly validate secret_ref syntax (`env:<VAR>`, `vault:<KEY>`, or `keychain:<KEY>`). */
+export function isValidNexusSecretRef(ref: unknown): ref is string {
+  if (typeof ref !== "string") return false;
+  if (ENV_SECRET_REF_RE.test(ref)) return true;
+  const match = BROKER_SECRET_REF_RE.exec(ref);
+  return match !== null && !match[1]!.includes("..");
+}
+
+/** Validate endpoint + auth: non-loopback endpoints require a valid secret_ref and HTTPS unless opted in. */
+export function validateNexusEndpoint(
+  endpoint: string,
+  apiKeySecretRef?: string,
+  options?: { allowInsecureRemoteHttp?: boolean }
+): string | null {
   try {
     const url = new URL(endpoint);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       return `Unsupported NEXUS endpoint protocol: ${url.protocol}`;
     }
-    if (!isLoopbackEndpoint(endpoint) && !apiKeySecretRef) {
-      return "Non-loopback NEXUS endpoints require api_key_secret_ref";
+    if (url.username !== "" || url.password !== "") {
+      return "NEXUS endpoint URL must not embed credentials";
+    }
+    if (apiKeySecretRef !== undefined && !isValidNexusSecretRef(apiKeySecretRef)) {
+      return "NEXUS api_key_secret_ref must use env:<NAME>, vault:<KEY>, or keychain:<KEY>";
+    }
+    if (!isLoopbackEndpoint(endpoint)) {
+      if (!apiKeySecretRef) {
+        return "Non-loopback NEXUS endpoints require api_key_secret_ref";
+      }
+      if (url.protocol !== "https:" && options?.allowInsecureRemoteHttp !== true) {
+        return "Non-loopback NEXUS endpoints require HTTPS unless allow_insecure_http is true";
+      }
     }
     return null;
   } catch {
@@ -653,7 +679,9 @@ function validateCommonNexusRequest(
   if (binaryRefusal) return binaryRefusal;
 
   const endpoint = req.endpoint ?? NEXUS_DEFAULT_ENDPOINT;
-  const endpointErr = validateNexusEndpoint(endpoint, req.api_key_secret_ref);
+  const endpointErr = validateNexusEndpoint(endpoint, req.api_key_secret_ref, {
+    allowInsecureRemoteHttp: req.allow_insecure_http === true,
+  });
   if (endpointErr) {
     return refuse("E_INVALID_ARGUMENT", endpointErr);
   }

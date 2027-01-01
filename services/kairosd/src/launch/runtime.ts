@@ -28,7 +28,7 @@ import { isDir } from "./project-workspace.js";
 import { DurableTerminator } from "./terminate.js";
 import { probeOwnRollout, type OwnRuntimeKey } from "./own-rollout-identity.js";
 import { OwnRolloutIdentityCoordinator } from "./own-rollout-coordinator.js";
-import { effectiveLaunchEntry, LaunchPipeline, type ContextSource, type HostPort, type LaunchLifecycle, type LaunchStorage, type ProviderBinding, type SessionRow } from "./pipeline.js";
+import { effectiveLaunchEntry, LaunchPipeline, type ContextSource, type HostPort, type LaunchLifecycle, type LaunchStorage, type ProviderBinding, type SecretBroker, type SessionRow } from "./pipeline.js";
 import { offerLaunchUsage, readLaunchUsage, type LaunchUsagePort, type LaunchUsageRef, type RecordedLaunchVersion } from "./usage.js";
 import { RuntimeTokenCache, type DurableTokenRow } from "./tokens.js";
 import { permissionDefault, readCoreSettings } from "../core-agents/settings.js";
@@ -101,6 +101,8 @@ export interface LaunchRuntimeOptions {
   node?: string;
   /** KAI-159: a generation session.suspend_for_restart closed; its terminate or kill exit sleeps (row 12). */
   suspended?: (ref: { session_id: string; runtime_epoch: number }) => boolean;
+  /** Optional spawn-time secret broker for `secret_ref` env entries (never persisted or logged). */
+  secretBroker?: SecretBroker;
 }
 
 /** The generic adapter needs no probe run: its manifest entry is static (M8 section 7.3). */
@@ -196,7 +198,7 @@ export class LaunchRuntime {
     const env = options.env ?? process.env;
     const git = new Git({ gitPath: options.gitPath ?? DEFAULT_GIT, env: gitChildEnvironment(env, options.captured ?? {}, env["SSH_AUTH_SOCK"] ?? null) });
     this.#git = git;
-    const providers = options.providers ?? { generic: genericBinding(env, { supportDir: options.supportDir, socketPath: options.socketPath, node: options.node, trace: options.trace }), codex: codexBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, ...(options.node === undefined ? {} : { node: options.node }) }), kimi: kimiBinding({ env }), copilot: copilotBinding({ env }), gemini: geminiBinding({ env }), openrouter: openrouterBinding({ supportDir: options.supportDir, env, ...(options.node === undefined ? {} : { node: options.node }) }), grok: grokBinding({ env }), opencode: opencodeBinding({ adapter: opencodeAdapter, env }), cursor: cursorBinding({ env }), antigravity: antigravityBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, trace: options.trace, ...(options.node === undefined ? {} : { node: options.node }) }), claude: claudeBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, trace: options.trace, ...(options.node === undefined ? {} : { node: options.node }) }), nexus: nexusBinding({ env }) };
+    const providers = options.providers ?? { generic: genericBinding(env, { supportDir: options.supportDir, socketPath: options.socketPath, node: options.node, trace: options.trace }), codex: codexBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, ...(options.node === undefined ? {} : { node: options.node }) }), kimi: kimiBinding({ env }), copilot: copilotBinding({ env }), gemini: geminiBinding({ env }), openrouter: openrouterBinding({ supportDir: options.supportDir, env, ...(options.node === undefined ? {} : { node: options.node }) }), grok: grokBinding({ env }), opencode: opencodeBinding({ adapter: opencodeAdapter, env }), cursor: cursorBinding({ env }), antigravity: antigravityBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, trace: options.trace, ...(options.node === undefined ? {} : { node: options.node }) }), claude: claudeBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, trace: options.trace, ...(options.node === undefined ? {} : { node: options.node }) }), nexus: nexusBinding({ env, ...(options.secretBroker === undefined ? {} : { secretBroker: options.secretBroker }) }) };
     this.#ownIdentity = new OwnRolloutIdentityCoordinator({
       enqueue: (work) => {
         const pending = this.#queue.then(work);
@@ -219,6 +221,7 @@ export class LaunchRuntime {
       installId: options.installId,
       runtimesDir: options.runtimesDir,
       baseEnv: env,
+      ...(options.secretBroker === undefined ? {} : { secretBroker: options.secretBroker }),
       beforeResume: (ref) => this.#ownIdentity.schedule(ref, "explicit_resume"),
       events: { session: (row, launch) => this.#mirror(row, launch) },
       trace: options.trace,
