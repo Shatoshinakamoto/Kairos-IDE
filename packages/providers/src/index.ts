@@ -34,3 +34,4 @@ export * from "./grok-transcript.js";
 export * from "./opencode.js";
 export * from "./opencode-transcript.js";
 export * from "./cursor.js";
+export * from "./nexus.js";
