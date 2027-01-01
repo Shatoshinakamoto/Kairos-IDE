@@ -54,6 +54,7 @@ Integrate NEXUS (`nexus-runtime` / `nexus-router`) as an OpenAI-compatible local
 - [x] Wire an async per-project `VaultService` / OS-keychain secret broker into `services/kairosd/src/daemon.ts` so `vault:<KEY>` / `keychain:<KEY>` resolve automatically in daemon launches without an injected `SecretBroker` (`VaultService.readForLaunch` internal method — not exposed on KSP, strict `desktop`/`cli` role + `project_id`/`task_id` ownership check, `exec`/`exec_denied` audit log; `services/kairosd/src/launch/secret-broker.ts` `createLaunchSecretBroker` + `createOsKeychainReader` using macOS `/usr/bin/security` under `io.github.haelyra.kairos.secret` and returning `null` / failing closed on Windows/Linux where no built-in OS keychain adapter is wired yet; `LaunchPipeline` awaits async `SecretBroker`). Live macOS `/usr/bin/security` Keychain lookup remains host-only verification.
 - [ ] Run live owner-account daemon `session create` / `session resume` E2E against installed `nexus-runtime.exe` PTY (and live POSIX shim probe on macOS/Linux).
 - [ ] Run phone-width (`apps/remote-web`) and desktop UI live QA for NEXUS provider selection, `NTI-69` approval preview rendering, and `WaitBoard` non-interrupting status badges.
+- [x] `KAI-NXH-01`: Replace hardcoded `/usr/bin/which git` in `packages/git/test/helpers.mjs` with cross-platform PATH lookup so `launch-pipeline.test.mjs` passes reliably on Win32 and POSIX hosts (plus explicit `lstat` symlink refusal in `services/kairosd/src/vault/store.ts` for Win32 CWE-59).
 
 ## 3. Verification Matrix
 

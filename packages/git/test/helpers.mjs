@@ -2,9 +2,9 @@
 // argument array and a fixed identity, so a fixture never depends on the developer's config.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { Git } from "@kairos/git";
 
 export const IDENTITY = {
@@ -14,7 +14,27 @@ export const IDENTITY = {
   GIT_COMMITTER_EMAIL: "fixture@localhost",
 };
 
-export const GIT_PATH = execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim();
+function resolveGitPath() {
+  if (process.platform === "win32") {
+    try {
+      const hit = execFileSync("where.exe", ["git"], { encoding: "utf8" }).split(/\r?\n/).find((line) => line.trim());
+      if (hit) return hit.trim();
+    } catch {
+      // fall through to PATH scan
+    }
+    for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+      if (!dir) continue;
+      for (const name of ["git.exe", "git.cmd"]) {
+        const cand = join(dir, name);
+        if (existsSync(cand)) return cand;
+      }
+    }
+    throw new Error("git executable not found on PATH");
+  }
+  return execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim();
+}
+
+export const GIT_PATH = resolveGitPath();
 
 /** A Git with the test process's environment plus a fixed identity; no global config dependence for commits. */
 export function testGit(overrides = {}) {

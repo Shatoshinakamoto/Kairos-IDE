@@ -94,9 +94,17 @@ export async function readVault(support: string, projectId: string): Promise<Vau
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
+  try {
+    const fileStat = await lstat(path);
+    if (fileStat.isSymbolicLink()) throw new Error("the vault file is a symlink");
+    if (!fileStat.isFile()) throw new Error("the vault file is not a regular file");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
   let handle;
   try {
-    handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    handle = await open(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return null;
