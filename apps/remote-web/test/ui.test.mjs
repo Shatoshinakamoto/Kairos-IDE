@@ -13,6 +13,7 @@ import { bannerText } from "../dist-node/ui/Banner.js";
 import { HomeView } from "../dist-node/ui/Home.js";
 import { PairScreen } from "../dist-node/ui/PairScreen.js";
 import { RevokedScreen, SettingsScreen, shouldShowInstallHint } from "../dist-node/ui/Screens.js";
+import { Nti69ApprovalCard } from "../dist-node/ui/Nti69ApprovalCard.js";
 import { fitFontSize } from "../dist-node/ui/TerminalPane.js";
 import { THIS_HOST } from "@kairos/domain/host";
 
@@ -149,4 +150,61 @@ test("KAI-252: the pair and device screens offer Kairos's source code (AGPL-3.0 
   const device = renderToStaticMarkup(createElement(SettingsScreen, { whoami: null, label: "Phone", pairedAt: "2026-12-30T12:00:00.000Z", origin: "https://mac.example.ts.net:8443", onBack() {}, onForget: async () => {} }));
   assert.ok(pair.includes(link));
   assert.ok(device.includes(link));
+});
+
+test("NXH-CON-09: NTI-69 approval card renders raw action first as plain text, escapes markup, and fails closed", () => {
+  const validSha = "e0053fdccfe4a7090fb4733e04960571977919e4a0d118a621108625b22f5112";
+  const nowEpochS = Math.floor(NOW / 1000);
+  const approvalRecord = {
+    ...record("r-nti69", "waiting_approval", 1),
+    approval_nti69: {
+      raw_action: "echo <script>alert(1)</script>",
+      model_summary: "Untrusted summary <b>bold</b>",
+      raw_action_first: true,
+      action_sha256: validSha,
+      nonce: "n-ui-001",
+      expires_at_epoch_s: nowEpochS + 600,
+    },
+    wait_state: {
+      schema: "nexus.wait_state.v1",
+      session_id: "sess-ui",
+      timers: [{ timer_id: "t1", duration_secs: 60, remaining_secs: 30, wake_on: ["done"], active: true }],
+      subtasks: [{ subtask_id: "sub-a", kind: "dag_route", depends_on: [], blocked_by_timers: [], priority: 1, interrupts_foreground: false, completed: false }],
+    },
+  };
+  const approvalAgent = { ...agent, attention: [approvalRecord] };
+  const approvalState = { ...state, tasks: new Map([["p1", [{ ...task, agents: [approvalAgent] }]]]) };
+
+  const homeHtml = renderToStaticMarkup(createElement(HomeView, { state: approvalState, access: "observe", now: NOW, onOpenAgent() {}, onDismiss: async () => {}, onRetry() {} }));
+  const rawIdx = homeHtml.indexOf("Raw Command (Authoritative)");
+  const summaryIdx = homeHtml.indexOf("untrusted_model_summary");
+  assert.ok(rawIdx >= 0 && summaryIdx > rawIdx, "raw command must appear strictly before untrusted_model_summary");
+  assert.ok(!homeHtml.includes("<script>"), "raw markup must be escaped as text nodes");
+  assert.ok(homeHtml.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+  assert.ok(!homeHtml.includes("<b>bold</b>"));
+  assert.ok(homeHtml.includes("Contains markup-like characters; displayed verbatim as plain text."));
+  assert.ok(homeHtml.includes("1 / 32 wait timers (max 900s each)"));
+  assert.ok(homeHtml.includes("Next: sub-a"));
+  assert.doesNotMatch(homeHtml, /tabindex="[1-9]/i);
+
+  const agentHtml = renderToStaticMarkup(createElement(AgentScreen, { bridge: {}, agent: approvalAgent, task, access: "respond", linkGeneration: 1, onBack() {}, now: NOW }));
+  assert.ok(agentHtml.includes("nti69-raw-action"));
+  assert.ok(!agentHtml.includes("<script>"));
+
+  const expiredRecord = {
+    ...approvalRecord,
+    approval_nti69: { ...approvalRecord.approval_nti69, expires_at_epoch_s: nowEpochS - 1 },
+  };
+  const expiredHtml = renderToStaticMarkup(createElement(Nti69ApprovalCard, { record: expiredRecord, nowEpochS }));
+  assert.match(expiredHtml, /role="alert"/);
+  assert.match(expiredHtml, /approval_expired/);
+  assert.ok(!expiredHtml.includes("Untrusted summary"), "model summary must not appear on rejected approval card");
+
+  const reorderedRecord = {
+    ...approvalRecord,
+    approval_nti69: { ...approvalRecord.approval_nti69, raw_action_first: false },
+  };
+  const reorderedHtml = renderToStaticMarkup(createElement(Nti69ApprovalCard, { record: reorderedRecord, nowEpochS }));
+  assert.match(reorderedHtml, /raw_action_must_be_displayed_first/);
+  assert.ok(!reorderedHtml.includes("Untrusted summary"));
 });

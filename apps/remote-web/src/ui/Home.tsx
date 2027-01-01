@@ -9,6 +9,7 @@ import { kindLabel, waitsOnAgent } from "../attention.js";
 import type { Access } from "../gateway.js";
 import { needsYou, type HomeModel, type HomeState, type NeedsYou } from "../model.js";
 import { ageSince, StatusLine, useNow } from "./common.js";
+import { extractNti69ApprovalInput, Nti69ApprovalCard } from "./Nti69ApprovalCard.js";
 import { remoteHost } from "@kairos/domain/host";
 
 type Notice = { title: string; body: string; file: { name: string } | null };
@@ -28,6 +29,8 @@ function NeedsYouCard(props: { item: NeedsYou; access: Access; now: number; onOp
   const kind = String(record["kind"]);
   const can = abilities(props.access);
   const notice = noticeOf(record);
+  const nowEpochS = Math.floor(props.now / 1000);
+  const hasNti69 = extractNti69ApprovalInput(record, nowEpochS) !== null;
   const dismiss = async () => {
     setPhase("busy");
     try { await props.onDismiss(record); setPhase("idle"); } catch { setPhase("failed"); }
@@ -39,7 +42,9 @@ function NeedsYouCard(props: { item: NeedsYou; access: Access; now: number; onOp
         <span className="age dim">{ageSince(record["raised_at"], props.now)}</span>
       </div>
       {/* KAI-156: a kairos notify notice shows its title, body, and attached file's name. */}
-      {notice !== null ? (
+      {hasNti69 ? (
+        <Nti69ApprovalCard record={record} nowEpochS={nowEpochS} />
+      ) : notice !== null ? (
         <>
           <p className="summary"><strong>{notice.title}</strong></p>
           {notice.body.trim() !== "" ? <p className="summary notice-body">{notice.body}</p> : null}

@@ -12,6 +12,7 @@ import { kindLabel, markViewed, recordsToMarkViewed, VIEW_DWELL_MS, viewKey } fr
 import type { KairosBridge } from "../bridge-types.js";
 import type { Access } from "../gateway.js";
 import { ageSince, StatusLine, useNow } from "./common.js";
+import { extractNti69ApprovalInput, Nti69ApprovalCard } from "./Nti69ApprovalCard.js";
 import { TerminalPane, type ControlState, type TerminalHandle } from "./TerminalPane.js";
 import { remoteHost } from "@kairos/domain/host";
 
@@ -26,14 +27,18 @@ export const KEYS: readonly { label: string; bytes: string; aria: string }[] = [
   { label: "⏎", bytes: "\r", aria: "Enter" },
 ];
 
+function latestOpenAttention(agent: AgentRecord): AttentionRecord | null {
+  const open = (agent.attention ?? []).filter((r: AttentionRecord) => (r["resolved_at"] ?? null) === null);
+  return open.sort((a, b) => String(b["raised_at"]).localeCompare(String(a["raised_at"])))[0] ?? null;
+}
+
 /**
  * The newest open attention summary, else the latest completion's claim, else null. KAI-127: with
  * its color, and the agent's own words only (Kairos's summary would repeat the label).
  */
 export function latestSummary(agent: AgentRecord): { label: string; text: string; at: unknown; tone: StatusTone } | null {
-  const open = (agent.attention ?? []).filter((r: AttentionRecord) => (r["resolved_at"] ?? null) === null);
-  const newest = open.sort((a, b) => String(b["raised_at"]).localeCompare(String(a["raised_at"])))[0];
-  if (newest !== undefined) return { label: kindLabel(newest), text: agentSummary(newest) ?? "", at: newest["raised_at"], tone: attentionTone(newest) };
+  const newest = latestOpenAttention(agent);
+  if (newest !== undefined && newest !== null) return { label: kindLabel(newest), text: agentSummary(newest) ?? "", at: newest["raised_at"], tone: attentionTone(newest) };
   const completion = agent.latest_completion as { claimed_outcome?: unknown; created_at?: unknown } | null | undefined;
   if (completion != null && typeof completion.claimed_outcome === "string") return { label: "Completion", text: completion.claimed_outcome, at: completion.created_at, tone: "idle" };
   return null;
@@ -85,6 +90,9 @@ export function AgentScreen(props: {
   const [line, setLine] = useState("");
   const can = abilities(props.access);
   const agent = props.agent;
+  const nowEpochS = Math.floor(now / 1000);
+  const newestOpen = agent === null ? null : latestOpenAttention(agent);
+  const hasNti69 = newestOpen !== null && extractNti69ApprovalInput(newestOpen, nowEpochS) !== null;
   const summary = agent === null ? null : latestSummary(agent);
   const holding = control === "held";
   useMarkViewed(props.bridge, agent?.attention, can.dismiss && agent !== null);
@@ -105,7 +113,9 @@ export function AgentScreen(props: {
             {summary !== null ? (
               <div className="summary-box">
                 <span className={`kind tone-${summary.tone}`}>{summary.label}</span> <span className="dim">{ageSince(summary.at, now)}</span>
-                {summary.text !== "" ? <p>{summary.text}</p> : null}
+                {hasNti69 && newestOpen !== null ? (
+                  <Nti69ApprovalCard record={newestOpen} nowEpochS={nowEpochS} />
+                ) : summary.text !== "" ? <p>{summary.text}</p> : null}
               </div>
             ) : null}
           </section>
