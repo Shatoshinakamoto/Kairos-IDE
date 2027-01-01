@@ -327,6 +327,7 @@ creates a new agent; the text output prints its `agent` line. `--task` takes the
 | `--provider openrouter` | OpenRouter Ori CLI 0.20.3 (`ori`, KAI-344), discovered automatically or selected with an absolute `--binary`. Runs Ori Code through a Kairos-managed per-conversation private server. Allow all only (Ori has no approval prompts). Context sent on new conversations only; sign in once with `ori login`. |
 | `--provider grok` | xAI Grok Build CLI 1.0.116 (`grok`, never `agent`, KAI-344), discovered automatically or selected with an absolute `--binary`. Context via `--rules`, refreshed on resume via saved `system_prompt.txt`; status from `events.jsonl` (API-key route verified; signed-in daemon route live QA L1–L4 pending). |
 | `--provider opencode` | OpenCode CLI 2.6.6 (`opencode` under `~/.opencode/bin`, KAI-344), discovered automatically or selected with an absolute `--binary`. Context via per-run `OPENCODE_CONFIG_CONTENT` `instructions` pointing to `opencode-context.md`; status from read-only V2 SQLite transcript; Ask, Plan, and Auto modes. |
+| `--provider nexus` | NEXUS local/P2P OpenAI-compatible adapter (`nexus-runtime` / `nexus-router` `0.1.x`, `@kairos/providers/src/nexus.ts`; daemon/CLI wiring tracked in `docs/evidence/nexus-native-integration-plan.md`). See [NEXUS provider adapter](#nexus-provider-adapter) below. |
 | `--agent <id>` | Run as an existing agent instead of creating one. |
 | `--repository <id>` | Choose the repository when the project has several. |
 | `--worktree`, `--no-worktree`, `--folder <dir>` | KAI-327: where a new agent works. With none, it gets its own Git worktree when the project has a repository, and otherwise works directly in the project's folder. `--worktree` in a project without one uses a private repository Kairos keeps; `--no-worktree` works in the project's checkout or folder itself; `--folder` works in that folder. `kairos schedule add` takes them too. |
@@ -349,6 +350,37 @@ folder, `kairos --help`, the sub-agent command, and the scheduling commands. An 
 orchestrator rules after the project's signed orchestrator contract; any other agent of a task that has an
 orchestrator gets one line naming it. Claude reads the context
 through `--append-system-prompt-file`; Codex through `developer_instructions`.
+
+### NEXUS provider adapter
+
+`@kairos/providers` includes the pure translation adapter for `nexus-runtime` / `nexus-router`
+(`0.1.x`, `packages/providers/src/nexus.ts`). It spawns nothing and writes nothing; daemon and CLI
+wiring are tracked in [docs/evidence/nexus-native-integration-plan.md](evidence/nexus-native-integration-plan.md).
+
+- **Closed version range:** accepts `>=0.1.0 <0.2.0` (`isReviewedNexusVersion`); unreviewed
+  versions return `E_LAUNCH_UNSUPPORTED`.
+- **Coordinator `PATH` lookup:** `resolveNexusBinaryPath` checks an explicit absolute path first
+  (failing closed if missing), then scans absolute `PATH` entries for `nexus-runtime` or
+  `nexus-router` (`.exe` only on Windows; `.bat`/`.cmd`/`.ps1` shell shims and relative `PATH`
+  directories are rejected; never invokes a shell).
+- **Loopback/auth check:** loopback endpoints (`127.0.0.1`, `localhost`, `[::1]`) require no key;
+  non-loopback HTTP/HTTPS endpoints require `api_key_secret_ref` (exported only as a `secret_ref`,
+  never embedded in `argv`).
+- **Whole-arrival long-context payload:** `buildNexusLongContextPayload` delivers instructions
+  larger than `64 KiB` (up to `16 MiB`) intact via owner-only `nexus-instructions.md` (`0600`) with
+  UTF-8 byte length and SHA-256 digest and zero truncation (`--instructions-file` when `runtime_dir`
+  is outside `cwd`).
+- **Strict permissions and `NTI-69` preview:** `mapNexusPermissionMode` accepts only `ask`, `plan`,
+  and `auto` (refusing `acceptEdits`, `dontAsk`, `bypass`, forbidden flags, and unreviewed flags).
+  `formatNexusApprovalPreview` strips ANSI/control/bidi escapes and always prints the raw action
+  and full untruncated `argv` before any model-written summary (labelled untrusted).
+- **Dash-prompt safety and resume:** fresh launches terminate flags with `--` before prompt text.
+  `buildNexusResumeLaunch` resumes by validated `provider_session_id` (`--resume <id>`) and never
+  replays initial `prompt` or `start_args`.
+- **Non-interrupting `WaitBoard` status (`CCR-1`, `CCR-5`):** `mapNexusWaitBoardStatus` maps live
+  state to `working`, `waiting_timer`, `waiting_approval`, or `idle` with
+  `interrupts_foreground: false`, enforcing `1..=900 s` per active timer and at most `16`
+  concurrent active timers.
 
 ### `kairos session create --provider <name> --prompt <text> [--provider-session <id>] ... -- <command>`
 
@@ -378,14 +410,9 @@ Lists sessions with id, epoch, size, and live status (plus remediation when a la
 | Flag | Effect |
 |---|---|
 | `--task <task_id\|key>` | Only this task's sessions. Takes the task_id or its key in any case (`kai-7` finds `KAI-7`), as `kairos schedule` does; an unknown key exits 1. |
-| `--state <state>` | Filter; repeatable. States: `starting`, `running`, `terminating`, `exited`, `failed`, `orphaned`, `unmanaged`. These are the terminal process's states, not the agent's status: an agent status such as `waiting_approval` is a usage error (exit 2). |
+| `--state <state>` | Filter; repeatable. States: `starting`, `running`, `terminating`, `exited`, `failed`, `orphaned`, `unmanaged`. |
 | `--host <host_id\|label\|this>` | Only the sessions one of your Macs runs (M21); `this` is this Mac. Another Mac's rows show `on <Mac>: <its last report>`; see Across your Macs. |
 | `--limit`, `--cursor`, `--all` | Paging, as in `project list`. |
-
-`state` in `--json` is also the process's state, so an agent that waits for approval reads
-`running` there. For the agent's status, use `session list` without `--json`,
-`kairos agent get <agent_id> --json` (`agent.status.state`), or `kairos agent approvals`
-(open approval prompts).
 
 ### `kairos session attach <session_id> [--epoch N] [--read-only] [--takeover] [--view-id ID]`
 
@@ -857,7 +884,7 @@ enforces only the limits below.
   the Mac banner opens it too. A relative, missing, non-`.md`, or non-UTF-8 path is a usage
   error (exit 2) and nothing is sent.
 - From an agent's tool shell (`KAIROS_REPORT_TOKEN` set) the notice names that agent and must
-  be on the agent's own task (another task's id answers `E_ROLE_FORBIDDEN`, exit 3; another task's key is a usage error, exit 2, that names the token's limit); `--task`
+  be on the agent's own task (another task answers `E_ROLE_FORBIDDEN`, exit 3); `--task`
   defaults to that task (KAI-155). Anywhere else `--task` is required and the notice belongs to
   the task alone.
 - Secrets stay home (KAI-155): email and iMessage carry the title and body off the Mac, so the
