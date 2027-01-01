@@ -84,6 +84,15 @@ export type VaultServiceOptions = {
 type Caller = Pick<RequestContext, "role" | "binding"> & Partial<Pick<RequestContext, "readonly">>;
 type Body = Record<string, unknown>;
 
+export interface VaultLaunchLookup {
+  project_id: string;
+  task_id: string;
+  key: string;
+  client_role: string;
+  agent_id?: string | null;
+  task_key?: string | null;
+}
+
 export interface VaultService {
   status(request: Caller, body: Body): Promise<object>;
   list(request: Caller, body: Body): Promise<object>;
@@ -98,6 +107,12 @@ export interface VaultService {
   request(request: Caller, body: Body): Promise<object>;
   dismissRequest(request: Caller, body: Body): Promise<object>;
   audit(request: Caller, body: Body): Promise<object>;
+  /**
+   * Daemon-internal launch-time lookup (never exposed over KSP). Accepts only `desktop` or `cli`
+   * launches, verifies the task belongs to `project_id`, audits as `exec` / `exec_denied`, and
+   * returns null when absent or outside the project.
+   */
+  readForLaunch(input: VaultLaunchLookup): Promise<string | null>;
   /** Locks every vault and zeroes every cached key; used at shutdown. */
   close(): void;
 }
@@ -946,6 +961,50 @@ export function createVaultService(options: VaultServiceOptions): VaultService {
       if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > VAULT_LIMITS.maxAuditEntries) return invalid(`limit must be 1 to ${VAULT_LIMITS.maxAuditEntries}`);
       const vault = await readVault(options.support, s.projectId);
       return { entries: vault === null ? [] : [...vault.audit].reverse().slice(0, limit as number) };
+    },
+
+    async readForLaunch(input) {
+      if (closed) return null;
+      if (input.client_role !== "desktop" && input.client_role !== "cli") {
+        return forbidden("only desktop or cli launches may read vault values", { role: input.client_role });
+      }
+      if (typeof input.project_id !== "string" || !UUID.test(input.project_id)) return null;
+      if (typeof input.task_id !== "string" || input.task_id.length === 0) return null;
+      if (!isValidVaultKey(input.key)) return null;
+      const row = await options.storage.query<TaskRow | null>("files.root", { kind: "task", task_id: input.task_id });
+      const task = row?.task ?? null;
+      if (task === null || task.project_id !== input.project_id) return null;
+      const launchActor = {
+        actor_role: input.client_role,
+        agent_id: input.agent_id ?? null,
+        task_key: input.task_key ?? task.key,
+      };
+      return locks.run(task.project_id, async () => {
+        const vault = await readVault(options.support, task.project_id);
+        if (vault === null) return null;
+        if (isLocked(vault, task.project_id)) {
+          appendAudit(vault, { action: "exec_denied", ...launchActor, keys: [input.key], denied_reason: "vault_locked" });
+          vault.updated_at = iso();
+          await writeVault(options.support, vault);
+          return refused("vault_locked", "the vault is locked; unlock it in Kairos (Project Review › Vault) or with `kairos vault unlock`");
+        }
+        const entry = vault.entries[input.key];
+        if (entry === undefined) return null;
+        const dek = await dekCopy(vault, null);
+        let value: string;
+        try {
+          value = decryptValue(dek, task.project_id, input.key, entry.kind, entry.value);
+        } finally {
+          zero(dek);
+        }
+        const at = iso();
+        entry.last_used_at = at;
+        entry.use_count += 1;
+        appendAudit(vault, { action: "exec", ...launchActor, keys: [input.key], denied_reason: null });
+        vault.updated_at = at;
+        await writeVault(options.support, vault);
+        return value;
+      });
     },
 
     close() {

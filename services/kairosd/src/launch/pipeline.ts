@@ -70,12 +70,22 @@ export interface SecretResolveContext {
   spec: LaunchSpec;
   base_env: Readonly<Record<string, string | undefined>>;
   allow_insecure_http: boolean;
+  /** Project ID of the launching task (strictly scopes `vault:<KEY>` lookups). */
+  project_id?: string | null;
+  /** Task ID of the launching task, for vault ownership checks and audit attribution. */
+  task_id?: string | null;
+  /** Task key of the launching task, for vault audit attribution. */
+  task_key?: string | null;
+  /** Agent ID of the launching agent, for vault audit attribution. */
+  agent_id?: string | null;
+  /** Role of the caller that initiated this launch (`desktop`, `cli`, `remote`, `peer`, `hook`). */
+  client_role?: string | null;
   /** Pipeline-level broker passed through so binding guards (e.g. HTTPS check) still execute first. */
   broker?: SecretBroker | undefined;
 }
 
 /** Resolves a `secret_ref` solely at spawn time; return null/undefined when absent. */
-export type SecretBroker = (ref: string, context: SecretResolveContext) => string | null | undefined;
+export type SecretBroker = (ref: string, context: SecretResolveContext) => string | null | undefined | Promise<string | null | undefined>;
 
 /** One adapter plus what kairosd resolved for it this launch (probe, binary, Codex inputs). */
 export interface ProviderBinding {
@@ -328,6 +338,8 @@ export const PROXY_VARIABLES = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_p
 export class LaunchPipeline {
   readonly #deps: LaunchDeps;
   readonly #drives = new Map<string, Promise<boolean | void>>();
+  /** In-flight operation_id -> originating client role, for spawn-time secret broker authorization. */
+  readonly #roles = new Map<string, string>();
   /** KAI-178: launches let in but not settled, by command_id. The host may not list them yet, so the room check counts them. */
   readonly #places = new Map<string, Place>();
 
@@ -388,6 +400,7 @@ export class LaunchPipeline {
     this.#deps.trace("launch.intent", { operation_id: outcome.pending.operation_id, command_id: commandId });
     const held = this.#places.get(commandId);
     if (held !== undefined) held.operation_id = outcome.pending.operation_id; // #spawn names its session.
+    this.#roles.set(outcome.pending.operation_id, clientRole);
     return this.#await(outcome.pending.operation_id, meta, false, legacy, release);
   }
 
@@ -442,6 +455,7 @@ export class LaunchPipeline {
     if ("result" in outcome) { release(); return this.#answerReceipt((await this.#receipt(meta.command_id))!, meta); }
     faultPoint("J1");
     this.#deps.tokens.drop(found.session.id);
+    this.#roles.set(outcome.pending.operation_id, clientRole);
     return this.#await(outcome.pending.operation_id, meta, true, undefined, release);
   }
 
@@ -593,7 +607,10 @@ export class LaunchPipeline {
   #start(operationId: string): Promise<boolean | void> {
     let drive = this.#drives.get(operationId);
     if (drive === undefined) {
-      drive = this.#drive(operationId, false).finally(() => this.#drives.delete(operationId));
+      drive = this.#drive(operationId, false).finally(() => {
+        this.#drives.delete(operationId);
+        this.#roles.delete(operationId);
+      });
       // A caller that already answered E_IN_PROGRESS no longer listens; the outcome is in the journal.
       drive.catch((error: unknown) => this.#deps.trace("launch.drive_stopped", { operation_id: operationId, code: (error as { error?: KspErr }).error?.code ?? "E_INTERNAL" }));
       this.#drives.set(operationId, drive);
@@ -838,12 +855,17 @@ export class LaunchPipeline {
         const ref = envValue.secret_ref;
         if (resolvedByRef.has(ref)) continue;
         if (resolver === undefined) throw new Error(`secret ${ref} has no broker yet`);
-        const resolved = resolver(ref, {
+        const resolved = await resolver(ref, {
           provider: agent.provider,
           env_name: envName,
           spec,
           base_env: this.#deps.baseEnv,
           allow_insecure_http: allowInsecureHttp,
+          project_id: view.task?.project_id ?? null,
+          task_id: agent.task_id,
+          task_key: view.task?.key ?? agent.task_id,
+          agent_id: agent.id,
+          client_role: this.#roles.get(view.parent.id) ?? null,
           ...(binding.resolveSecret !== undefined && this.#deps.secretBroker !== undefined
             ? { broker: this.#deps.secretBroker }
             : {}),

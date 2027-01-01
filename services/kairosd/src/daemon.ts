@@ -55,6 +55,7 @@ import type { LibraryService } from "./library/service.js";
 import { registerCanvas } from "./canvas/register.js";
 import { registerVault } from "./vault/register.js"; // KAI-298
 import type { VaultService, VaultServiceOptions } from "./vault/service.js";
+import { createLaunchSecretBroker } from "./launch/secret-broker.js";
 import { CANVAS_HANDLER_MODULE } from "./canvas/store.js";
 import type { CanvasService } from "./canvas/service.js";
 // KAI-110 lane 3: the project wizard's methods (project.discover, github_check, setup, choose_path).
@@ -3196,6 +3197,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       },
       trace,
       newId: uuidv7,
+      secretBroker: createLaunchSecretBroker({ vault: () => vaultRef }),
       lifecycle: options.launchLifecycle ?? observationSink,
       suspended: (ref) => restartEngine?.isSuspended(ref) === true, // KAI-159 D4
       ...(options.gitPath === undefined ? {} : { gitPath: options.gitPath }),

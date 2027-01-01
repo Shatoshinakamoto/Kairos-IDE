@@ -1,5 +1,5 @@
 // KAI-298: the per-project encrypted vault (secrets and environment variables).
-export { createVaultService, memoryReceipted, type VaultNotify, type VaultReceipted, type VaultService, type VaultServiceOptions, type VaultStorage } from "./service.js";
+export { createVaultService, memoryReceipted, type VaultLaunchLookup, type VaultNotify, type VaultReceipted, type VaultService, type VaultServiceOptions, type VaultStorage } from "./service.js";
 export { registerVault, VAULT_TYPES } from "./register.js";
 export {
   defaultKeyStore,

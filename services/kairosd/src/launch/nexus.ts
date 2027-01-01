@@ -156,7 +156,7 @@ export function resolveNexusSecretRef(
   ref: string,
   context: SecretResolveContext,
   options: NexusSecretResolveOptions,
-): string {
+): string | Promise<string> {
   if (!isValidNexusSecretRef(ref)) {
     // Do not echo the rejected value in case a raw secret was pasted instead of a ref.
     throw new Error("Invalid NEXUS secret_ref format (expected env:<NAME>, vault:<KEY>, or keychain:<KEY>)");
@@ -175,25 +175,32 @@ export function resolveNexusSecretRef(
   }
 
   const broker = options.secretBroker ?? context.broker;
+  const fallback = (): string => {
+    if (ref.startsWith("env:") && options.allowEnvSecrets !== false) {
+      const platform = options.platform ?? process.platform;
+      const raw = readSecretFromEnv(options.env, ref.slice(4), platform);
+      if (raw === undefined) {
+        throw new Error(`NEXUS secret_ref ${ref} is not set in environment`);
+      }
+      return assertUsableSecret(raw, ref);
+    }
+
+    throw new Error(
+      broker !== undefined
+        ? `NEXUS secret_ref ${ref} was not found in the secret broker`
+        : `NEXUS secret_ref ${ref} requires a configured secret broker`,
+    );
+  };
+
   if (broker !== undefined) {
     const resolved = broker(ref, context);
+    if (resolved !== null && resolved !== undefined && typeof (resolved as PromiseLike<unknown>).then === "function") {
+      return Promise.resolve(resolved).then((value) => (typeof value === "string" ? assertUsableSecret(value, ref) : fallback()));
+    }
     if (typeof resolved === "string") return assertUsableSecret(resolved, ref);
   }
 
-  if (ref.startsWith("env:") && options.allowEnvSecrets !== false) {
-    const platform = options.platform ?? process.platform;
-    const raw = readSecretFromEnv(options.env, ref.slice(4), platform);
-    if (raw === undefined) {
-      throw new Error(`NEXUS secret_ref ${ref} is not set in environment`);
-    }
-    return assertUsableSecret(raw, ref);
-  }
-
-  throw new Error(
-    broker !== undefined
-      ? `NEXUS secret_ref ${ref} was not found in the secret broker`
-      : `NEXUS secret_ref ${ref} requires a configured secret broker`,
-  );
+  return fallback();
 }
 
 function buildProbeEnv(env: Record<string, string | undefined>): Record<string, string> {
