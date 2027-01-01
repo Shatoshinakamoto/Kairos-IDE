@@ -133,6 +133,7 @@ const INSTALL_HINT: Record<string, (how: string) => string> = {
   opencode: () => "Install OpenCode CLI, connect OpenRouter with opencode auth login or /connect, or select an available free model.",
   cursor: () => "Install Cursor Agent CLI (cursor-agent, not the Cursor IDE launcher or colliding agent alias) and run cursor-agent login once in a terminal.",
   antigravity: (how) => `Install Antigravity CLI${how || " (brew install --cask antigravity-cli)"}, sign in to Antigravity from Kairos's walkthrough, then launch again.`,
+  nexus: () => "Install nexus-runtime or nexus-router (0.1.x) on PATH, or pass provider_options.binary with an absolute path.",
 };
 
 /** What to do about a missing provider CLI on this system, or undefined for a program Kairos does not know. */
@@ -142,7 +143,7 @@ export function installHint(name: string, platform: NodeJS.Platform = process.pl
 }
 
 /** A provider whose program has another name. */
-const PROGRAM: Record<string, string> = { antigravity: "agy", openrouter: "ori", cursor: "cursor-agent" };
+const PROGRAM: Record<string, string> = { antigravity: "agy", openrouter: "ori", cursor: "cursor-agent", nexus: "nexus-runtime" };
 
 /** The CLI executable name for a provider id (e.g. `antigravity` -> `agy`). */
 export const providerProgram = (provider: string): string => PROGRAM[provider] ?? provider;
