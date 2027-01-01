@@ -1,8 +1,11 @@
 # Kairos
 
+> [!IMPORTANT]
+> **Fork Provenance & License Notice:** [`Shatoshinakamoto/Kairos-IDE`](https://github.com/Shatoshinakamoto/Kairos-IDE) (`main`) is a public fork of [`haelyra/Kairos-IDE`](https://github.com/haelyra/Kairos-IDE) (`AGPL-3.0-only`), forked from upstream `main` release **`v0.1.0`** ([`haelyra/Kairos-IDE@v0.1.0`](https://github.com/haelyra/Kairos-IDE/releases/tag/v0.1.0)) at exact commit [`e418eff2e973865dd4b97eca6cb85bc066159a5a`](https://github.com/haelyra/Kairos-IDE/commit/e418eff2e973865dd4b97eca6cb85bc066159a5a) (`e418eff2e97`, `2026-12-31T12:48:55-05:00`, `"fix(licenses): add upstream MIT texts for Linux crates dlopen2 and libappindicator-sys (KAI-357)"`). First fork commit on `Shatoshinakamoto/Kairos-IDE`: [`a6a9559938bfbc5bc13d39cc5e394af6fd5c6efc`](https://github.com/Shatoshinakamoto/Kairos-IDE/commit/a6a9559938bfbc5bc13d39cc5e394af6fd5c6efc) (`2027-01-01T06:08:03-05:00`), adding native NEXUS (`nexus-runtime` / `nexus-router`) provider & `VaultService` launch support ([`docs/evidence/nexus-native-integration-plan.md`](docs/evidence/nexus-native-integration-plan.md)). This standalone fork remains licensed under `AGPL-3.0-only` (never linked into MIT/Apache-2.0 NEXUS crates).
+
 **Kairos is a workbench for running many coding agents that share one memory.** Its context engine saves the decisions, rules and preferences you give one agent, then briefs future agents with the context that matters for its task. You don't have to explain your project again each time.
 
-Around that, Kairos gives you side-by-side agent terminals, a canvas for UI prototypes, and orchestrators that run other agents for you. It works with Claude Code, Codex, GitHub Copilot, Gemini, Antigravity and Kimi, using the sign-ins you already have. Your projects, tasks and context are stored on your own computer.
+Around that, Kairos gives you side-by-side agent terminals, a canvas for UI prototypes, and orchestrators that run other agents for you. It works with Claude Code, Codex, GitHub Copilot, Gemini, Antigravity, Kimi, and NEXUS (`nexus-runtime` / `nexus-router`), using the sign-ins you already have. Your projects, tasks and context are stored on your own computer.
 
 > [!WARNING]
 > **Kairos v0.1.0 is a Public Alpha.** It is developed and used every day on one Mac. Several people run it on Windows 11 x64. Linux is experimental, and a fresh install on another Mac is untested. Expect bugs, and keep your work committed. There is no signed macOS download and no automatic updates yet: on macOS and Windows, you build Kairos from source.
@@ -120,6 +123,14 @@ Found a vulnerability? Please don't open a public issue. [Report it privately](h
 ## Contributing
 
 Pull requests are welcome, and the maintainer reviews and merges them. Sign off your commits under the [DCO](DCO) and accept the [CLA](CLA.md) when you open the pull request. [CONTRIBUTING.md](CONTRIBUTING.md) explains how.
+
+## Fork Provenance & Upstream Attribution
+
+- **Upstream repository & branch:** [`haelyra/Kairos-IDE`](https://github.com/haelyra/Kairos-IDE) (`main`)
+- **Upstream release tag:** [`v0.1.0`](https://github.com/haelyra/Kairos-IDE/releases/tag/v0.1.0)
+- **Exact upstream fork-base commit:** [`e418eff2e973865dd4b97eca6cb85bc066159a5a`](https://github.com/haelyra/Kairos-IDE/commit/e418eff2e973865dd4b97eca6cb85bc066159a5a) (`e418eff2e97`, `2026-12-31T12:48:55-05:00`, `"fix(licenses): add upstream MIT texts for Linux crates dlopen2 and libappindicator-sys (KAI-357)"`)
+- **First fork commit (`Shatoshinakamoto/Kairos-IDE`, `main`):** [`a6a9559938bfbc5bc13d39cc5e394af6fd5c6efc`](https://github.com/Shatoshinakamoto/Kairos-IDE/commit/a6a9559938bfbc5bc13d39cc5e394af6fd5c6efc) (`2027-01-01T06:08:03-05:00`, `"feat(providers): add NEXUS (nexus-router/nexus-runtime) OpenAI-compatible provider"`)
+- **License boundary:** This standalone fork remains licensed under `AGPL-3.0-only` and is never linked into MIT/Apache-2.0 NEXUS crates.
 
 ## Licence
 
