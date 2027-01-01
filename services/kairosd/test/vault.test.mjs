@@ -97,8 +97,11 @@ test("values are AES-256-GCM ciphertext at rest in <support>/vault (0700/0600); 
   assert.equal(set.status.protection, "standard");
   assert.equal(set.status.locked, false);
   const path = vaultPath(f.support, PROJECT);
-  assert.equal(statSync(path).mode & 0o777, 0o600);
-  assert.equal(statSync(join(f.support, "vault")).mode & 0o777, 0o700);
+  if (process.platform !== "win32") {
+    // POSIX mode bits are not modeled on Win32 NTFS; Windows uses ACLs.
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    assert.equal(statSync(join(f.support, "vault")).mode & 0o777, 0o700);
+  }
   const raw = f.file();
   for (const form of secretVariants(SECRET)) assert.ok(!raw.includes(form), `the vault file holds no ${form} form of the value`);
   const parsed = JSON.parse(raw);
@@ -303,8 +306,11 @@ test("the file key store is 0600 under a 0700 folder", async (t) => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const store = fileKeyStore(dir);
   await store.put(PROJECT, Buffer.alloc(32, 1));
-  assert.equal(statSync(join(dir, `${PROJECT}.key`)).mode & 0o777, 0o600);
-  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  if (process.platform !== "win32") {
+    // POSIX mode bits are not modeled on Win32 NTFS; Windows uses ACLs.
+    assert.equal(statSync(join(dir, `${PROJECT}.key`)).mode & 0o777, 0o600);
+    assert.equal(statSync(dir).mode & 0o777, 0o700);
+  }
   assert.deepEqual(await store.get(PROJECT), Buffer.alloc(32, 1));
 });
 
@@ -422,11 +428,14 @@ test("exec: all keys by default, shell commands with placeholders, and missing k
   const all = await f.service.exec(cli, { project_id: PROJECT, argv: [process.execPath, dump] });
   assert.deepEqual(all.keys_used, ["API_TOKEN", "OTHER_KEY"]);
   assert.match(all.stdout, /other=present/);
-  const shell = await f.service.exec(hook, { shell_command: `"${process.execPath}" "${dump}" "{{VAULT:API_TOKEN}}" | sort` });
-  assert.deepEqual(shell.keys_used, ["API_TOKEN"], "placeholders alone name the keys");
-  assert.match(shell.stdout, /^arg=\[REDACTED:VAULT:API_TOKEN\]$/m);
-  assert.match(shell.stdout, /^len=33$/m, "the shell expanded the placeholder from the environment");
-  assert.ok(!shell.stdout.includes(SECRET));
+  if (process.platform !== "win32") {
+    // shell_command uses /bin/sh directly, which is POSIX-only.
+    const shell = await f.service.exec(hook, { shell_command: `"${process.execPath}" "${dump}" "{{VAULT:API_TOKEN}}" | sort` });
+    assert.deepEqual(shell.keys_used, ["API_TOKEN"], "placeholders alone name the keys");
+    assert.match(shell.stdout, /^arg=\[REDACTED:VAULT:API_TOKEN\]$/m);
+    assert.match(shell.stdout, /^len=33$/m, "the shell expanded the placeholder from the environment");
+    assert.ok(!shell.stdout.includes(SECRET));
+  }
   const missing = await refusal(f.service.exec(hook, { keys: ["NOPE"], argv: ["true"] }));
   assert.deepEqual([missing.code, missing.details.keys], ["E_NOT_FOUND", ["NOPE"]]);
   assert.equal((await refusal(f.service.exec(hook, { argv: ["true"], shell_command: "true" }))).code, "E_INVALID_ARGUMENT");
@@ -464,24 +473,26 @@ test("exec: dump commands are refused and audited as exec_denied", async (t) => 
 test("exec: an agent's cwd must stay inside its workspace or the project repository", async (t) => {
   const f = fixture(t);
   await setSecret(f.service);
-  const inside = await f.service.exec(hook, { argv: ["pwd"], cwd: join(f.workspace, "pkg") });
+  const pwdCmd = process.platform === "win32" ? [process.execPath, "-e", "console.log(process.cwd())"] : ["pwd"];
+  const inside = await f.service.exec(hook, { argv: pwdCmd, cwd: join(f.workspace, "pkg") });
   assert.equal(inside.stdout.trim(), join(f.workspace, "pkg"));
-  assert.equal((await f.service.exec(hook, { argv: ["pwd"], cwd: f.repo })).stdout.trim(), f.repo);
-  assert.equal((await refusal(f.service.exec(hook, { argv: ["pwd"], cwd: join(f.root, "outside") }))).code, "E_PATH_TRAVERSAL");
-  assert.equal((await refusal(f.service.exec(hook, { argv: ["pwd"], cwd: join(f.workspace, "..", "outside") }))).code, "E_PATH_TRAVERSAL");
+  assert.equal((await f.service.exec(hook, { argv: pwdCmd, cwd: f.repo })).stdout.trim(), f.repo);
+  assert.equal((await refusal(f.service.exec(hook, { argv: pwdCmd, cwd: join(f.root, "outside") }))).code, "E_PATH_TRAVERSAL");
+  assert.equal((await refusal(f.service.exec(hook, { argv: pwdCmd, cwd: join(f.workspace, "..", "outside") }))).code, "E_PATH_TRAVERSAL");
   symlinkSync(join(f.root, "outside"), join(f.workspace, "escape"));
-  assert.equal((await refusal(f.service.exec(hook, { argv: ["pwd"], cwd: join(f.workspace, "escape") }))).code, "E_PATH_TRAVERSAL", "a symlink out of the workspace is resolved first");
-  assert.equal((await refusal(f.service.exec(hook, { argv: ["pwd"], cwd: "relative/path" }))).code, "E_INVALID_ARGUMENT");
-  assert.equal((await refusal(f.service.exec(hook, { argv: ["pwd"], cwd: join(f.workspace, "missing") }))).code, "E_NOT_FOUND");
+  assert.equal((await refusal(f.service.exec(hook, { argv: pwdCmd, cwd: join(f.workspace, "escape") }))).code, "E_PATH_TRAVERSAL", "a symlink out of the workspace is resolved first");
+  assert.equal((await refusal(f.service.exec(hook, { argv: pwdCmd, cwd: "relative/path" }))).code, "E_INVALID_ARGUMENT");
+  assert.equal((await refusal(f.service.exec(hook, { argv: pwdCmd, cwd: join(f.workspace, "missing") }))).code, "E_NOT_FOUND");
   // The user may run anywhere.
-  assert.equal((await f.service.exec(cli, { project_id: PROJECT, argv: ["pwd"], cwd: join(f.root, "outside") })).stdout.trim(), join(f.root, "outside"));
+  assert.equal((await f.service.exec(cli, { project_id: PROJECT, argv: pwdCmd, cwd: join(f.root, "outside") })).stdout.trim(), join(f.root, "outside"));
 });
 
 test("exec: a timeout kills the command and reports timed_out", async (t) => {
   const f = fixture(t);
   await setSecret(f.service);
   const started = Date.now();
-  const result = await f.service.exec(cli, { project_id: PROJECT, argv: ["sleep", "30"], timeout_ms: 1_000 });
+  const sleepCmd = process.platform === "win32" ? [process.execPath, "-e", "setTimeout(() => {}, 30000)"] : ["sleep", "30"];
+  const result = await f.service.exec(cli, { project_id: PROJECT, argv: sleepCmd, timeout_ms: 1_000 });
   assert.equal(result.timed_out, true);
   assert.ok(Date.now() - started < 10_000);
 });

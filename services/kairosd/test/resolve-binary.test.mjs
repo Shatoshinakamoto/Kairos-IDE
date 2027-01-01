@@ -9,6 +9,7 @@ import { THIS_HOST } from "@kairos/domain/host";
 import { installHint, providerBinary, resolveBinary, resolveGenericArgv } from "../dist/launch/resolve-binary.js";
 
 const tool = (dir, name) => { mkdirSync(dir, { recursive: true }); const p = join(dir, name); writeFileSync(p, "#!/bin/sh\n"); chmodSync(p, 0o755); return p; };
+const ext = process.platform === "win32" ? ".cmd" : "";
 const noShell = () => null;
 const HERE = `this ${THIS_HOST}`;
 
@@ -17,15 +18,18 @@ test("resolveBinary: ~/.local/bin, then ~/.kimi-code/bin for kimi, then PATH; ne
   try {
     const env = { HOME: home, PATH: join(home, "p") };
     assert.equal(resolveBinary("claude", env, noShell, []), null);
-    const onPath = tool(join(home, "p"), "claude");
+    const onPath = tool(join(home, "p"), `claude${ext}`);
     assert.equal(resolveBinary("claude", env, noShell, []), onPath);
-    const local = tool(join(home, ".local", "bin"), "claude");
+    const local = tool(join(home, ".local", "bin"), `claude${ext}`);
     assert.equal(resolveBinary("claude", env, noShell, []), local, ".local/bin comes first");
-    const kimi = tool(join(home, ".kimi-code", "bin"), "kimi");
+    const kimi = tool(join(home, ".kimi-code", "bin"), `kimi${ext}`);
     assert.equal(resolveBinary("kimi", env, noShell, []), kimi);
-    writeFileSync(join(home, "p", "codex"), "x");
-    assert.equal(resolveBinary("codex", env, noShell, []), null, "a file without the executable bit is skipped");
-    const viaShell = tool(join(home, "elsewhere"), "codex");
+    if (process.platform !== "win32") {
+      // POSIX-only: Windows NTFS accessSync(X_OK) does not enforce mode bits.
+      writeFileSync(join(home, "p", "codex"), "x");
+      assert.equal(resolveBinary("codex", env, noShell, []), null, "a file without the executable bit is skipped");
+    }
+    const viaShell = tool(join(home, "elsewhere"), `codex${ext}`);
     assert.equal(resolveBinary("codex", env, () => viaShell, []), viaShell, "the login shell's command table is the fallback");
     assert.equal(resolveBinary("codex", env, () => "alias codex='codex --yolo'", []), null, "an alias never answers");
     assert.equal(resolveBinary("../x", env, noShell, []), null);
@@ -40,10 +44,10 @@ test("providerBinary: an explicit absolute binary wins; a missing CLI refuses wi
     assert.throws(() => providerBinary("codex", "codex", env, noShell), /absolute/);
     // /opt/homebrew/bin and /usr/local/bin are always searched, so a missing CLI needs a name no Mac has.
     assert.throws(() => providerBinary("kairos-absent-cli", undefined, env, noShell), new RegExp(`kairos-absent-cli is not installed on ${HERE}`));
-    const codex = tool(join(home, ".local", "bin"), "codex");
+    const codex = tool(join(home, ".local", "bin"), `codex${ext}`);
     assert.equal(providerBinary("codex", undefined, env, noShell, []), codex, "~/.local/bin wins over system folders");
-    symlinkSync(codex, join(home, ".local", "bin", "kimi"));
-    assert.equal(providerBinary("kimi", "", env, noShell), join(home, ".local", "bin", "kimi"), "a symlink to an executable resolves");
+    symlinkSync(codex, join(home, ".local", "bin", `kimi${ext}`));
+    assert.equal(providerBinary("kimi", "", env, noShell), join(home, ".local", "bin", `kimi${ext}`), "a symlink to an executable resolves");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -69,7 +73,7 @@ test("resolveGenericArgv: a bare first word gets its absolute path; paths and th
   const home = mkdtempSync(join(tmpdir(), "kres-"));
   try {
     const env = { HOME: home, PATH: "" };
-    const claude = tool(join(home, ".local", "bin"), "claude");
+    const claude = tool(join(home, ".local", "bin"), `claude${ext}`);
     assert.deepEqual(resolveGenericArgv(["claude", "--model", "opus", "fix it"], env, noShell), [claude, "--model", "opus", "fix it"]);
     assert.deepEqual(resolveGenericArgv(["/bin/zsh", "-l"], env, noShell), ["/bin/zsh", "-l"]);
     assert.throws(() => resolveGenericArgv(["nothere"], env, noShell, []), new RegExp(`nothere is not installed on ${HERE}`));

@@ -837,7 +837,7 @@ export function createVaultService(options: VaultServiceOptions): VaultService {
         outcome = await runCaptured({ file, args, env, cwd, timeoutMs: timeout as number, captureBytes: maxOutputChars * 4 + margin });
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
-        const program = (file.split("/").pop() ?? "").replace(VAULT_PLACEHOLDER_RE, "");
+        const program = (file.split(/[\\/]/).pop() ?? "").replace(VAULT_PLACEHOLDER_RE, "");
         const message = code === "ENOENT" ? `vault.exec: ${program}: command not found\n` : code === "EACCES" ? `vault.exec: ${program}: permission denied\n` : `vault.exec: ${program}: could not start\n`;
         outcome = { exit_code: code === "ENOENT" ? 127 : 126, signal: null, timed_out: false, stdout: Buffer.alloc(0), stderr: Buffer.from(scrubSecretOutput(message, chosen).text), stdout_truncated: false, stderr_truncated: false };
       }

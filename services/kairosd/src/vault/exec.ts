@@ -33,7 +33,7 @@ const PREFIX_WORDS = new Set(["sudo", "command", "exec", "builtin", "nohup", "ti
 
 export type ExecCheck = { ok: true } | { ok: false; reason: string };
 
-const baseName = (program: string): string => program.slice(program.lastIndexOf("/") + 1);
+const baseName = (program: string): string => program.slice(Math.max(program.lastIndexOf("/"), program.lastIndexOf("\\")) + 1);
 
 /** The first program word of each simple command in a shell line. */
 function shellPrograms(script: string): string[] {
