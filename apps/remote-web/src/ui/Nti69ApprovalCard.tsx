@@ -36,7 +36,12 @@ export function extractNti69ApprovalInput(
     model_summary: typeof raw["model_summary"] === "string" ? raw["model_summary"] : "",
     raw_action_first: raw["raw_action_first"] === true,
     action_sha256: typeof raw["action_sha256"] === "string" ? raw["action_sha256"] : "",
-    expected_action_sha256: typeof raw["expected_action_sha256"] === "string" ? raw["expected_action_sha256"] : null,
+    expected_action_sha256:
+      raw["expected_action_sha256"] === undefined || raw["expected_action_sha256"] === null
+        ? null
+        : typeof raw["expected_action_sha256"] === "string"
+          ? raw["expected_action_sha256"]
+          : "",
     nonce: typeof raw["nonce"] === "string" ? raw["nonce"] : "",
     expires_at_epoch_s: typeof raw["expires_at_epoch_s"] === "number" ? raw["expires_at_epoch_s"] : NaN,
     now_epoch_s: nowEpochS,
@@ -107,6 +112,7 @@ export function Nti69ApprovalView(props: {
               type="button"
               className="primary nti69-action-btn"
               aria-label={approval.approveAriaLabel}
+              {...(rawSection !== undefined ? { "aria-describedby": "nti69-raw-action" } : {})}
               onClick={() => onApprove(approval.nonce, approval.actionSha256)}
             >
               Approve exact raw command
@@ -118,6 +124,7 @@ export function Nti69ApprovalView(props: {
               type="button"
               className="danger-button nti69-action-btn"
               aria-label={approval.rejectAriaLabel}
+              {...(rawSection !== undefined ? { "aria-describedby": "nti69-raw-action" } : {})}
               onClick={() => onReject(approval.nonce, approval.actionSha256)}
             >
               Reject
@@ -154,6 +161,8 @@ export function Nti69ApprovalView(props: {
         <div
           id="waitdag-status"
           role="status"
+          aria-live="polite"
+          aria-atomic="true"
           aria-label="WaitDAG active timer budget and next subtask"
           tabIndex={0}
           className="nti69-waitdag fine dim"
